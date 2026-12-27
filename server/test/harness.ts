@@ -1,0 +1,69 @@
+import { generateKeyPairSync } from 'node:crypto';
+import { afterAll, beforeAll, expect } from 'vitest';
+import { Client, type Room } from '@colyseus/sdk';
+import type { Fx, GameState, InviteMessage } from '@sgmo/shared';
+import { createApp } from '../src/app.ts';
+import type { GameEnv } from '../src/env.ts';
+
+/** Real server, real HTTP, real WebSockets. */
+// One port per vitest worker, so test files run in parallel.
+const PORT = 26567 + Number(process.env.VITEST_POOL_ID ?? 0);
+export const URL_ = `http://127.0.0.1:${PORT}`;
+export const keys = generateKeyPairSync('ed25519');
+const env: GameEnv = {
+  publicUrl: null, inviteTtlSeconds: 2, reconnectSeconds: 3, lobbyReconnectSeconds: 3, resumeSeconds: 0.3,
+  lobbyMaxMinutes: 5, sessionMaxMinutes: 10, maxRooms: 50, createLimit: 1000, redeemLimit: 1000,
+  ticketPublicKey: keys.publicKey.export({ type: 'spki', format: 'pem' }) as string, allowGuests: true, startZone: 0,
+};
+const server = createApp({ env });
+beforeAll(async () => { await server.listen(PORT); });
+afterAll(async () => { await server.gracefullyShutdown(false); });
+
+export type GRoom = Room<unknown, GameState>;
+export type Open = Extract<InviteMessage, { status: 'open' }>;
+export const post = async (path: string, body: object, headers: Record<string, string> = {}) => {
+  const res = await fetch(URL_ + path, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
+  return { status: res.status, body: await res.json() as any };
+};
+export const until = async (cond: () => boolean, ms = 5000, what = cond.toString()) => {
+  const end = Date.now() + ms;
+  while (!cond()) { if (Date.now() > end) throw new Error(`timeout: ${what}`); await new Promise((r) => setTimeout(r, 15)); }
+};
+export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export async function connect(reservation: unknown) {
+  const room = await new Client(URL_).consumeSeatReservation(reservation as never) as unknown as GRoom;
+  room.reconnection.minUptime = 0;
+  const p = { room, invites: [] as InviteMessage[], fx: [] as Fx[], closed: 0 };
+  room.onMessage('invite', (m: InviteMessage) => p.invites.push(m));
+  room.onMessage('fx', (f: Fx[]) => p.fx.push(...f));
+  room.onLeave((code) => { p.closed = code; });
+  await until(() => room.state?.players?.size > 0);
+  return p;
+}
+export async function host(headers = {}) {
+  const res = await post('/api/rooms', { name: 'Host' }, headers);
+  expect(res.status).toBe(201);
+  const p = await connect(res.body);
+  await until(() => p.invites.length > 0);
+  return { ...p, invite: p.invites[0] as Open, p };
+}
+export async function pair() {
+  const h = await host();
+  const res = await post('/api/invites/redeem', { invite: h.invite.token, name: 'Guest' });
+  expect(res.status).toBe(200);
+  const g = await connect(res.body);
+  await until(() => h.room.state.players.size === 2);
+  return { h, g };
+}
+export async function playing() {
+  const { h, g } = await pair();
+  h.room.send('ready', true); g.room.send('ready', true);
+  await until(() => [...h.room.state.players.values()].every((p) => p.ready));
+  h.room.send('start');
+  await until(() => h.room.state.phase === 'playing' && g.room.state.phase === 'playing');
+  return { h, g };
+}
+/** Closes the socket without Colyseus' LEAVE message: the server must treat it as a drop. */
+export const cut = (room: GRoom) => { (room.connection as any).transport.ws.close(); };
+

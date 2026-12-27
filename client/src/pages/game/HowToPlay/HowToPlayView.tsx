@@ -1,0 +1,21 @@
+import { IonButton, IonContent, IonPage, useIonRouter } from '@ionic/react';
+import type { StringKey } from '../../../i18n/strings';
+import { useT } from '../../../i18n/useT';
+
+const ROWS: [StringKey, StringKey][] = [['how_move', 'how_move_d'], ['fire', 'how_fire_d'], ['jump', 'how_jump_d'], ['crouch', 'how_crouch_d'], ['how_team', 'how_team_d']];
+
+export function HowToPlayView() {
+  const t = useT();
+  const router = useIonRouter();
+  return (
+    <IonPage>
+      <IonContent className="jungle">
+        <div className="screen">
+          <h1>{t('how')}</h1>
+          <dl className="panel how">{ROWS.map(([k, d]) => <div key={k}><dt>{t(k)}</dt><dd>{t(d)}</dd></div>)}</dl>
+          <IonButton onClick={() => router.push('/', 'back', 'replace')}>{t('back')}</IonButton>
+        </div>
+      </IonContent>
+    </IonPage>
+  );
+}

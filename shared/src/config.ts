@@ -1,0 +1,89 @@
+/** Gameplay tuning shared by server (authority) and client (prediction, HUD, camera). */
+
+export const TICK_RATE = 30;
+export const DT = 1 / TICK_RATE;
+export const MAX_PLAYERS = 2;
+export const CODE_LENGTH = 6;
+/** No 0/O, 1/I/L: codes are read aloud and typed on phones. */
+export const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+
+export const PLAYER = {
+  radius: 0.45,
+  standHeight: 1.7,
+  crouchHeight: 0.95,
+  muzzleStand: 1.15,
+  muzzleCrouch: 0.6,
+  speed: 7,
+  crouchSpeed: 3,
+  gravity: 28,
+  jumpVelocity: 11,
+  maxHp: 100,
+  lives: 3,
+} as const;
+
+/** Respawn / rescue rules. */
+export const RESPAWN = {
+  /** Seconds a downed player can be rescued before losing a life. */
+  downedSeconds: 12,
+  /** Seconds a teammate must stay close to complete a rescue. */
+  reviveSeconds: 2.5,
+  reviveRadius: 2.2,
+  /** Fraction of max health after a rescue. */
+  reviveHp: 0.5,
+  /** Seconds between losing a life and coming back. */
+  respawnSeconds: 3,
+  invulnerableSeconds: 2.5,
+} as const;
+
+export const SCORE = {
+  /** Multiplier when both players damaged the enemy. */
+  teamworkMultiplier: 1.5,
+  revive: 500,
+  /** Zone cleared with both players on their feet. */
+  fullSquad: 1000,
+} as const;
+
+/** Dynamic framing. The server also enforces `leash`, so both players always fit. */
+export const CAMERA = {
+  fov: 45,
+  minDistance: 13,
+  maxDistance: 27,
+  /** World units kept free on each side of the outermost player. */
+  margin: 5,
+  /** Camera focus never leaves [edgePadding, levelLength - edgePadding]. */
+  edgePadding: 8,
+  smoothing: 4,
+  /** Maximum distance along X between two active players. */
+  leash: 24,
+} as const;
+
+export const NET = {
+  /** Remote entities are drawn this far in the past, to interpolate between snapshots. */
+  interpolationMs: 100,
+  /** Unprocessed inputs kept per player; also the burst allowed after a network hiccup. */
+  maxQueuedInputs: 12,
+  /** Ticks without input before the server simulates an idle player. */
+  idleAfterTicks: 6,
+} as const;
+
+export type WeaponId = 'rifle' | 'spread' | 'laser';
+export const WEAPONS: Record<WeaponId, {
+  damage: number; cooldown: number; speed: number; ttl: number; pellets: number; arc: number; pierce: boolean; ammo: number;
+}> = {
+  rifle: { damage: 10, cooldown: 0.14, speed: 28, ttl: 0.9, pellets: 1, arc: 0, pierce: false, ammo: -1 },
+  spread: { damage: 9, cooldown: 0.38, speed: 25, ttl: 0.7, pellets: 5, arc: 0.5, pierce: false, ammo: 40 },
+  laser: { damage: 24, cooldown: 0.24, speed: 42, ttl: 0.6, pellets: 1, arc: 0, pierce: true, ammo: 60 },
+};
+
+export type EnemyKind = 'grunt' | 'gunner' | 'drone' | 'generator' | 'boss';
+export const ENEMIES: Record<EnemyKind, { hp: number; radius: number; height: number; speed: number; score: number }> = {
+  grunt: { hp: 30, radius: 0.5, height: 1.7, speed: 3.8, score: 100 },
+  gunner: { hp: 45, radius: 0.5, height: 1.7, speed: 2.6, score: 150 },
+  drone: { hp: 30, radius: 0.6, height: 0.8, speed: 3.2, score: 150 },
+  generator: { hp: 420, radius: 1.3, height: 3, speed: 0, score: 500 },
+  boss: { hp: 4800, radius: 2, height: 4.6, speed: 2.2, score: 5000 },
+};
+/** Enemy health multiplier when only one player is in the fight. */
+export const SOLO_HP_FACTOR = 0.6;
+
+export type PickupKind = 'health' | 'spread' | 'laser' | 'life';

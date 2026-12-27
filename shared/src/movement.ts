@@ -1,0 +1,89 @@
+import { DT, PLAYER } from './config.ts';
+import type { Box, Level } from './level.ts';
+
+/** One tick of player intent. `aim` is a yaw in radians, or null to face the movement direction. */
+export interface PlayerInput { seq: number; mx: number; mz: number; jump: boolean; crouch: boolean; fire: boolean; aim: number | null }
+
+/** Fields the movement step reads and writes. The schema player and the client's prediction both fit. */
+export interface Mover { x: number; y: number; z: number; vy: number; facing: number; crouch: boolean; grounded: boolean }
+
+export interface Bounds { minX: number; maxX: number }
+
+/** Wire format of an input: [seq, mx, mz, bits, aim|null]. mx/mz are integers in -100..100. */
+export type InputWire = [number, number, number, number, number | null];
+
+export function encodeInput(i: PlayerInput): InputWire {
+  return [i.seq, Math.round(i.mx * 100), Math.round(i.mz * 100), (i.jump ? 1 : 0) | (i.crouch ? 2 : 0) | (i.fire ? 4 : 0),
+    i.aim === null ? null : Math.round(i.aim * 1000) / 1000];
+}
+
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+/** Validates untrusted data. Both ends decode, so client prediction sees the exact values the server will use. */
+export function decodeInput(raw: unknown): PlayerInput | null {
+  if (!Array.isArray(raw) || raw.length !== 5) return null;
+  const [seq, ax, az, bits, aim] = raw as unknown[];
+  if (!isNum(seq) || !Number.isSafeInteger(seq) || seq <= 0 || !isNum(ax) || !isNum(az) || !isNum(bits)) return null;
+  if (aim !== null && !isNum(aim)) return null;
+  let mx = ax / 100;
+  let mz = az / 100;
+  const len = Math.hypot(mx, mz);
+  if (len > 1) { mx /= len; mz /= len; }
+  return { seq, mx, mz, jump: (bits & 1) !== 0, crouch: (bits & 2) !== 0, fire: (bits & 4) !== 0, aim: aim === null ? null : wrapAngle(aim as number) };
+}
+
+export function wrapAngle(a: number): number {
+  return Math.atan2(Math.sin(a), Math.cos(a));
+}
+
+const EPS = 1e-4;
+
+/** True when a body at (x, z) with this radius overlaps the box footprint. */
+export function overlapsBox(b: Box, x: number, z: number, r: number): boolean {
+  return Math.abs(x - b.x) < b.w / 2 + r - EPS && Math.abs(z - b.z) < b.d / 2 + r - EPS;
+}
+
+/** Moves a body on the ground plane, sliding along boxes taller than its feet. Returns true if blocked. */
+export function moveHorizontal(m: { x: number; y: number; z: number }, dx: number, dz: number, r: number, level: Level): boolean {
+  let blocked = false;
+  m.x += dx;
+  for (const b of level.boxes) {
+    if (m.y >= b.h - 0.01 || !overlapsBox(b, m.x, m.z, r)) continue;
+    m.x = dx === 0 ? b.x + Math.sign(m.x - b.x || 1) * (b.w / 2 + r) : b.x - Math.sign(dx) * (b.w / 2 + r);
+    blocked = true;
+  }
+  m.z += dz;
+  for (const b of level.boxes) {
+    if (m.y >= b.h - 0.01 || !overlapsBox(b, m.x, m.z, r)) continue;
+    m.z = dz === 0 ? b.z + Math.sign(m.z - b.z || 1) * (b.d / 2 + r) : b.z - Math.sign(dz) * (b.d / 2 + r);
+    blocked = true;
+  }
+  return blocked;
+}
+
+export function groundHeight(x: number, z: number, y: number, r: number, level: Level): number {
+  let g = 0;
+  for (const b of level.boxes) if (b.h > g && y >= b.h - 0.01 && overlapsBox(b, x, z, r)) g = b.h;
+  return g;
+}
+
+/**
+ * Deterministic fixed step. The server runs it as the authority; the client runs the same code
+ * to predict its own character and to replay unacknowledged inputs.
+ */
+export function stepMovement(m: Mover, i: PlayerInput, bounds: Bounds, level: Level): void {
+  m.crouch = i.crouch && m.grounded;
+  const speed = m.crouch ? PLAYER.crouchSpeed : PLAYER.speed;
+  moveHorizontal(m, i.mx * speed * DT, i.mz * speed * DT, PLAYER.radius, level);
+  m.x = Math.min(bounds.maxX, Math.max(bounds.minX, m.x));
+  m.z = Math.min(level.halfWidth - PLAYER.radius, Math.max(-level.halfWidth + PLAYER.radius, m.z));
+
+  if (i.jump && m.grounded && !m.crouch) { m.vy = PLAYER.jumpVelocity; m.grounded = false; }
+  const floor = groundHeight(m.x, m.z, m.y, PLAYER.radius, level);
+  m.vy -= PLAYER.gravity * DT;
+  m.y += m.vy * DT;
+  if (m.y <= floor) { m.y = floor; m.vy = 0; m.grounded = true; } else { m.grounded = false; }
+
+  if (i.aim !== null) m.facing = i.aim;
+  else if (Math.hypot(i.mx, i.mz) > 0.1) m.facing = Math.atan2(i.mz, i.mx);
+}

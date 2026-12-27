@@ -1,0 +1,16 @@
+{
+  "name": "@sgmo/server",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "dependencies": {
+    "@colyseus/core": "^0.18.31",
+    "@colyseus/schema": "^5.0.53",
+    "@colyseus/ws-transport": "^0.18.5",
+    "express": "^5.3.0",
+    "@sgmo/shared": "0.1.0"
+  },
+  "devDependencies": {
+    "@colyseus/sdk": "^0.18.11"
+  }
+}

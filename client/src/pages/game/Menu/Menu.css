@@ -1,0 +1,5 @@
+.menu { gap: 30px; }
+.screen .logo { font-size: clamp(64px, 19vw, 104px); line-height: 0.9; color: var(--ion-color-primary); text-shadow: 0 5px 0 #6e3d00, 0 14px 30px rgb(0 0 0 / 55%); transform: rotate(-3deg); margin-bottom: 18px; }
+.logo span { color: var(--ion-text-color); }
+.menu-actions { display: flex; flex-direction: column; gap: 10px; }
+.menu-actions ion-button { margin: 0; }

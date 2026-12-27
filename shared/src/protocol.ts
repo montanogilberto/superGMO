@@ -1,0 +1,34 @@
+import type { InputWire } from './movement.ts';
+import type { WeaponId } from './config.ts';
+
+/** One-off things that happened in a tick; state that persists lives in GameState. */
+export type Fx =
+  /** Projectile fired. owner: 0/1 player slot, -1 enemy. Clients fly it locally until its `end`. */
+  | { t: 'shot'; id: number; owner: number; w: WeaponId | 'enemy'; x: number; y: number; z: number; vx: number; vy: number; vz: number; ttl: number }
+  | { t: 'end'; id: number; x: number; y: number; z: number; hit: 'enemy' | 'player' | 'wall' }
+  | { t: 'boom'; x: number; y: number; z: number; size: number }
+  | { t: 'wave'; x: number; z: number; speed: number; max: number }
+  | { t: 'hurt'; slot: number }
+  | { t: 'pickup'; slot: number; kind: string }
+  | { t: 'bonus'; key: 'teamwork' | 'revive' | 'fullSquad' | 'zone'; points: number };
+
+export interface ClientMessages {
+  in: InputWire;
+  ready: boolean;
+  start: null;
+  rematch: null;
+  latency: number;
+  'invite:new': null;
+  'invite:cancel': null;
+  cancel: null;
+}
+
+/** Sent to the host only. `ttlMs` is relative, so client clock skew doesn't matter. */
+export type InviteMessage =
+  | { status: 'open'; token: string; code: string; ttlMs: number; baseUrl: string | null }
+  | { status: 'cancelled' | 'expired' | 'used' };
+
+/** WebSocket close codes used by the game (application range). */
+export const CLOSE = { hostCancelled: 4300, sessionExpired: 4301, hostLeft: 4302 } as const;
+
+export type ApiErrorCode = 'INVITE_INVALID' | 'INVITE_EXPIRED' | 'INVITE_USED' | 'INVITE_CANCELLED' | 'ROOM_FULL' | 'ROOM_GONE' | 'RATE_LIMITED' | 'SERVER_BUSY' | 'AUTH_REQUIRED' | 'AUTH_INVALID' | 'BAD_REQUEST' | 'SERVER_ERROR';
