@@ -111,6 +111,8 @@ async function desktop(): Promise<void> {
   let aimedShots = 0; let kills = 0; let last = 0; let pics = 0; let mags = 30; let marked = false;
   const end = Date.now() + 32_000;
   await p.keyboard.up('KeyW');
+  // Gunners first: they are the ones it shoots in the head, and there may be only one.
+  const rank = (e: any) => e.d - (e.kind === 'gunner' ? 100 : 0);
   const headshots = () => p.evaluate(() => (window as any).marks.head as number);
   while (Date.now() < end && (kills < 6 || await headshots() === 0)) {
     const d = await dbg(p);
@@ -118,7 +120,7 @@ async function desktop(): Promise<void> {
     kills = Math.max(kills, Math.round(d.score / 100));
     if (d.mag < mags) aimedShots += mags - d.mag;
     mags = d.mag;
-    const near = d.enemies.map((e: any) => ({ ...e, d: Math.hypot(e.x - d.me.x, e.z - d.me.z), bearing: Math.atan2(e.z - d.me.z, e.x - d.me.x) })).sort((q: any, w: any) => q.d - w.d)[0];
+    const near = d.enemies.map((e: any) => ({ ...e, d: Math.hypot(e.x - d.me.x, e.z - d.me.z), bearing: Math.atan2(e.z - d.me.z, e.x - d.me.x) })).sort((q: any, w: any) => rank(q) - rank(w))[0];
     if (!near) { await p.mouse.up(); await turn(-d.look.yaw / 0.0023, 0); await p.keyboard.down('KeyW'); await sleep(60); continue; }
     await p.keyboard.up('KeyW');
     const off = Math.atan2(Math.sin(near.bearing - d.look.yaw), Math.cos(near.bearing - d.look.yaw));

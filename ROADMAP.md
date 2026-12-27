@@ -33,7 +33,7 @@ Updated 2026-12-27. The checks below were run on commit `f607e56` merged with th
 | `npm run typecheck` | Passes |
 | `npm run build` | Passes, with a large-file warning (main file 1.7 MB, 414 KB compressed) |
 | `npm test` | 102 of 102 pass |
-| Browser: `network`, `invites`, `campaign`, story, screens | Pass |
+| Browser: `network`, `invites`, `campaign`, third person, story, screens | Pass |
 | Browser: 10 worlds and their bosses | All open without errors. Loading took up to 37 s with several browsers at once |
 | Browser: `boss` | Passes. One earlier run hung because its game server never opened its port; cause unknown |
 | Browser: `play` | Passed once on the merged code. Before the merge, 1 of 3 runs passed completely. See step 2 |
