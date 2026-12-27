@@ -12,6 +12,8 @@ export interface EnemyDef {
   near: number; far: number;
   /** Seconds of warning before an attack, and between attacks. */
   windup: number; cooldown: number;
+  /** `shoulder` mode: where the head is, for those that have one: from this height up, this far from the centre. */
+  head: { from: number; radius: number } | null;
   /** Height at which it flies. */
   altitude: number;
   /** Boss only: attack order, and who comes to help (calm, angry). */
@@ -20,8 +22,11 @@ export interface EnemyDef {
 }
 
 const make = (base: Partial<EnemyDef> & Pick<EnemyDef, 'brain'>) => (o: Partial<EnemyDef> = {}): EnemyDef => ({
-  hp: 30, radius: 0.5, height: 1.7, speed: 3, score: 100, damage: 10, shot: 10, near: 7, far: 12, windup: 0.5, cooldown: 1.7, altitude: 0, moves: [], minions: null, ...base, ...o,
+  hp: 30, radius: 0.5, height: 1.7, speed: 3, score: 100, damage: 10, shot: 10, near: 7, far: 12, windup: 0.5, cooldown: 1.7, head: null, altitude: 0, moves: [], minions: null, ...base, ...o,
 });
+
+/** Head of every human-shaped enemy: they share one skeleton. */
+export const HEAD = { from: 1.34, radius: 0.32 };
 
 /** Runs at the players and strikes. */
 export const melee = make({ brain: 'melee', speed: 3.8, damage: 12, windup: 0.45, cooldown: 1.1 });

@@ -1,7 +1,7 @@
 import { Group, HalfFloatType, PCFShadowMap, PerspectiveCamera, Plane, Raycaster, Scene, SRGBColorSpace, Vector2, Vector3, UnsignedByteType, WebGLRenderer, ACESFilmicToneMapping } from 'three';
 import {
-  characterOf, DT, MOVE, MUZZLE_FORWARD, NET, PLAYER, TICK_RATE, decodeInput, encodeInput, sprinting, weaponFor,
-  enemyDef, levelOf, type Fx, type GameMode, type GameState, type InputWire, type Level, type Mission, type PickupKind, type PlayerState, type WeaponId,
+  characterOf, DT, GRENADE, MOVE, MUZZLE_FORWARD, NET, PLAYER, TICK_RATE, decodeInput, encodeInput, sprinting, stepGrenade, weaponFor,
+  enemyDef, levelOf, type Flying, type Fx, type GameMode, type GameState, type InputWire, type Level, type Mission, type PickupKind, type PlayerState, type WeaponId,
 } from '@sgmo/shared';
 import type { settings as Settings } from '../utils/settings';
 import { CameraRig } from './camera';
@@ -11,7 +11,7 @@ import { GpuTimer } from './GpuTimer';
 import { graphicsFor, textureSizeFor, type Graphics } from './graphics';
 import { Input } from './Input';
 import { ServerClock, Track } from './interpolation';
-import { hitFlash as enemyFlash, makeMarker, makePickup, type Actor } from './models';
+import { hitFlash as enemyFlash, disposeTree, makeGrenade, makeMarker, makePickup, type Actor } from './models';
 import { loadPlayers, makePlayer } from './players';
 import { Predictor } from './Predictor';
 import { Sound } from './Sound';
@@ -30,6 +30,12 @@ export interface Link { readonly state: GameState | null; readonly sessionId: st
 
 interface PlayerNode { actor: Actor; marker: ReturnType<typeof makeMarker>; track: Track; slot: number }
 interface EnemyNode { actor: Actor; track: Track; hp: number; boss: boolean; radius: number }
+
+/** Kick of each shot, in radians: always up, and to a random side. */
+const RECOIL: Record<WeaponId, { up: number; side: number }> = { rifle: { up: 0.0075, side: 0.004 }, spread: { up: 0.035, side: 0.01 }, laser: { up: 0.013, side: 0.004 } };
+const CROUCH_RECOIL = 0.6;
+
+interface GrenadeNode { root: Group; path: Flying; before: Flying; age: number; acc: number }
 
 /** Draws the synchronized state and turns the player's input into messages. Decides nothing about the rules. */
 export class GameEngine {
@@ -53,6 +59,10 @@ export class GameEngine {
   private reloadSeq = 0;
   private reloading = false;
   private sprint = false;
+  private grenadeHeld = false;
+  private readonly grenades = new Map<number, GrenadeNode>();
+  /** One of my shots or grenades did damage. */
+  onHit: ((hit: { head: boolean; kill: boolean }) => void) | null = null;
   private lookReady = false;
   /** Where the shoulder camera last put the light. */
   private lit = 0;
@@ -243,6 +253,13 @@ export class GameEngine {
   onFx(events: Fx[]): void {
     const now = performance.now();
     const mySlot = this.me()?.slot;
+    // Hit confirmation is felt, not seen in the world, so it doesn't wait. The pellets of one shot count as one.
+    const mine = events.filter((e) => e.t === 'hit' && e.slot === mySlot) as Extract<Fx, { t: 'hit' }>[];
+    if (mine.length > 0) {
+      const hit = { head: mine.some((e) => e.head), kill: mine.some((e) => e.kill) };
+      this.sound.play(hit.kill ? 'kill' : hit.head ? 'headshot' : 'hit');
+      this.onHit?.(hit);
+    }
     for (const e of events) {
       if (e.t === 'shot' && e.owner === mySlot) { this.fx.confirmShot(e); continue; }
       // Everything else is shown in the past, together with the interpolated entities it belongs to.
@@ -254,7 +271,8 @@ export class GameEngine {
     switch (e.t) {
       case 'shot': this.fx.addTracer(e); this.sound.play(e.w); break;
       case 'end': this.fx.endShot(e.id, e.x, e.y, e.z, e.hit); break;
-      case 'boom': this.fx.explode(e.x, e.y, e.z, e.size); this.sound.play(e.size > 3 ? 'bigBoom' : 'boom'); break;
+      case 'grenade': this.addGrenade(e); break;
+      case 'boom': if (e.id !== undefined) this.removeGrenade(e.id); this.fx.explode(e.x, e.y, e.z, e.size); this.sound.play(e.size > 3 ? 'bigBoom' : 'boom'); break;
       case 'wave': this.fx.shockwave(e.x, e.z, e.speed, e.max); this.sound.play('wave'); break;
       case 'blast': this.world.strike(e); this.sound.play('falling'); break;
       case 'hurt': {
@@ -264,6 +282,35 @@ export class GameEngine {
       }
       case 'pickup': this.sound.play('pickup'); break;
       case 'bonus': this.sound.play('bonus'); break;
+    }
+  }
+
+  private addGrenade({ id, x, y, z, vx, vy, vz }: Extract<Fx, { t: 'grenade' }>): void {
+    const root = makeGrenade();
+    const path = { x, y, z, vx, vy, vz };
+    root.position.set(x, y, z);
+    this.scene.add(root);
+    this.grenades.set(id, { root, path, before: { ...path }, age: 0, acc: 0 });
+  }
+
+  private removeGrenade(id: number): void {
+    const g = this.grenades.get(id);
+    if (!g) return;
+    this.scene.remove(g.root);
+    disposeTree(g.root);
+    this.grenades.delete(id);
+  }
+
+  private updateGrenades(dt: number): void {
+    for (const [id, g] of this.grenades) {
+      g.age += dt;
+      g.acc += dt;
+      while (g.acc >= DT) { g.acc -= DT; Object.assign(g.before, g.path); stepGrenade(g.path, this.level); }
+      const k = g.acc / DT;
+      g.root.position.set(g.before.x + (g.path.x - g.before.x) * k, g.before.y + (g.path.y - g.before.y) * k, g.before.z + (g.path.z - g.before.z) * k);
+      g.root.rotation.set(g.age * 7, 0, g.age * 9);
+      this.world.spots.put(g.path.x, g.path.y, g.path.z, 0.22);
+      if (g.age > GRENADE.fuse + 1) this.removeGrenade(id); // its explosion was lost with the connection
     }
   }
 
@@ -303,7 +350,7 @@ export class GameEngine {
       wire = encodeInput({
         // The stick and the keys are relative to the view: up is where the player looks.
         seq, mx: -i.mz * Math.cos(yaw) - i.mx * Math.sin(yaw), mz: -i.mz * Math.sin(yaw) + i.mx * Math.cos(yaw),
-        jump: i.jump, crouch: i.crouch, fire: i.fire, aim: aim.yaw, pitch: aim.pitch, sprint: i.sprint, reload: i.reload,
+        jump: i.jump, crouch: i.crouch, fire: i.fire, aim: aim.yaw, pitch: aim.pitch, sprint: i.sprint, reload: i.reload, grenade: i.grenade,
       });
     } else {
       const aim = i.fire ? (i.mouseAim ? this.mouseAim(p.x, p.z) : this.autoAim(s, p.x, p.z)) : null;
@@ -316,13 +363,20 @@ export class GameEngine {
     this.sprint = this.shoulder !== null && sprinting(input) && !p.crouch;
     this.link.sendInput(wire);
 
+    if (input.grenade && !this.grenadeHeld && me.grenades > 0) this.sound.play('throw');
+    this.grenadeHeld = input.grenade === true;
     this.cooldown = Math.max(0, this.cooldown - DT);
     const w = weaponFor(this.mode, me.weapon as WeaponId);
     if (this.shoulder && input.reload && me.mag < w.mag) this.reloadSeq = seq;
     if (!input.fire || this.cooldown > 0 || (this.shoulder && !this.loaded(me))) return;
     this.cooldown = w.cooldown;
     this.sound.play(me.weapon as WeaponId);
-    if (this.shoulder) this.unconfirmedShots.push(seq);
+    if (this.shoulder) {
+      this.unconfirmedShots.push(seq);
+      const { up, side } = RECOIL[me.weapon as WeaponId];
+      const k = p.crouch ? CROUCH_RECOIL : 1;
+      this.input.kick(up * k, (Math.random() * 2 - 1) * side * k);
+    }
     const pitch = this.shoulder ? input.pitch ?? 0 : 0;
     const flat = Math.cos(pitch);
     for (let k = 0; k < w.pellets; k++) {
@@ -387,7 +441,7 @@ export class GameEngine {
       root.rotation.y = -pose.facing;
       const airborne = mine ? !pred.grounded : !p.grounded;
       const moving = mine && this.wasControlling ? Math.abs(this.input.read().mx) + Math.abs(this.input.read().mz) > 0.1 : p.moving;
-      node.actor.animate({ moving: moving && !paused, crouch: mine ? pred.crouch : p.crouch, airborne: airborne && p.status === 'alive', down: p.status === 'downed', windup: false, attack: false, time });
+      node.actor.animate({ moving: moving && !paused, crouch: mine ? pred.crouch : p.crouch, airborne: airborne && p.status === 'alive', down: p.status === 'downed', windup: false, attack: false, time, pitch: mine && this.shoulder ? this.input.look.pitch : 0 });
       node.marker.root.position.set(pose.x, Math.max(0, pose.y), pose.z);
       node.marker.arrow.position.y = (p.status === 'downed' ? 1.3 : 2.35) + Math.sin(time * 4) * 0.07;
       node.marker.revive.visible = p.status === 'downed';
@@ -396,6 +450,7 @@ export class GameEngine {
     });
 
     let boss: { x: number } | null = null as { x: number } | null;
+    this.input.steady(dt);
     this.targets = [];
     s.enemies.forEach((e, key) => {
       const node = this.enemies.get(key);
@@ -409,6 +464,7 @@ export class GameEngine {
       node.actor.animate({ moving: e.anim === 'move' && !paused, crouch: false, airborne: false, down: false, windup: e.anim === 'windup', attack: e.anim === 'attack', time });
     });
 
+    if (!paused) this.updateGrenades(dt);
     this.world.spots.end();
 
     for (const g of this.pickups.values()) { g.children[0]!.rotation.y = time * 2; g.children[0]!.position.y = 0.75 + Math.sin(time * 3 + g.position.x) * 0.1; }
@@ -440,9 +496,10 @@ export class GameEngine {
   debug() {
     const s = this.link.state!;
     const screen = (x: number, y: number, z: number) => { const v = new Vector3(x, y, z).project(this.camera); return { x: v.x, y: v.y }; };
+    const head = (key: string) => { const v = this.players.get(key)?.actor.root.getObjectByName('Head')?.getWorldPosition(new Vector3()); return v && { height: v.y, ...screen(v.x, v.y, v.z) }; };
     return {
-      tick: s.tick, phase: s.phase, mission: this.level.id, mode: this.mode, look: { ...this.input.look }, sprint: this.sprint, mag: this.me()?.mag, reload: this.me()?.reload, me: { x: this.predictor.now.x, z: this.predictor.now.z, y: this.predictor.now.y, pending: this.predictor.unacknowledged },
-      players: [...s.players.entries()].map(([key, p]) => ({ key, slot: p.slot, character: p.character, x: p.x, y: p.y, z: p.z, hp: p.hp, status: p.status, crouch: p.crouch, screen: screen(p.x, p.y + 1, p.z) })),
+      tick: s.tick, phase: s.phase, mission: this.level.id, mode: this.mode, look: { ...this.input.look }, sprint: this.sprint, mag: this.me()?.mag, reload: this.me()?.reload, grenades: this.me()?.grenades, flying: this.grenades.size, me: { x: this.predictor.now.x, z: this.predictor.now.z, y: this.predictor.now.y, pending: this.predictor.unacknowledged },
+      players: [...s.players.entries()].map(([key, p]) => ({ key, slot: p.slot, character: p.character, x: p.x, y: p.y, z: p.z, hp: p.hp, status: p.status, crouch: p.crouch, screen: screen(p.x, p.y + 1, p.z), head: head(key) })),
       enemies: [...s.enemies.entries()].map(([key, e]) => ({ key, kind: e.kind, x: e.x, y: e.y, z: e.z, hp: e.hp, screen: screen(e.x, e.y + enemyDef(e.kind).height * 0.55, e.z), anim: e.anim })), score: s.score, zone: s.zone,
       bossScreen: [...s.enemies.values()].filter((e) => enemyDef(e.kind).brain === 'boss').map((e) => screen(e.x, 2, e.z))[0],
       draws: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles, gpuMs: this.gpu.ms,

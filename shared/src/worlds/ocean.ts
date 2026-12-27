@@ -1,10 +1,10 @@
 import { defineWorld } from './define.ts';
-import { boss, charger, exploder, flyer, objective, shooter } from './enemies.ts';
+import { HEAD, boss, charger, exploder, flyer, objective, shooter } from './enemies.ts';
 
 export const ocean = defineWorld({
   id: 'ocean', difficulty: 4, threat: 1.36, gravity: 0.5,
   enemies: {
-    diver: shooter({ hp: 55, shot: 9 }), shark: charger({ hp: 70, height: 1.3, speed: 3.6 }), jelly: flyer({ hp: 34, speed: 2.2, altitude: 2.6 }), urchin: exploder({ hp: 30, speed: 3.6, damage: 22 }),
+    diver: shooter({ hp: 55, shot: 9, head: HEAD }), shark: charger({ hp: 70, height: 1.3, speed: 3.6 }), jelly: flyer({ hp: 34, speed: 2.2, altitude: 2.6 }), urchin: exploder({ hp: 30, speed: 3.6, damage: 22 }),
     reactor: objective({ hp: 560 }),
     kraken: boss({ hp: 5700, radius: 2.3, speed: 1.5, height: 4.4, moves: ['ring', 'sweep', 'summon', 'rain'], minions: ['urchin', 'jelly'] }),
   },

@@ -1,10 +1,10 @@
 import { defineWorld } from './define.ts';
-import { boss, charger, flyer, lobber, objective, shooter, turret } from './enemies.ts';
+import { HEAD, boss, charger, flyer, lobber, objective, shooter, turret } from './enemies.ts';
 
 export const space = defineWorld({
   id: 'space', difficulty: 5, threat: 1.48, gravity: 0.55,
   enemies: {
-    cyborg: shooter({ hp: 60, shot: 13, cooldown: 1.5 }), blade: charger({ hp: 60, height: 1.7, windup: 0.6 }), probe: flyer({ hp: 38, speed: 4 }), obelisk: turret({ hp: 120, height: 2.2 }), voidmage: lobber({ hp: 58 }),
+    cyborg: shooter({ hp: 60, shot: 13, cooldown: 1.5, head: HEAD }), blade: charger({ hp: 60, height: 1.7, windup: 0.6 }), probe: flyer({ hp: 38, speed: 4 }), obelisk: turret({ hp: 120, height: 2.2 }), voidmage: lobber({ hp: 58, head: HEAD }),
     shieldcore: objective({ hp: 620 }),
     overlord: boss({ hp: 6600, radius: 2.2, height: 5, speed: 2.4, moves: ['volley', 'spiral', 'rain', 'charge', 'ring', 'summon'], minions: ['blade', 'probe'] }),
   },

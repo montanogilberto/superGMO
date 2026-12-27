@@ -89,6 +89,23 @@ export const MOVE: Record<GameMode, MoveRules> = {
 export const MUZZLE_FORWARD = 0.7;
 export const MAX_PITCH = 1.3;
 
+/** `shoulder` mode: hits on the head count more. Machines have no head to aim for. */
+export const HEADSHOT = 2.5;
+
+export const GRENADE = {
+  /** Carried at the start of each life; a cleared zone refills them. */
+  max: 3,
+  /** Seconds from the throw to the explosion, and between throws. */
+  fuse: 1.6, cooldown: 0.8,
+  /** `lift` is added upwards, so a level throw still flies in an arc. */
+  speed: 16, lift: 4.5, height: 1.4,
+  gravity: 20, radius: 0.12,
+  /** Speed kept after touching something. */
+  bounce: 0.42,
+  /** Damage at the centre and at the edge of the blast. */
+  blast: 4.5, damage: 95, edgeDamage: 30,
+} as const;
+
 /** `shoulder` mode: shots must land where the crosshair is, so they fly much faster. `mag` rounds per magazine, `reload` in seconds. */
 const SHOULDER_WEAPONS: Record<WeaponId, { speed: number; ttl: number; arc: number; mag: number; reload: number }> = {
   rifle: { speed: 140, ttl: 0.4, arc: 0, mag: 30, reload: 1.6 },

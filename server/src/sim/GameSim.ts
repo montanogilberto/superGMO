@@ -1,7 +1,7 @@
 import {
-  CAMERA, DT, EnemyState, GameState, MOVE, MUZZLE_FORWARD, NET, PickupState, PLAYER, PlayerState, POOL_HEIGHT, RESPAWN, SCORE, SOLO_HP_FACTOR,
-  decodeInput, enemyDef, groundHeight, inArea, moveHorizontal, overlapsBox, pulseAt, stepMovement, weaponFor, wrapAngle,
-  type EnemyKind, type Fx, type GameMode, type Level, type Performance, type Perks, type PickupKind, type PlayerInput, type WeaponId,
+  CAMERA, DT, EnemyState, GameState, GRENADE, HEADSHOT, MOVE, MUZZLE_FORWARD, NET, PickupState, PLAYER, PlayerState, POOL_HEIGHT, RESPAWN, SCORE, SOLO_HP_FACTOR,
+  decodeInput, enemyDef, groundHeight, inArea, moveHorizontal, overlapsBox, pulseAt, stepGrenade, stepMovement, weaponFor, wrapAngle,
+  type EnemyKind, type Flying, type Fx, type GameMode, type Level, type Performance, type Perks, type PickupKind, type PlayerInput, type WeaponId,
 } from '@sgmo/shared';
 import { BRAINS, type EnemyMeta } from './brains.ts';
 
@@ -11,6 +11,8 @@ interface Projectile {
   ttl: number; damage: number; pierce: boolean; hit: Set<string>;
 }
 
+interface Grenade extends Flying { id: number; ownerKey: string; fuse: number }
+
 /** Server-only player data: never synchronized. */
 interface PlayerMeta {
   queue: PlayerInput[]; budget: number; starved: number; lastQueuedSeq: number;
@@ -18,6 +20,8 @@ interface PlayerMeta {
   perks: Perks; livesLost: number;
   /** Seconds inside a burning pool since the last damage, and the last firing of each pulse that hit. */
   burn: number; pulses: Map<number, number>;
+  /** One throw per press. */
+  grenadeHeld: boolean; grenadeCooldown: number;
 }
 
 interface Shockwave { x: number; z: number; r: number; speed: number; max: number; hit: Set<string> }
@@ -40,6 +44,7 @@ export class GameSim {
   private readonly enemies = new Map<string, EnemyMeta>();
   private readonly pickupTtl = new Map<string, number>();
   private projectiles: Projectile[] = [];
+  private grenades: Grenade[] = [];
   private waves: Shockwave[] = [];
   private blasts: Blast[] = [];
   private strikeIn = 0;
@@ -65,6 +70,7 @@ export class GameSim {
     this.enemies.clear();
     this.pickupTtl.clear();
     this.projectiles = [];
+    this.grenades = [];
     this.waves = [];
     this.blasts = [];
     s.score = 0;
@@ -74,12 +80,13 @@ export class GameSim {
     s.zoneTotal = 0;
     s.players.forEach((p, key) => {
       const own = perks.get(key) ?? NO_PERKS;
-      this.players.set(key, { queue: [], budget: 0, starved: 0, lastQueuedSeq: p.lastSeq, cooldown: 0, invulnerable: 0, jumpHeld: false, perks: own, livesLost: 0, burn: 0, pulses: new Map() });
+      this.players.set(key, { queue: [], budget: 0, starved: 0, lastQueuedSeq: p.lastSeq, cooldown: 0, invulnerable: 0, jumpHeld: false, grenadeHeld: false, grenadeCooldown: 0, perks: own, livesLost: 0, burn: 0, pulses: new Map() });
       Object.assign(p, {
         x: spawnX, y: 0, z: p.slot === 0 ? -1.5 : 1.5, vy: 0, facing: 0, crouch: false, grounded: true, moving: false,
         hp: PLAYER.maxHp, lives: PLAYER.lives + own.lives, status: 'alive', timer: 0, revive: 0, kills: 0, invulnerable: false,
       });
       this.equip(p, own.weapon, own);
+      this.refillGrenades(p);
     });
     for (const zone of this.level.zones) for (const p of zone.pickups) this.addPickup(p.kind, p.x, p.z, Infinity);
     this.updateBounds();
@@ -101,7 +108,7 @@ export class GameSim {
 
   /** Drops queued inputs; called when play stops or a connection is lost. */
   clearInputs(): void {
-    for (const m of this.players.values()) { m.queue = []; m.budget = 0; m.starved = 0; m.jumpHeld = false; }
+    for (const m of this.players.values()) { m.queue = []; m.budget = 0; m.starved = 0; m.jumpHeld = false; m.grenadeHeld = false; }
   }
 
   /** Accepts one untrusted input message. Returns false if it was rejected. */
@@ -123,6 +130,7 @@ export class GameSim {
     this.updateZone();
     this.state.enemies.forEach((e, key) => this.updateEnemy(e, key));
     this.updateProjectiles();
+    this.updateGrenades();
     this.updateShockwaves();
     this.updateBlasts();
     this.updateHazards();
@@ -151,6 +159,7 @@ export class GameSim {
     const meta = this.players.get(key);
     if (!meta) return;
     meta.cooldown = Math.max(0, meta.cooldown - DT);
+    meta.grenadeCooldown = Math.max(0, meta.grenadeCooldown - DT);
     if (meta.invulnerable > 0) meta.invulnerable = Math.max(0, meta.invulnerable - DT);
     p.invulnerable = meta.invulnerable > 0;
 
@@ -188,9 +197,15 @@ export class GameSim {
     stepMovement(p, input, this.state, this.level, MOVE[this.mode]);
     p.lastSeq = input.seq;
     p.moving = Math.hypot(input.mx, input.mz) > 0.1;
-    if (this.mode === 'shoulder' && input.reload) this.startReload(p);
+    if (this.mode === 'shoulder') {
+      if (input.reload) this.startReload(p);
+      if (input.grenade && !meta.grenadeHeld) this.throwGrenade(p, key, meta, input.pitch ?? 0);
+      meta.grenadeHeld = input.grenade === true;
+    }
     if (input.fire && meta.cooldown <= 0) this.fire(p, key, meta, input.pitch ?? 0);
   }
+
+  private refillGrenades(p: PlayerState): void { p.grenades = this.mode === 'shoulder' ? GRENADE.max : 0; }
 
   private equip(p: PlayerState, id: WeaponId, perks = NO_PERKS): void {
     const { mag } = weaponFor(this.mode, id);
@@ -305,6 +320,7 @@ export class GameSim {
     p.grounded = false;
     p.hp = PLAYER.maxHp;
     this.equip(p, 'rifle');
+    this.refillGrenades(p);
     p.timer = 0;
     p.status = 'alive';
     meta.invulnerable = RESPAWN.invulnerableSeconds;
@@ -366,6 +382,7 @@ export class GameSim {
   private clearZone(): void {
     const s = this.state;
     this.bonus('zone', 500);
+    s.players.forEach((p) => this.refillGrenades(p));
     if (!s.solo && s.players.size > 1 && [...s.players.values()].every((p) => p.status === 'alive')) this.bonus('fullSquad', SCORE.fullSquad);
     this.projectiles = this.projectiles.filter((b) => b.owner >= 0);
     this.blasts = [];
@@ -580,7 +597,9 @@ export class GameSim {
         const def = enemyDef(e.kind);
         if (b.hit.has(key) || !sweepHits(x0, y0, z0, b, e, def.radius, def.height)) continue;
         b.hit.add(key);
-        this.hurtEnemy(key, e, b.damage, b.ownerKey!);
+        const head = this.mode === 'shoulder' && hitsHead(b, e);
+        this.hurtEnemy(key, e, head ? Math.round(b.damage * HEADSHOT) : b.damage, b.ownerKey!);
+        if (this.mode === 'shoulder') this.emit({ t: 'hit', slot: b.owner, head, kill: e.hp === 0 });
         if (!b.pierce) return end('enemy');
       }
     } else {
@@ -591,6 +610,45 @@ export class GameSim {
       }
     }
     return b.ttl > 0;
+  }
+
+  private throwGrenade(p: PlayerState, key: string, meta: PlayerMeta, pitch: number): void {
+    if (p.grenades === 0 || meta.grenadeCooldown > 0) return;
+    p.grenades -= 1;
+    meta.grenadeCooldown = GRENADE.cooldown;
+    const r = (n: number) => Math.round(n * 100) / 100;
+    const flat = Math.cos(pitch) * GRENADE.speed;
+    // Rounded first, so the server flies exactly what the browsers were told.
+    const path: Flying = {
+      x: r(p.x), y: r(p.y + (p.crouch ? PLAYER.muzzleCrouch : GRENADE.height)), z: r(p.z),
+      vx: r(Math.cos(p.facing) * flat), vy: r(Math.sin(pitch) * GRENADE.speed + GRENADE.lift), vz: r(Math.sin(p.facing) * flat),
+    };
+    const id = this.nextId++;
+    this.grenades.push({ ...path, id, ownerKey: key, fuse: GRENADE.fuse });
+    this.emit({ t: 'grenade', id, owner: p.slot, ...path });
+  }
+
+  private updateGrenades(): void {
+    this.grenades = this.grenades.filter((g) => {
+      stepGrenade(g, this.level);
+      g.fuse -= DT;
+      if (g.fuse > 0) return true;
+      this.emit({ t: 'boom', x: g.x, y: g.y, z: g.z, size: 3, id: g.id });
+      let hits = 0;
+      let kill = false;
+      for (const [key, e] of [...this.state.enemies.entries()]) {
+        const def = enemyDef(e.kind);
+        // To the nearest point of the body, so big enemies are not harder to hit.
+        const dist = Math.hypot(Math.max(0, Math.hypot(e.x - g.x, e.z - g.z) - def.radius), Math.max(0, e.y - g.y, g.y - e.y - def.height));
+        if (dist > GRENADE.blast) continue;
+        this.hurtEnemy(key, e, Math.round(GRENADE.damage + (GRENADE.edgeDamage - GRENADE.damage) * (dist / GRENADE.blast)), g.ownerKey);
+        hits += 1;
+        kill ||= e.hp === 0;
+      }
+      const owner = this.state.players.get(g.ownerKey);
+      if (hits > 0 && owner) this.emit({ t: 'hit', slot: owner.slot, head: false, kill });
+      return false;
+    });
   }
 
   private hurtEnemy(key: string, e: EnemyState, damage: number, by: string): void {
@@ -678,4 +736,16 @@ function sweepHits(x0: number, y0: number, z0: number, b: { x: number; y: number
   if (Math.hypot(x0 + dx * k - t.x, z0 + dz * k - t.z) > r + 0.12) return false;
   const y = y0 + (b.y - y0) * k;
   return y >= t.y && y <= t.y + h;
+}
+
+/** Whether the line of a shot passes through the head, not just the body around it. */
+function hitsHead(b: Flying, e: EnemyState): boolean {
+  const { head, height } = enemyDef(e.kind);
+  if (!head) return false;
+  const flat2 = b.vx * b.vx + b.vz * b.vz;
+  if (flat2 === 0) return false;
+  const t = ((e.x - b.x) * b.vx + (e.z - b.z) * b.vz) / flat2;
+  if (Math.hypot(b.x + b.vx * t - e.x, b.z + b.vz * t - e.z) > head.radius) return false;
+  const y = b.y + b.vy * t - e.y;
+  return y >= head.from && y <= height + 0.1;
 }

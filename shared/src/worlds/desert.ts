@@ -1,10 +1,10 @@
 import { defineWorld } from './define.ts';
-import { boss, charger, exploder, flyer, objective, shooter } from './enemies.ts';
+import { HEAD, boss, charger, exploder, flyer, objective, shooter } from './enemies.ts';
 
 export const desert = defineWorld({
   id: 'desert', difficulty: 2, threat: 1.12,
   enemies: {
-    raider: shooter({ speed: 3.2, cooldown: 1.5 }), scorpion: charger({ hp: 65, height: 1.2 }), vulture: flyer({ altitude: 3.4, speed: 4.2 }), scarab: exploder(),
+    raider: shooter({ speed: 3.2, cooldown: 1.5, head: HEAD }), scorpion: charger({ hp: 65, height: 1.2 }), vulture: flyer({ altitude: 3.4, speed: 4.2 }), scarab: exploder(),
     pumpjack: objective({ hp: 480 }),
     sandworm: boss({ hp: 5000, radius: 1.9, height: 4.8, speed: 1.6, moves: ['rain', 'slam', 'ring', 'summon'], minions: ['scarab', 'vulture'] }),
   },

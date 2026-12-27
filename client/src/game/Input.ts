@@ -1,4 +1,4 @@
-export interface Intent { mx: number; mz: number; jump: boolean; crouch: boolean; fire: boolean; mouseAim: boolean; sprint: boolean; reload: boolean }
+export interface Intent { mx: number; mz: number; jump: boolean; crouch: boolean; fire: boolean; mouseAim: boolean; sprint: boolean; reload: boolean; grenade: boolean }
 /** Where the player looks, in radians. Yaw 0 = along the level (+X); up is positive. */
 export interface Look { yaw: number; pitch: number }
 
@@ -6,10 +6,13 @@ const MOUSE_SPEED = 0.0023;
 const TOUCH_SPEED = 0.0065;
 const LOOK_DOWN = -0.9;
 const LOOK_UP = 0.9;
+/** Longer than the pause between two rifle shots. */
+const RECOVER_AFTER = 0.2;
+const RECOVER_SPEED = 9;
 
 /** Keyboard, mouse and touch merged into one intent per tick. */
 export class Input {
-  readonly touch = { mx: 0, mz: 0, jump: false, crouch: false, fire: false, sprint: false, reload: false };
+  readonly touch = { mx: 0, mz: 0, jump: false, crouch: false, fire: false, sprint: false, reload: false, grenade: false };
   readonly pointer = { x: 0, y: 0 };
   /** Only changes with `freeLook`. */
   readonly look: Look = { yaw: 0, pitch: -0.08 };
@@ -17,6 +20,9 @@ export class Input {
   onCapture: ((captured: boolean) => void) | null = null;
   private readonly keys = new Set<string>();
   private mouseDown = false;
+  /** Upward kick of the weapon not yet undone, and seconds since the last one. */
+  private kicked = 0;
+  private sinceKick = 0;
   private readonly abort = new AbortController();
   private readonly surface: HTMLElement;
   private readonly freeLook: boolean;
@@ -76,6 +82,25 @@ export class Input {
     if (!this.freeLook) return;
     this.look.yaw = Math.atan2(Math.sin(this.look.yaw + right), Math.cos(this.look.yaw + right));
     this.look.pitch = Math.max(LOOK_DOWN, Math.min(LOOK_UP, this.look.pitch - down));
+    // What the player corrects by hand must not be undone again afterwards.
+    if (down > 0) this.kicked = Math.max(0, this.kicked - down);
+  }
+
+  /** Recoil: moves the view up and to one side, so the player has to hold the weapon down. */
+  kick(up: number, side: number): void {
+    const from = this.look.pitch;
+    this.turn(side, -up);
+    this.kicked += this.look.pitch - from;
+    this.sinceKick = 0;
+  }
+
+  /** Call every frame: once the shooting stops, the view returns to where it was aimed. */
+  steady(dt: number): void {
+    this.sinceKick += dt;
+    if (this.kicked === 0 || this.sinceKick < RECOVER_AFTER) return;
+    const back = this.kicked < 0.0005 ? this.kicked : this.kicked * (1 - Math.exp(-RECOVER_SPEED * dt));
+    this.kicked -= back;
+    this.look.pitch -= back;
   }
 
   read(): Intent {
@@ -89,6 +114,7 @@ export class Input {
       mx, mz, jump: k('Space') || this.touch.jump, crouch: k('KeyC') || (shift && !this.freeLook) || this.touch.crouch,
       fire: this.mouseDown || k('KeyJ', 'Enter') || this.touch.fire, mouseAim: this.mouseDown,
       sprint: this.freeLook && (shift || this.touch.sprint), reload: this.freeLook && (k('KeyR') || this.touch.reload),
+      grenade: this.freeLook && (k('KeyG') || this.touch.grenade),
     };
   }
 

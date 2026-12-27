@@ -1,10 +1,10 @@
 import { defineWorld } from './define.ts';
-import { boss, charger, flyer, lobber, objective, shooter } from './enemies.ts';
+import { HEAD, boss, charger, flyer, lobber, objective, shooter } from './enemies.ts';
 
 export const beach = defineWorld({
   id: 'beach', difficulty: 1, threat: 0.98,
   enemies: {
-    marine: shooter({ hp: 45 }), crab: charger({ hp: 55 }), gull: flyer({ hp: 26, speed: 4 }), mortar: lobber(),
+    marine: shooter({ hp: 45, head: HEAD }), crab: charger({ hp: 55 }), gull: flyer({ hp: 26, speed: 4 }), mortar: lobber({ head: HEAD }),
     radar: objective({ hp: 440 }),
     dreadcrab: boss({ hp: 4600, radius: 2.3, height: 3.4, speed: 2.8, moves: ['charge', 'sweep', 'summon', 'slam'], minions: ['crab', 'gull'] }),
   },

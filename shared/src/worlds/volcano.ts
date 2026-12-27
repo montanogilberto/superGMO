@@ -1,10 +1,10 @@
 import { defineWorld } from './define.ts';
-import { boss, exploder, flyer, lobber, melee, objective } from './enemies.ts';
+import { HEAD, boss, exploder, flyer, lobber, melee, objective } from './enemies.ts';
 
 export const volcano = defineWorld({
   id: 'volcano', difficulty: 3, threat: 1.24,
   enemies: {
-    imp: melee({ hp: 32, height: 1.4, speed: 4.4 }), spitter: lobber({ hp: 48 }), ember: flyer({ shot: 10 }), magmite: exploder({ hp: 24 }),
+    imp: melee({ hp: 32, speed: 4.4, head: HEAD }), spitter: lobber({ hp: 48 }), ember: flyer({ shot: 10 }), magmite: exploder({ hp: 24 }),
     drill: objective({ hp: 520 }),
     magmatitan: boss({ hp: 5400, radius: 2.2, height: 4.8, speed: 1.9, moves: ['rain', 'slam', 'spiral', 'sweep'] }),
   },

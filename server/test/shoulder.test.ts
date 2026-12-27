@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { DT, GameState, MOVE, PlayerState, TICK_RATE, decodeInput, encodeInput, levelOf, weaponFor, type Fx, type GameMode, type PlayerInput } from '@sgmo/shared';
+import { DT, GRENADE, GameState, MOVE, PlayerState, TICK_RATE, decodeInput, encodeInput, levelOf, weaponFor, type Fx, type GameMode, type PlayerInput } from '@sgmo/shared';
 import { GameSim } from '../src/sim/GameSim.ts';
 import { Bot } from './bot.ts';
 import { connect, post, until } from './harness.ts';
 
-const JUNGLE = levelOf({ world: 'jungle', level: 1 });
+const JUNGLE = levelOf({ world: 'jungle', level: 5 }); // its crates and enemy health are what these tests measure
 function rng(seed: number) { return () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }; }
 function setup(mode: GameMode = 'shoulder', players = 1) {
   const state = new GameState({ mode });
@@ -96,13 +96,69 @@ describe('shoulder mode', () => {
     expect(decodeInput([1, 0, 0, 0, 0, 50])!.pitch).toBeLessThan(Math.PI / 2);
   });
 
+  it('a headshot does more damage than a body shot, only on the head', () => {
+    const damage = (aimY: number, side = 0) => {
+      const { p, hold, sim, state, events } = setup();
+      p.x = 3; p.z = 0;
+      const e = state.enemies.get(sim.spawnEnemy('gunner', 9, 0))!;
+      const full = e.hp;
+      hold(1, { fire: true, aim: Math.atan2(side, 6), pitch: Math.atan2(aimY - 1.15, 5.3) });
+      hold(2);
+      return { lost: full - e.hp, hit: events.find((x) => x.t === 'hit') };
+    };
+    expect(damage(1)).toMatchObject({ lost: rifle.damage, hit: { slot: 0, head: false, kill: false } });
+    expect(damage(1.55)).toMatchObject({ lost: rifle.damage * 2.5, hit: { head: true } });
+    expect(damage(1.55, 0.5)).toMatchObject({ lost: rifle.damage, hit: { head: false } });
+    expect(damage(2.4)).toMatchObject({ lost: 0, hit: undefined });
+  });
+
+  it('a grenade explodes after its fuse and hurts everyone near, but not the players', () => {
+    const { p, hold, sim, state, events } = setup();
+    p.x = 3; p.z = 0;
+    hold(1, { grenade: true });
+    hold(Math.round(GRENADE.fuse * TICK_RATE) - 3);
+    expect(events.some((e) => e.t === 'boom')).toBe(false);
+    const g = (sim as unknown as { grenades: { x: number; z: number }[] }).grenades[0]!;
+    expect(g.x).toBeGreaterThan(p.x + 7);
+    const close = [sim.spawnEnemy('grunt', g.x + 1, g.z), sim.spawnEnemy('grunt', g.x - 1, g.z)];
+    const far = state.enemies.get(sim.spawnEnemy('grunt', g.x + 9, g.z))!;
+    const full = far.hp;
+    p.x = g.x;
+    hold(4);
+    expect(events.filter((e) => e.t === 'boom' && e.id !== undefined)).toHaveLength(1);
+    expect(close.some((k) => state.enemies.has(k))).toBe(false);
+    expect(far.hp).toBe(full);
+    expect(p.hp).toBe(100);
+    expect(events.some((e) => e.t === 'hit' && e.kill)).toBe(true);
+  });
+
+  it('throws one grenade per press and runs out', () => {
+    const { p, hold, events } = setup();
+    hold(60, { grenade: true });
+    expect(p.grenades).toBe(GRENADE.max - 1);
+    for (let i = 0; i < 6; i++) { hold(Math.ceil(GRENADE.cooldown * TICK_RATE)); hold(1, { grenade: true }); }
+    expect(p.grenades).toBe(0);
+    expect(events.filter((e) => e.t === 'grenade')).toHaveLength(GRENADE.max);
+  });
+
+  it('grenades bounce off cover instead of going through it', () => {
+    const { p, hold, sim } = setup();
+    p.x = 7; p.z = -3; // the crate starts at x = 10
+    hold(1, { grenade: true, pitch: -0.45 });
+    for (let i = 0; i < 40; i++) {
+      hold(1);
+      for (const g of (sim as unknown as { grenades: { x: number; y: number }[] }).grenades) expect(g.x > 10 && g.x < 12 && g.y < 1).toBe(false);
+    }
+  });
+
   it('gives no advantage in the classic mode', () => {
     const { p, hold, events } = setup('side');
     p.x = 5;
     hold(6, { mx: 1, sprint: true });
     expect(p.x - 5).toBeCloseTo(MOVE.side.walk * 6 * DT, 3);
-    hold(2, { fire: true, reload: true, pitch: 1 });
+    hold(2, { fire: true, reload: true, grenade: true, pitch: 1 });
     expect(p.reload).toBe(0);
+    expect(events.some((e) => e.t === 'grenade' || e.t === 'hit')).toBe(false);
     expect(events.find((e) => e.t === 'shot')).toMatchObject({ vy: 0 });
   });
 

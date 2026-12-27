@@ -1,10 +1,10 @@
 import { defineWorld } from './define.ts';
-import { boss, exploder, flyer, lobber, melee, objective, shooter } from './enemies.ts';
+import { HEAD, boss, exploder, flyer, lobber, melee, objective, shooter } from './enemies.ts';
 
 export const alien = defineWorld({
   id: 'alien', difficulty: 5, threat: 1.42, gravity: 0.75,
   enemies: {
-    stalker: melee({ hp: 42, height: 1.9, speed: 4.8 }), acolyte: shooter({ hp: 55, shot: 11 }), seer: flyer({ hp: 38 }), larva: exploder({ hp: 24, speed: 5 }), sporecaster: lobber({ hp: 55 }),
+    stalker: melee({ hp: 42, height: 1.9, speed: 4.8, head: HEAD }), acolyte: shooter({ hp: 55, shot: 11, head: HEAD }), seer: flyer({ hp: 38 }), larva: exploder({ hp: 24, speed: 5 }), sporecaster: lobber({ hp: 55 }),
     hive: objective({ hp: 580 }),
     hivequeen: boss({ hp: 5900, radius: 2.2, height: 4.6, moves: ['spiral', 'summon', 'ring', 'rain'], minions: ['larva', 'seer'] }),
   },

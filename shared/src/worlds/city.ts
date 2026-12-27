@@ -1,10 +1,10 @@
 import { defineWorld } from './define.ts';
-import { boss, flyer, melee, objective, shooter, turret } from './enemies.ts';
+import { HEAD, boss, flyer, melee, objective, shooter, turret } from './enemies.ts';
 
 export const city = defineWorld({
   id: 'city', difficulty: 2, threat: 1.05,
   enemies: {
-    rioter: melee({ hp: 34, speed: 4.6 }), sniper: shooter({ hp: 40, near: 10, far: 16, shot: 15, windup: 0.8, damage: 15, cooldown: 2.3 }),
+    rioter: melee({ hp: 34, speed: 4.6, head: HEAD }), sniper: shooter({ hp: 40, near: 10, far: 16, shot: 15, windup: 0.8, damage: 15, cooldown: 2.3, head: HEAD }),
     copter: flyer({ hp: 34, altitude: 3.4 }), sentry: turret(),
     jammer: objective({ hp: 460, height: 3.4 }),
     behemoth: boss({ hp: 5000, radius: 2.4, height: 3.2, speed: 1.8, moves: ['volley', 'rain', 'charge', 'sweep'] }),

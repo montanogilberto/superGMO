@@ -1,6 +1,6 @@
 import type { Level } from '../level.ts';
 import { defineWorld } from './define.ts';
-import { boss, flyer, melee, objective, shooter } from './enemies.ts';
+import { HEAD, boss, flyer, melee, objective, shooter } from './enemies.ts';
 
 /** The Iron Colossus' lair, laid out by hand. */
 const COLOSSUS: Pick<Level, 'length' | 'boxes' | 'zones'> = {
@@ -49,7 +49,7 @@ const COLOSSUS: Pick<Level, 'length' | 'boxes' | 'zones'> = {
 
 export const jungle = defineWorld({
   id: 'jungle', difficulty: 1, threat: 0.9,
-  enemies: { grunt: melee(), gunner: shooter(), drone: flyer(), generator: objective(), boss: boss() },
+  enemies: { grunt: melee({ head: HEAD }), gunner: shooter({ head: HEAD }), drone: flyer(), generator: objective(), boss: boss() },
   hazards: {
     pool: { look: 'mud', damage: 0, slow: 0.5, w: 4, d: 3 },
     strike: { look: 'shell', damage: 14, radius: 1.8, delay: 1.3 },

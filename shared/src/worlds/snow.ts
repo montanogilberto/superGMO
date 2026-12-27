@@ -1,10 +1,10 @@
 import { defineWorld } from './define.ts';
-import { boss, flyer, melee, objective, shooter, turret } from './enemies.ts';
+import { HEAD, boss, flyer, melee, objective, shooter, turret } from './enemies.ts';
 
 export const snow = defineWorld({
   id: 'snow', difficulty: 3, threat: 1.18,
   enemies: {
-    wolf: melee({ hp: 28, height: 1.1, speed: 5.2, damage: 11, windup: 0.4 }), trooper: shooter({ hp: 52 }), frostbot: flyer(), icecannon: turret({ hp: 100 }),
+    wolf: melee({ hp: 28, height: 1.1, speed: 5.2, damage: 11, windup: 0.4 }), trooper: shooter({ hp: 52, head: HEAD }), frostbot: flyer(), icecannon: turret({ hp: 100 }),
     antenna: objective({ hp: 500, height: 3.6 }),
     yeti: boss({ hp: 5200, speed: 2.6, moves: ['slam', 'charge', 'rain', 'summon'], minions: ['wolf', 'wolf'] }),
   },

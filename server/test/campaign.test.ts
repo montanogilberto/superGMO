@@ -21,6 +21,8 @@ describe('worlds', () => {
         for (const kind of l.zones.flatMap((z) => z.waves.flat())) expect(w.enemies[kind], `${l.id}: ${kind}`).toBe(ENEMIES[kind]);
         for (const z of l.zones) for (const p of z.pickups) expect(l.hazards.some((h) => inArea(h, p.x, p.z)), `${l.id}: pickup in a hazard`).toBe(false);
       }
+      for (const [kind, { head, height }] of Object.entries(w.enemies)) if (head) expect(head.from + 0.2, `${kind}: head out of reach`).toBeLessThan(height);
+      expect(Object.values(w.enemies).some((e) => e.head) || w.id === 'factory', `${w.id}: nobody to headshot`).toBe(true); // the factory only has robots
       expect(w.levels[4]!.zones.at(-1)!.waves.flat()).toEqual([w.boss]);
       expect(Object.keys(w.reward).length).toBeGreaterThan(0);
     }
