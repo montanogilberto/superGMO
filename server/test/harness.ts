@@ -1,4 +1,5 @@
 import { generateKeyPairSync } from 'node:crypto';
+import { createServer, type AddressInfo } from 'node:net';
 import { afterAll, beforeAll, expect } from 'vitest';
 import { Client, type Room } from '@colyseus/sdk';
 import type { Fx, GameState, InviteMessage } from '@sgmo/shared';
@@ -6,8 +7,10 @@ import { createApp } from '../src/app.ts';
 import type { GameEnv } from '../src/env.ts';
 
 /** Real server, real HTTP, real WebSockets. */
-// One port per vitest worker, so test files run in parallel.
-const PORT = 26567 + Number(process.env.VITEST_POOL_ID ?? 0);
+// A port the system says is free, so test files can run in parallel.
+const PORT = await new Promise<number>((resolve) => {
+  const probe = createServer().listen(0, () => { const { port } = probe.address() as AddressInfo; probe.close(() => resolve(port)); });
+});
 export const URL_ = `http://127.0.0.1:${PORT}`;
 export const keys = generateKeyPairSync('ed25519');
 const env: GameEnv = {
