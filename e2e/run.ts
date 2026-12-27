@@ -34,6 +34,8 @@ const errors: string[] = [];
 const hostProgress = scenario === 'boss' ? campaignToken({ world: 'jungle', level: 5 }) : scenario === 'campaign' ? campaignToken({ world: 'beach', level: 5 }) : null;
 async function open(name: string, o: BrowserContextOptions = {}): Promise<Page> {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, ...o });
+  // This one checks rules, not looks (e2e/worlds.ts does).
+  if (scenario === 'campaign') await ctx.addInitScript(() => localStorage.setItem('sgmo.settings', JSON.stringify({ quality: 'low' })));
   if (name === 'P1' && hostProgress) await ctx.addInitScript((t) => { if (!localStorage.getItem('sgmo.progress')) localStorage.setItem('sgmo.progress', t); }, hostProgress);
   await ctx.addInitScript(() => localStorage.setItem('sgmo.debug', '1'));
   const page = await ctx.newPage();
@@ -125,8 +127,10 @@ try {
     const ids = (d: any) => d.enemies.map((e: any) => e.key).sort().join();
     let [d1, d2] = await Promise.all([dbg(p1), dbg(p2)]);
     const comparable = () => d1.tick === d2.tick && d1.enemies.length + d2.enemies.length > 0;
-    for (const end = Date.now() + 10_000; !comparable() && Date.now() < end;) {
-      if (d1.enemies.length + d2.enemies.length === 0) await Promise.all([p1, p2].map((p) => p.keyboard.press('KeyD', { delay: 400 }))); // walk on to the next ones, together: they can't get far apart
+    for (const end = Date.now() + 15_000; !comparable() && Date.now() < end;) {
+      if (d1.enemies.length + d2.enemies.length === 0) await Promise.all([p1, p2].map(async (p) => { // walk on to the next ones, over the log in the way
+        await p.keyboard.down('KeyD'); await p.keyboard.press('Space', { delay: 80 }); await sleep(500); await p.keyboard.up('KeyD');
+      }));
       else await sleep(40);
       [d1, d2] = await Promise.all([dbg(p1), dbg(p2)]);
     }
@@ -191,7 +195,7 @@ try {
     for (const p of [p1, p2]) await p.keyboard.up('KeyD');
     check(await id(p2, 'boss').count() === 1, 'both see the shared boss bar');
     let shots = 0;
-    const end = Date.now() + 75_000;
+    const end = Date.now() + 110_000;
     let framed = 0; let inFrame = 0; let same = 0; let compared = 0;
     while (Date.now() < end) {
       const [a, b] = await Promise.all([dbg(p1), dbg(p2)]);
@@ -256,7 +260,7 @@ try {
     for (const end = Date.now() + 100_000; Date.now() < end;) {
       const d = await dbg(p1);
       if (d?.phase !== 'playing') break;
-      const boss = d.enemies.find((e: any) => e.kind === 'crab') ?? { x: 999 };
+      const boss = d.enemies.find((e: any) => e.kind === 'dreadcrab') ?? { x: 999 };
       for (const [i, p] of [p1, p2].entries()) {
         const far = boss.x - (d.players[i]?.x ?? 0);
         void p.keyboard.press(far > 14 ? 'KeyD' : far < 9 ? 'KeyA' : Math.random() < 0.5 ? 'KeyW' : 'KeyS', { delay: 220 }).catch(() => undefined);

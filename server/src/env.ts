@@ -1,3 +1,6 @@
+import { randomBytes } from 'node:crypto';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+
 function num(name: string, fallback: number): number {
   const raw = process.env[name];
   if (raw === undefined || raw === '') return fallback;
@@ -35,12 +38,19 @@ export interface GameEnv {
   allowGuests: boolean;
 }
 
+/** For development (`npm run dev`): a random secret made on the first run and kept in a file outside Git, so restarts do not lose progress. */
+function secretFrom(file: string | undefined): string | null {
+  if (!file) return null;
+  if (!existsSync(file)) writeFileSync(file, randomBytes(32).toString('base64url'), { mode: 0o600 });
+  return readFileSync(file, 'utf8').trim();
+}
+
 export function loadEnv(): GameEnv {
   const url = process.env.PUBLIC_URL?.trim();
   const ticketPublicKey = process.env.GAME_TICKET_PUBLIC_KEY?.trim() || null;
   const allowGuests = process.env.ALLOW_GUESTS !== 'false';
   if (!allowGuests && !ticketPublicKey) throw new Error('ALLOW_GUESTS=false needs GAME_TICKET_PUBLIC_KEY');
-  const progressSecret = process.env.PROGRESS_SECRET?.trim() || null;
+  const progressSecret = process.env.PROGRESS_SECRET?.trim() || secretFrom(process.env.PROGRESS_SECRET_FILE);
   if (progressSecret && progressSecret.length < 16) throw new Error('PROGRESS_SECRET needs at least 16 characters');
   return {
     publicUrl: url ? new URL(url).origin : null,
