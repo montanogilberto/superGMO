@@ -116,6 +116,9 @@ export class GameSim {
     return true;
   }
 
+  /** Every zone of the level is cleared. */
+  get won(): boolean { return this.state.zone >= this.level.zones.length; }
+
   /** Advances the game one fixed step. Only call while the phase is 'playing'. */
   tick(): void {
     this.updateBounds();

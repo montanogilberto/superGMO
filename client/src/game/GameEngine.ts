@@ -203,7 +203,7 @@ export class GameEngine {
     });
     for (const [key, node] of this.players) if (!s.players.has(key)) { this.scene.remove(node.actor.root, node.marker.root); node.actor.dispose(); this.players.delete(key); }
 
-    if (s.phase === 'victory' || s.phase === 'gameover') this.input.release();
+    if (s.phase === 'victory' || s.phase === 'gameover' || s.phase === 'story') this.input.release();
 
     s.enemies.forEach((e, key) => {
       let node = this.enemies.get(key);
@@ -360,7 +360,7 @@ export class GameEngine {
 
   private draw(s: GameState, now: number, dt: number, controlling: boolean): void {
     const time = now / 1000;
-    const paused = s.phase === 'suspended' || s.phase === 'resuming' || !this.link.online();
+    const paused = s.phase === 'suspended' || s.phase === 'story' || s.phase === 'resuming' || !this.link.online();
     const tick = this.clock.tickAt(now) - (NET.interpolationMs / 1000) * TICK_RATE;
     const framed: { x: number; z: number }[] = [];
     /** Who the shoulder camera follows: me or, once I am out, my teammate. */

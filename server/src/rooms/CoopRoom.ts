@@ -9,6 +9,7 @@ import type { InviteService } from '../InviteService.ts';
 import type { ProgressVault } from '../ProgressVault.ts';
 import type { RoomQuota } from '../RoomQuota.ts';
 import { GameSim } from '../sim/GameSim.ts';
+import { StoryDirector } from '../StoryDirector.ts';
 
 const TICK_MS = 1000 / TICK_RATE;
 /** After a server hitch, simulate at most this much; the rest is dropped. */
@@ -38,6 +39,7 @@ export class CoopRoom extends Room<{ state: GameState }> {
   private readonly deps = CoopRoom.deps;
   private sim!: GameSim;
   private campaign!: LevelManager;
+  private story!: StoryDirector;
   private fx: Fx[] = [];
   private inviteExpiresAtTick: number | null = null;
   private lobbySinceTick = 0;
@@ -60,6 +62,7 @@ export class CoopRoom extends Room<{ state: GameState }> {
     this.campaign = new LevelManager(leader);
     if (options.mission) this.campaign.select(options.mission, leader);
     this.sim = new GameSim(this.state, this.campaign.level, (fx) => this.fx.push(fx));
+    this.story = new StoryDirector(this.state, this.deps.env.story);
     this.showMission();
 
     this.onMessage('in', (client, raw) => { if (this.state.phase === 'playing') this.sim.pushInput(client.sessionId, raw); });
@@ -86,7 +89,11 @@ export class CoopRoom extends Room<{ state: GameState }> {
     this.onMessage('loaded', (client, id) => {
       if (this.state.phase !== 'loading' || id !== this.campaign.level.id) return;
       this.loading.delete(client.sessionId);
-      if (this.loading.size === 0) this.setPhase('playing');
+      if (this.loading.size === 0) this.proceed();
+    });
+    this.onMessage('skip', (client) => {
+      const p = this.player(client);
+      if (p && this.state.phase === 'story') p.skip = true;
     });
     this.onMessage('latency', (client, ms) => {
       const p = this.player(client);
@@ -190,18 +197,29 @@ export class CoopRoom extends Room<{ state: GameState }> {
     const s = this.state;
     s.tick += 1;
     if (s.phase === 'playing') {
+      const fighting = s.zoneActive;
       this.sim.tick();
+      const bossArrived = !fighting && s.zoneActive && this.sim.level.zones[s.zone]?.id === 'boss';
       if (s.phase !== ('playing' as string)) this.sim.clearInputs();
-      if (s.phase === ('victory' as string)) this.giveRewards();
+      if (s.phase === ('victory' as string)) {
+        this.giveRewards();
+        this.story.closing(this.campaign.mission);
+        this.proceed();
+      } else if (bossArrived && s.phase === 'playing') {
+        this.story.boss(this.campaign.mission);
+        if (this.story.pending) this.proceed();
+      }
+    } else if (s.phase === 'story') {
+      if (!this.story.tick()) this.proceed();
     } else if (s.phase === 'loading') {
       s.countdown = Math.max(0, s.countdown - DT);
-      if (s.countdown === 0) this.setPhase('playing'); // one slow phone can't hold the other player for ever
+      if (s.countdown === 0) this.proceed(); // one slow phone can't hold the other player for ever
     } else if (s.phase === 'suspended') {
       const ends = [...this.dropped.values()];
       s.countdown = ends.length ? Math.max(0, (Math.min(...ends) - s.tick) / TICK_RATE) : 0;
     } else if (s.phase === 'resuming') {
       s.countdown = Math.max(0, s.countdown - DT);
-      if (s.countdown === 0) this.setPhase('playing');
+      if (s.countdown === 0) this.proceed();
     }
 
     if (this.inviteExpiresAtTick !== null && s.tick >= this.inviteExpiresAtTick) this.cancelInvite('expired');
@@ -224,8 +242,14 @@ export class CoopRoom extends Room<{ state: GameState }> {
     if (phase === 'lobby') this.lobbySinceTick = this.state.tick;
   }
 
+  /** After loading, a scene or a pause: tells what is left of the story, then plays or shows the result. */
+  private proceed(): void {
+    if (this.story.pending) { this.story.begin(); this.setPhase('story'); return; }
+    this.setPhase(this.sim.won ? 'victory' : 'playing');
+  }
+
   private inMatch(): boolean {
-    return ['loading', 'playing', 'suspended', 'resuming'].includes(this.state.phase);
+    return ['loading', 'story', 'playing', 'suspended', 'resuming'].includes(this.state.phase);
   }
 
   private resumeIfPossible(): void {
@@ -243,6 +267,8 @@ export class CoopRoom extends Room<{ state: GameState }> {
   private beginMatch(): void {
     this.sim.level = this.campaign.level;
     this.sim.start(this.deps.env.startZone, new Map([...this.progress].map(([key, p]) => [key, perksOf(p)])));
+    this.story.reset();
+    this.story.opening(this.campaign.mission);
     this.loading.clear();
     for (const key of this.state.players.keys()) this.loading.add(key);
     this.setPhase('loading');

@@ -1,7 +1,7 @@
 import { schema, t, type SchemaType } from '@colyseus/schema';
 import type { EnemyKind, PickupKind, WeaponId } from './config.ts';
 
-export type Phase = 'lobby' | 'loading' | 'playing' | 'suspended' | 'resuming' | 'gameover' | 'victory';
+export type Phase = 'lobby' | 'loading' | 'story' | 'playing' | 'suspended' | 'resuming' | 'gameover' | 'victory';
 export type PlayerStatus = 'alive' | 'downed' | 'respawning' | 'out';
 export type Connection = 'CONNECTING' | 'CONNECTED' | 'RECONNECTING' | 'DISCONNECTED';
 export type EnemyAnim = 'idle' | 'move' | 'windup' | 'attack';
@@ -16,6 +16,8 @@ export const PlayerState = schema({
   character: t.string().default('gael'),
   host: t.boolean().default(false),
   ready: t.boolean().default(false),
+  /** Wants to skip the scene on screen. */
+  skip: t.boolean().default(false),
   connection: t.string().default('CONNECTED'),
   latency: t.uint16().default(0),
   status: t.string().default('alive'),
@@ -71,6 +73,9 @@ export const GameState = schema({
   mode: t.string().default('side'),
   /** Advances every server tick in every phase: it is the clock for interpolation. */
   tick: t.uint32().default(0),
+  /** SceneId on screen and its line; empty when no scene is showing. */
+  scene: t.string().default(''),
+  line: t.uint8().default(0),
   score: t.uint32().default(0),
   /** Index into level.zones; equals zones.length once the mission is complete. */
   zone: t.uint8().default(0),

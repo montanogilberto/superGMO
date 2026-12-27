@@ -1,8 +1,10 @@
 import { IonButton, IonContent, IonIcon, IonPage, IonSpinner } from '@ionic/react';
 import { exitOutline, heart } from 'ionicons/icons';
-import { PLAYER, rankOf } from '@sgmo/shared';
+import { LEVELS_PER_WORLD, PLAYER, WORLDS, rankOf, worldIndex } from '@sgmo/shared';
 import { BusyButton } from '../../../components/BusyButton';
 import { ConnectionBadge } from '../../../components/ConnectionBadge';
+import { Cutscene } from '../../../components/Story/Cutscene';
+import { Radio } from '../../../components/Story/Radio';
 import { Loader } from '../../../components/Loader';
 import { PerkList } from '../../../components/PerkList';
 import type { StringKey } from '../../../i18n/strings';
@@ -77,6 +79,7 @@ function Result({ vm }: { vm: PlayVM }) {
         <p className="muted">{vm.text!.name} {view.level}: {vm.text!.levels[view.level - 1]}</p>
         <p className="final num">{view.score.toLocaleString('es-MX')} <small>{t('score')}</small></p>
         <ul>{view.players.map((p) => <li key={p.slot} className={`name-${p.slot}`}><span>{p.name}</span><b>{p.kills} {t('kills')}</b></li>)}</ul>
+        {won && view.level === LEVELS_PER_WORLD && <p className="core" data-testid="core">{t('coreRecovered')}: <b>{worldIndex(view.world) + 1} {t('of')} {WORLDS.length}</b></p>}
         {won && <RewardCard vm={vm} />}
         {won && vm.lastLevel && <p className="hint">{t('campaignDone')}</p>}
         {won && following && <BusyButton expand="block" size="large" busy={vm.asked === 'next'} disabled={busy} onClick={vm.next} testId="next-level">{t('nextLevel')}: {vm.worldText(following.world).name} {following.level}</BusyButton>}
@@ -119,12 +122,16 @@ export function PlayView() {
             {view.bossHp !== null && <div className="boss-bar" data-testid="boss"><span>{vm.text?.boss}</span><Bar value={view.bossHp} className="boss" /></div>}
             <div className="bonuses" aria-live="polite">{vm.bonuses.map((b) => <p key={b.id}>{t(`bonus_${b.key}`)} <b>+{b.points}</b></p>)}</div>
             <Aim vm={vm} />
+            <Radio view={view} />
             <Notice vm={vm} />
             <IonButton className="exit" fill="clear" color="light" aria-label={t('leave')} onClick={vm.askLeave}><IonIcon slot="icon-only" icon={exitOutline} /></IonButton>
             <p className="rotate">{t('rotate')}</p>
             <TouchControls vm={vm} />
             <Result vm={vm} />
           </div>
+        )}
+        {view?.phase === 'story' && view.scene && vm.connection === 'CONNECTED' && (
+          <Cutscene scene={view.scene} line={view.line} votes={view.players.filter((p) => p.skip).length} players={view.players.filter((p) => p.connection !== 'DISCONNECTED').length} mine={vm.me?.skip === true} onSkip={vm.skip} />
         )}
       </IonContent>
     </IonPage>

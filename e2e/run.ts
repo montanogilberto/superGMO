@@ -23,7 +23,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const server = REMOTE ? null : spawn('node', ['server/dist/index.js'], {
   stdio: ['ignore', 'pipe', 'inherit'],
-  env: { ...process.env, PORT: String(PORT), PROGRESS_SECRET: TEST_SECRET, ...(scenario === 'boss' || scenario === 'campaign' ? { DEBUG_START_ZONE: '99' } : {}), ...(scenario === 'invites' ? { INVITE_TTL_SECONDS: '12' } : {}),
+  env: { ...process.env, STORY: 'off', PORT: String(PORT), PROGRESS_SECRET: TEST_SECRET, ...(scenario === 'boss' || scenario === 'campaign' ? { DEBUG_START_ZONE: '99' } : {}), ...(scenario === 'invites' ? { INVITE_TTL_SECONDS: '12' } : {}),
     ...(scenario === 'play' ? { SIMULATE_LATENCY_MS: '80' } : {}) },
 });
 if (server) await new Promise<void>((r) => server.stdout!.on('data', (d: Buffer) => { if (String(d).includes('listening')) r(); }));
