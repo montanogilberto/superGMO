@@ -13,12 +13,12 @@ const PORT = await new Promise<number>((resolve) => {
 });
 export const URL_ = `http://127.0.0.1:${PORT}`;
 export const keys = generateKeyPairSync('ed25519');
-const env: GameEnv = {
+export const env: GameEnv = {
   publicUrl: null, inviteTtlSeconds: 2, reconnectSeconds: 3, lobbyReconnectSeconds: 3, resumeSeconds: 0.3,
-  lobbyMaxMinutes: 5, sessionMaxMinutes: 10, maxRooms: 50, createLimit: 1000, redeemLimit: 1000,
+  lobbyMaxMinutes: 5, sessionMaxMinutes: 10, maxRooms: 50, maxRoomsPerIp: 50, createLimit: 1000, redeemLimit: 1000,
   ticketPublicKey: keys.publicKey.export({ type: 'spki', format: 'pem' }) as string, allowGuests: true, startZone: 0,
 };
-const server = createApp({ env });
+const server = createApp({ env, trustProxy: 1 });
 beforeAll(async () => { await server.listen(PORT); });
 afterAll(async () => { await server.gracefullyShutdown(false); });
 

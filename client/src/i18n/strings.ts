@@ -22,7 +22,7 @@ const es = {
   how_move: 'Moverse', how_move_d: 'WASD o flechas. En el teléfono, la palanca izquierda.', how_fire_d: 'Clic para apuntar con el ratón, o J para apuntar solo. En el teléfono, mantén el botón rojo.',
   how_jump_d: 'Espacio. Salta la onda del Coloso.', how_crouch_d: 'C o Shift. Los disparos altos pasan por encima.', how_team: 'Equipo', how_team_d: 'Si tu compañero cae, quédate junto a él para rescatarlo. Dañar al mismo enemigo da puntos extra.',
   err_INVITE_INVALID: 'Esa invitación no existe. Revisa el código.', err_INVITE_EXPIRED: 'La invitación venció. Pide otra al anfitrión.', err_INVITE_USED: 'Esa invitación ya se usó.', err_INVITE_CANCELLED: 'El anfitrión canceló esa invitación.',
-  err_ROOM_FULL: 'La sala ya está completa.', err_ROOM_GONE: 'Esa partida ya terminó.', err_RATE_LIMITED: 'Demasiados intentos. Espera un minuto.', err_SERVER_BUSY: 'El servidor está lleno. Intenta más tarde.',
+  err_ROOM_FULL: 'La sala ya está completa.', err_ROOM_GONE: 'Esa partida ya terminó.', err_RATE_LIMITED: 'Demasiados intentos. Espera un minuto.', err_SERVER_BUSY: 'El servidor está lleno. Intenta más tarde.', err_TOO_MANY_ROOMS: 'Hay demasiadas partidas abiertas desde tu red. Cierra alguna e intenta de nuevo.',
   err_AUTH_REQUIRED: 'Inicia sesión para jugar.', err_AUTH_INVALID: 'Tu sesión expiró. Inicia sesión de nuevo.', err_BAD_REQUEST: 'Código no válido.', err_SERVER_ERROR: 'El servidor falló. Intenta de nuevo.', err_NETWORK: 'Sin conexión con el servidor. Revisa tu internet.',
   end_cancelled: 'El anfitrión canceló la sesión.', end_hostLeft: 'El anfitrión salió de la sala.', end_expired: 'La sesión expiró.', end_lost: 'Se perdió la conexión con la partida.', noWebgl: 'Este navegador no puede mostrar gráficos 3D.',
 };
@@ -50,7 +50,7 @@ const en: Record<StringKey, string> = {
   how_move: 'Move', how_move_d: 'WASD or arrows. On a phone, the left stick.', how_fire_d: 'Click to aim with the mouse, or J to aim automatically. On a phone, hold the red button.',
   how_jump_d: "Space. Jump over the Colossus' shockwave.", how_crouch_d: 'C or Shift. High shots pass over you.', how_team: 'Team', how_team_d: 'If your teammate falls, stay next to them to rescue them. Hitting the same enemy earns extra points.',
   err_INVITE_INVALID: "That invitation doesn't exist. Check the code.", err_INVITE_EXPIRED: 'The invitation expired. Ask the host for a new one.', err_INVITE_USED: 'That invitation was already used.', err_INVITE_CANCELLED: 'The host cancelled that invitation.',
-  err_ROOM_FULL: 'The room is full.', err_ROOM_GONE: 'That game has ended.', err_RATE_LIMITED: 'Too many attempts. Wait a minute.', err_SERVER_BUSY: 'The server is full. Try again later.',
+  err_ROOM_FULL: 'The room is full.', err_ROOM_GONE: 'That game has ended.', err_RATE_LIMITED: 'Too many attempts. Wait a minute.', err_SERVER_BUSY: 'The server is full. Try again later.', err_TOO_MANY_ROOMS: 'Too many games are open from your network. Close one and try again.',
   err_AUTH_REQUIRED: 'Sign in to play.', err_AUTH_INVALID: 'Your session expired. Sign in again.', err_BAD_REQUEST: 'Invalid code.', err_SERVER_ERROR: 'The server failed. Try again.', err_NETWORK: "Can't reach the server. Check your connection.",
   end_cancelled: 'The host cancelled the session.', end_hostLeft: 'The host left the room.', end_expired: 'The session expired.', end_lost: 'The connection to the game was lost.', noWebgl: 'This browser cannot show 3D graphics.',
 };

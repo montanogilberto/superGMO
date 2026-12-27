@@ -18,6 +18,8 @@ export interface GameEnv {
   lobbyMaxMinutes: number;
   sessionMaxMinutes: number;
   maxRooms: number;
+  /** Rooms one IP may keep open at the same time. */
+  maxRoomsPerIp: number;
   /** Requests per minute and IP. */
   createLimit: number;
   redeemLimit: number;
@@ -43,6 +45,7 @@ export function loadEnv(): GameEnv {
     lobbyMaxMinutes: num('LOBBY_MAX_MINUTES', 30),
     sessionMaxMinutes: num('SESSION_MAX_MINUTES', 120),
     maxRooms: num('MAX_ROOMS', 200),
+    maxRoomsPerIp: num('MAX_ROOMS_PER_IP', 10),
     createLimit: num('CREATE_LIMIT_PER_MINUTE', 10),
     redeemLimit: num('REDEEM_LIMIT_PER_MINUTE', 15),
     ticketPublicKey,

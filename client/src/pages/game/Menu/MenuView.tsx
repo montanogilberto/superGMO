@@ -1,6 +1,7 @@
 import { IonButton, IonContent, IonPage } from '@ionic/react';
 import { people, person } from 'ionicons/icons';
 import { BusyButton } from '../../../components/BusyButton';
+import { Loader } from '../../../components/Loader';
 import { useMenu } from './MenuLogic';
 
 export function MenuView() {
@@ -14,7 +15,7 @@ export function MenuView() {
             <h1 className="logo"><span>super</span>GMO</h1>
             <p className="muted">{t('tagline')}</p>
           </header>
-          <nav className="menu-actions">
+          {vm.restoring ? <Loader text={t('reconnectingGame')} /> : <nav className="menu-actions">
             <BusyButton expand="block" size="large" icon={people} busy={vm.busy === 'online'} disabled={vm.busy !== null} onClick={vm.playOnline} testId="menu-online">{t('online')}</BusyButton>
             <BusyButton expand="block" size="large" color="light" icon={person} busy={vm.busy === 'solo'} disabled={vm.busy !== null} onClick={vm.playSolo} testId="menu-solo">{t('single')}</BusyButton>
             <IonButton expand="block" fill="outline" disabled={vm.busy !== null} onClick={() => vm.go('/join')} data-testid="menu-code">{t('haveCode')}</IonButton>
@@ -22,7 +23,7 @@ export function MenuView() {
               <IonButton fill="outline" onClick={() => vm.go('/how-to-play')}>{t('how')}</IonButton>
               <IonButton fill="outline" onClick={() => vm.go('/options')}>{t('options')}</IonButton>
             </div>
-          </nav>
+          </nav>}
         </div>
       </IonContent>
     </IonPage>

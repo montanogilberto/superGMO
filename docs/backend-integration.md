@@ -124,7 +124,7 @@ Las tablas y procedimientos no se definen aquí a propósito: salen del flujo PR
 | `GET /health` | | `{status: "ok"}` |
 
 Errores `{error}`: `INVITE_INVALID`, `INVITE_EXPIRED`, `INVITE_USED`, `INVITE_CANCELLED`, `ROOM_FULL`, `ROOM_GONE`, `RATE_LIMITED`,
-`AUTH_REQUIRED`, `AUTH_INVALID`, `SERVER_BUSY`, `BAD_REQUEST`, `SERVER_ERROR`. La reserva abre el WebSocket y vence en 15 s.
+`AUTH_REQUIRED`, `AUTH_INVALID`, `SERVER_BUSY`, `TOO_MANY_ROOMS`, `BAD_REQUEST`, `SERVER_ERROR`. La reserva abre el WebSocket y vence en 15 s.
 
 ## 6. Variables de entorno
 

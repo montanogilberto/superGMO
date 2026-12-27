@@ -6,13 +6,14 @@ import {
 import type { GameEnv } from '../env.ts';
 import type { Account } from '../identity.ts';
 import type { InviteService } from '../InviteService.ts';
+import type { RoomQuota } from '../RoomQuota.ts';
 import { GameSim } from '../sim/GameSim.ts';
 
 const TICK_MS = 1000 / TICK_RATE;
 /** After a server hitch, simulate at most this much; the rest is dropped. */
 const MAX_CATCHUP_TICKS = 5;
 
-export interface RoomDeps { env: GameEnv; invites: InviteService }
+export interface RoomDeps { env: GameEnv; invites: InviteService; quota: RoomQuota }
 /** Seat options are always written by app.ts, never by the browser: the public join routes are closed. */
 interface CreateOptions { solo?: boolean }
 interface JoinOptions { grant?: string; name?: string; account?: Account | null }
@@ -148,6 +149,7 @@ export class CoopRoom extends Room<{ state: GameState }> {
   }
 
   override onDispose(): void {
+    this.deps.quota.close(this.roomId);
     this.deps.invites.cancel(this.roomId);
   }
 

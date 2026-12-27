@@ -2,7 +2,7 @@ import { generateKeyPairSync, sign } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { Client } from '@colyseus/sdk';
 import { CLOSE } from '@sgmo/shared';
-import { URL_, connect, cut, host, keys, pair, playing, post, sleep, until, type GRoom, type Open } from './harness.ts';
+import { URL_, connect, cut, env, host, keys, pair, playing, post, sleep, until, type GRoom, type Open } from './harness.ts';
 
 describe('rooms and invitations', () => {
   it('puts both players in the same room, by link token or typed code', async () => {
@@ -48,6 +48,22 @@ describe('rooms and invitations', () => {
     const json = JSON.stringify(h.room.state);
     expect(json).not.toContain(h.invite.token);
     expect(json).not.toContain(h.invite.code);
+  });
+
+  it('one visitor cannot take every room, and closing one frees the place', async () => {
+    const from = (ip: string) => post('/api/rooms', {}, { 'X-Forwarded-For': ip });
+    env.maxRoomsPerIp = 2;
+    try {
+      const all = await Promise.all([1, 2, 3, 4].map(() => from('203.0.113.7')));
+      expect(all.map((r) => r.status).sort()).toEqual([201, 201, 429, 429]);
+      expect(all.find((r) => r.status === 429)!.body.error).toBe('TOO_MANY_ROOMS');
+      expect((await from('203.0.113.8')).status).toBe(201);
+      const p = await connect(all.find((r) => r.status === 201)!.body);
+      p.room.send('cancel');
+      await until(() => p.closed !== 0);
+      await sleep(100);
+      expect((await from('203.0.113.7')).status).toBe(201);
+    } finally { env.maxRoomsPerIp = 50; }
   });
 
   it('starts only when both are ready and only by the host', async () => {

@@ -13,6 +13,8 @@ type GameRoom = Room<unknown, GameState>;
 const TOKEN_KEY = 'sgmo.reconnect';
 /** The server patches every tick; this much silence means the network is gone even if the socket looks open. */
 const STALE_MS = 4000;
+/** Longest wait for the first state after getting a seat. */
+const FIRST_STATE_MS = 10_000;
 
 /** The player's connection to one room: joins, survives network cuts and page reloads, exposes state. */
 class GameSession {
@@ -38,12 +40,17 @@ class GameSession {
   get active(): boolean { return this.room !== null; }
 
   async join(reservation: SeatReservation): Promise<void> {
+    // A recovery still in progress would replace the new room when it finished.
+    await this.restoring;
     await this.leave();
     this.connection.set('CONNECTING');
     try {
       await this.attach(await new Client(GAME_SERVER_URL).consumeSeatReservation(reservation) as unknown as GameRoom);
     } catch (e) { this.connection.set('DISCONNECTED'); throw e; }
   }
+
+  /** There is a match to go back to, so restore() will take a moment. */
+  get canRestore(): boolean { return this.room === null && sessionStorage.getItem(TOKEN_KEY) !== null; }
 
   /** After a page reload: returns to the same seat if the server still holds it. */
   restore(): Promise<boolean> {
@@ -91,14 +98,26 @@ class GameSession {
       this.connection.set('CONNECTED');
     });
     room.onError((code, message) => console.warn('[session] error', code, message));
-    room.onLeave((code) => this.finish(this.reasonOf(code)));
 
     this.timer = setInterval(() => this.watch(), 1000);
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
       let first = true;
+      // Never entered: the caller reports the error, so `ended` stays untouched.
+      const abort = (why: string) => {
+        clearTimeout(limit);
+        first = false;
+        if (this.room === room) this.clear();
+        reject(new Error(why));
+      };
+      const limit = setTimeout(() => { abort('no state from the room'); void room.leave().catch(() => undefined); }, FIRST_STATE_MS);
+      room.onLeave((code) => {
+        if (first) abort(`room closed before the first state (${code})`);
+        else if (this.room === room) this.finish(this.reasonOf(code));
+      });
       room.onStateChange((state) => {
+        if (this.room !== room) return;
         this.lastMessage = performance.now();
-        if (first) { first = false; this.connection.set('CONNECTED'); resolve(); }
+        if (first) { first = false; clearTimeout(limit); this.connection.set('CONNECTED'); resolve(); }
         this.onState?.(state);
         this.refreshView();
       });
@@ -143,6 +162,11 @@ class GameSession {
 
   private finish(reason: EndReason): void {
     if (!this.room) return;
+    this.clear();
+    this.ended.set(reason);
+  }
+
+  private clear(): void {
     this.room = null;
     if (this.timer) clearInterval(this.timer);
     sessionStorage.removeItem(TOKEN_KEY);
@@ -150,7 +174,6 @@ class GameSession {
     this.connection.set('DISCONNECTED');
     this.invite.set(null);
     this.view.set(null);
-    this.ended.set(reason);
   }
 
   send(type: 'ready', value: boolean): void;

@@ -9,10 +9,11 @@ import type { GameEnv } from './env.ts';
 import { TicketVerifier, type Account } from './identity.ts';
 import { InviteError, InviteService } from './InviteService.ts';
 import { rateLimit } from './rateLimit.ts';
+import { RoomQuota, visitorKey } from './RoomQuota.ts';
 import { CoopRoom } from './rooms/CoopRoom.ts';
 
 const HTTP_STATUS: Partial<Record<ApiErrorCode, number>> = {
-  BAD_REQUEST: 400, AUTH_REQUIRED: 401, AUTH_INVALID: 401, INVITE_INVALID: 404, INVITE_EXPIRED: 410, INVITE_USED: 409, INVITE_CANCELLED: 410, ROOM_FULL: 409, ROOM_GONE: 410, SERVER_BUSY: 503,
+  BAD_REQUEST: 400, AUTH_REQUIRED: 401, AUTH_INVALID: 401, INVITE_INVALID: 404, INVITE_EXPIRED: 410, INVITE_USED: 409, INVITE_CANCELLED: 410, ROOM_FULL: 409, ROOM_GONE: 410, SERVER_BUSY: 503, TOO_MANY_ROOMS: 429,
 };
 const fail = (res: Response, code: ApiErrorCode) => { res.status(HTTP_STATUS[code] ?? 500).json({ error: code }); };
 
@@ -20,7 +21,8 @@ export interface AppOptions { env: GameEnv; /** Folder with the built client; sk
 
 export function createApp({ env, clientDir, trustProxy = 0, latencyMs = 0 }: AppOptions): Server {
   const invites = new InviteService();
-  CoopRoom.deps = { env, invites };
+  const quota = new RoomQuota();
+  CoopRoom.deps = { env, invites, quota };
   const tickets = env.ticketPublicKey ? new TicketVerifier(env.ticketPublicKey) : null;
 
   /** Who is calling: a verified account, null for a guest, or an error code. */
@@ -57,7 +59,10 @@ export function createApp({ env, clientDir, trustProxy = 0, latencyMs = 0 }: App
           const rooms = await matchMaker.query({ name: 'coop' });
           if (rooms.length >= env.maxRooms) return fail(res, 'SERVER_BUSY');
           const body = (req.body ?? {}) as { name?: unknown; solo?: unknown };
-          res.status(201).json(await matchMaker.create('coop', { solo: body.solo === true, name: body.name, account: who.account }));
+          const seat = await quota.open(visitorKey(req.ip), env.maxRoomsPerIp,
+            () => matchMaker.create('coop', { solo: body.solo === true, name: body.name, account: who.account }));
+          if (!seat) return fail(res, 'TOO_MANY_ROOMS');
+          res.status(201).json(seat);
         } catch (e) {
           console.error('[rooms] create failed:', (e as Error).message);
           fail(res, 'SERVER_ERROR');

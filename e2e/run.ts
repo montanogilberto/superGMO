@@ -10,7 +10,9 @@ import { chromium, type Browser, type BrowserContextOptions, type Page } from 'p
 
 const scenario = process.argv[2] ?? 'play';
 const PORT = 28000 + ['play', 'network', 'boss', 'invites'].indexOf(scenario);
-const URL_ = `http://localhost:${PORT}`;
+/** Set E2E_URL to test a published game instead of starting a local server (play and network only). */
+const REMOTE = process.env.E2E_URL?.replace(/\/$/, '');
+const URL_ = REMOTE ?? `http://localhost:${PORT}`;
 const OUT = 'e2e/artifacts';
 mkdirSync(OUT, { recursive: true });
 
@@ -18,14 +20,14 @@ const checks: string[] = [];
 function check(ok: boolean, what: string) { checks.push(`${ok ? 'PASS' : 'FAIL'}  ${what}`); console.log(checks.at(-1)); if (!ok) process.exitCode = 1; }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-const server = spawn('node', ['server/dist/index.js'], {
+const server = REMOTE ? null : spawn('node', ['server/dist/index.js'], {
   stdio: ['ignore', 'pipe', 'inherit'],
   env: { ...process.env, PORT: String(PORT), ...(scenario === 'boss' ? { DEBUG_START_ZONE: '3' } : {}), ...(scenario === 'invites' ? { INVITE_TTL_SECONDS: '12' } : {}),
     ...(scenario === 'play' ? { SIMULATE_LATENCY_MS: '80' } : {}) },
 });
-await new Promise<void>((r) => server.stdout!.on('data', (d: Buffer) => { if (String(d).includes('listening')) r(); }));
+if (server) await new Promise<void>((r) => server.stdout!.on('data', (d: Buffer) => { if (String(d).includes('listening')) r(); }));
 
-const browser: Browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const browser: Browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', ...(process.env.E2E_CHROME_ARGS?.split('|') ?? [])] });
 const errors: string[] = [];
 async function open(name: string, o: BrowserContextOptions = {}): Promise<Page> {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, ...o });
@@ -242,5 +244,5 @@ try {
 } finally {
   check(errors.length === 0, `no page errors${errors.length ? `: ${errors.slice(0, 4).join(' | ')}` : ''}`);
   await browser.close();
-  server.kill();
+  server?.kill();
 }

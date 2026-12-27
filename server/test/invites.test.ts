@@ -1,6 +1,7 @@
 import { generateKeyPairSync, sign } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { InviteService } from '../src/InviteService.ts';
+import { visitorKey } from '../src/RoomQuota.ts';
 import { TicketVerifier } from '../src/identity.ts';
 
 describe('InviteService', () => {
@@ -49,6 +50,16 @@ describe('InviteService', () => {
     const second = s.claim(i.token).grant;
     expect(s.consume('r', first)).toBe(false);
     expect(s.consume('r', second)).toBe(true);
+  });
+});
+
+describe('visitorKey', () => {
+  it('ignores ports and IPv4-in-IPv6, and groups an IPv6 network', () => {
+    for (const ip of ['203.0.113.7', '203.0.113.7:4312', '::ffff:203.0.113.7']) expect(visitorKey(ip)).toBe('203.0.113.7');
+    expect(visitorKey('2001:db8:1:2:aaaa::1')).toBe(visitorKey('2001:DB8:1:2::ffff'));
+    expect(visitorKey('2001:db8:1:2::1')).not.toBe(visitorKey('2001:db8:1:3::1'));
+    expect(visitorKey('2001:db8::1')).toBe('2001:db8:0:0::/64');
+    expect(visitorKey('::1')).toBe('0:0:0:0::/64');
   });
 });
 
