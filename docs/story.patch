@@ -1,0 +1,1553 @@
+diff --git a/.env.example b/.env.example
+index c4fafdf..8f3bd61 100644
+--- a/.env.example
++++ b/.env.example
+@@ -32,6 +32,9 @@ GAME_TICKET_PUBLIC_KEY=
+ ALLOW_GUESTS=true
+ 
+ # Solo pruebas
++# DEBUG_START_ZONE=3
++# off = no cutscenes, straight to the action.
++# STORY=off
+ # DEBUG_START_ZONE=99   (99 = la última zona: el jefe en el nivel 5)
+ # SIMULATE_LATENCY_MS=80
+ 
+diff --git a/client/src/assets/story/README.md b/client/src/assets/story/README.md
+new file mode 100644
+index 0000000..2c18480
+--- /dev/null
++++ b/client/src/assets/story/README.md
+@@ -0,0 +1 @@
++Imágenes o clips de las cinemáticas. El nombre de cada archivo es el de su escena: ver docs/story-prompts.md.
+diff --git a/client/src/components/Story/Cutscene.tsx b/client/src/components/Story/Cutscene.tsx
+new file mode 100644
+index 0000000..436f00d
+--- /dev/null
++++ b/client/src/components/Story/Cutscene.tsx
+@@ -0,0 +1,44 @@
++import { useEffect, useState } from 'react';
++import { CHARACTERS, STORY, storyLine, type SceneId } from '@sgmo/shared';
++import { ROSTER } from '../../game/roster';
++import { useT } from '../../i18n/useT';
++import { settings } from '../../utils/settings';
++import { useStore } from '../../utils/store';
++import { BusyButton } from '../BusyButton';
++import { Speech } from './Speech';
++import { artFor } from './storyArt';
++import './Story.css';
++
++interface Props { scene: SceneId; line: number; /** Players who asked to skip, and how many there are. */ votes: number; players: number; mine: boolean; onSkip: () => void }
++
++/** The server decides the scene and the line, so both players read together. */
++export function Cutscene({ scene, line, votes, players, mine, onSkip }: Props) {
++  const t = useT();
++  const { lang } = useStore(settings);
++  const [asked, setAsked] = useState(false);
++  useEffect(() => setAsked(false), [scene]);
++  const { title, lines } = STORY[lang].scenes[scene];
++  const raw = lines[line];
++  const art = artFor(scene, line);
++  const part = scene.split('-')[1] ?? scene;
++  /** Boss scenes and endings are told over the battlefield. */
++  const overGame = part === 'boss' || part === 'end';
++  const waiting = asked || mine;
++  return (
++    <section className={`cutscene part-${part}${art ? ' has-art' : ''}`} aria-label={title} data-testid="cutscene" data-scene={scene}>
++      {!art && !overGame && <div className="sky" aria-hidden="true" />}
++      {art && (art.video
++        ? <video key={art.url} src={art.url} autoPlay muted loop playsInline aria-hidden="true" />
++        : <img key={art.url} className="art" src={art.url} alt="" />)}
++      <h1 key={scene}>{title}</h1>
++      {!art && scene === 'team' && <div className="squad" aria-hidden="true">{CHARACTERS.map((c) => <img key={c} src={ROSTER[c].portrait} alt="" />)}</div>}
++      <div className="caption">
++        <div aria-live="polite">{raw && <Speech key={`${scene}-${line}`} line={storyLine(raw)} />}</div>
++        <div className="skip">
++          {players > 1 && <span role="status" data-testid="skip-votes">{waiting ? t('skipWait') : votes > 0 ? t('skipAsked') : ''} {votes}/{players}</span>}
++          <BusyButton size="small" fill="outline" busy={waiting} disabled={waiting} testId="skip" onClick={() => { setAsked(true); onSkip(); }}>{t('skip')}</BusyButton>
++        </div>
++      </div>
++    </section>
++  );
++}
+diff --git a/client/src/components/Story/Radio.tsx b/client/src/components/Story/Radio.tsx
+new file mode 100644
+index 0000000..3eed4d8
+--- /dev/null
++++ b/client/src/components/Story/Radio.tsx
+@@ -0,0 +1,35 @@
++import { useEffect, useRef, useState } from 'react';
++import { STORY, readingTime, storyLine } from '@sgmo/shared';
++import type { GameView } from '../../net/view';
++import { settings } from '../../utils/settings';
++import { useStore } from '../../utils/store';
++import { Speech } from './Speech';
++import './Story.css';
++
++/** What the cousins say while they play: on arrival, and before the third zone. It never stops the game. */
++export function Radio({ view }: { view: GameView }) {
++  const { lang } = useStore(settings);
++  const [now, setNow] = useState<{ talk: 0 | 1; line: number } | null>(null);
++  const told = useRef(-1);
++  const { phase, world, level, zone, zoneActive } = view;
++  const playing = phase === 'playing';
++
++  useEffect(() => { if (phase === 'loading' || phase === 'lobby') { told.current = -1; setNow(null); } }, [phase, world, level]);
++  useEffect(() => {
++    if (!playing || zoneActive) return;
++    const talk = zone === 0 ? 0 : zone === 2 ? 1 : null;
++    if (talk === null || told.current >= talk) return;
++    told.current = talk;
++    setNow({ talk, line: 0 });
++  }, [playing, zone, zoneActive]);
++
++  const talk = now ? STORY[lang].radio[world][level - 1]?.[now.talk] : undefined;
++  const raw = now ? talk?.[now.line] : undefined;
++  useEffect(() => {
++    if (!raw || !playing) return;
++    const timer = setTimeout(() => setNow((n) => (n && talk && n.line + 1 < talk.length ? { ...n, line: n.line + 1 } : null)), readingTime(raw) * 1000);
++    return () => clearTimeout(timer);
++  }, [raw, talk, playing]);
++
++  return <div className="radio" aria-live="polite" data-testid="radio">{raw && playing && <Speech key={raw} line={storyLine(raw)} />}</div>;
++}
+diff --git a/client/src/components/Story/Speech.tsx b/client/src/components/Story/Speech.tsx
+new file mode 100644
+index 0000000..fdade3f
+--- /dev/null
++++ b/client/src/components/Story/Speech.tsx
+@@ -0,0 +1,15 @@
++import type { StoryLine } from '@sgmo/shared';
++import { ROSTER } from '../../game/roster';
++import { useT } from '../../i18n/useT';
++
++/** One line with the face and the name of whoever says it. */
++export function Speech({ line }: { line: StoryLine }) {
++  const t = useT();
++  const face = line.who === 'gael' || line.who === 'gilbertito' ? ROSTER[line.who].portrait : null;
++  return (
++    <div className={`speech by-${line.who}`}>
++      {line.who !== 'narrator' && (face ? <img src={face} alt="" /> : <i className="signal" aria-hidden="true" />)}
++      <p>{line.who !== 'narrator' && <strong>{t(`who_${line.who}`)}</strong>}{line.text}</p>
++    </div>
++  );
++}
+diff --git a/client/src/components/Story/Story.css b/client/src/components/Story/Story.css
+new file mode 100644
+index 0000000..ebeccd3
+--- /dev/null
++++ b/client/src/components/Story/Story.css
+@@ -0,0 +1,55 @@
++.speech { --who: var(--ion-text-color); display: flex; align-items: center; gap: 12px; text-align: left; animation: speech-in 0.25s ease-out; }
++.speech p { margin: 0; text-wrap: pretty; }
++.speech strong { display: block; color: var(--who); font-size: 0.8em; }
++.speech img { flex: none; width: 56px; height: 56px; object-fit: cover; border-radius: 50%; border: 2px solid var(--who); background: #13291c; }
++.speech .signal { flex: none; width: 56px; height: 56px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--who); background: repeating-linear-gradient(0deg, transparent 0 4px, var(--who) 4px 6px); opacity: 0.75; }
++.by-gael { --who: var(--app-p1); }
++.by-gilbertito { --who: var(--app-p2); }
++.by-commander { --who: var(--ion-color-primary); }
++.by-nebula { --who: #c79bff; }
++.by-unknown { --who: var(--ion-color-success); }
++.by-nebula p, .by-unknown p { font-family: ui-monospace, Menlo, Consolas, monospace; }
++@keyframes speech-in { from { opacity: 0; transform: translateY(6px); } }
++
++.play:has(.cutscene) .hud { visibility: hidden; }
++.cutscene { position: absolute; inset: 0; z-index: 2; overflow: hidden; pointer-events: auto; display: flex; flex-direction: column; justify-content: space-between; color: var(--ion-text-color);
++  background: radial-gradient(110% 80% at 50% 115%, #43331f 0%, #16202b 45%, #070b10 100%); }
++/* Until there is art: a night sky over the planet. */
++.sky { position: absolute; inset: 0; background: radial-gradient(1.5px 1.5px at 20% 30%, #fff, transparent), radial-gradient(1.5px 1.5px at 70% 18%, #fff, transparent), radial-gradient(1px 1px at 45% 60%, #cde, transparent), radial-gradient(2px 2px at 85% 45%, #fdb, transparent), radial-gradient(1px 1px at 10% 75%, #fff, transparent); background-size: 260px 210px, 340px 280px, 190px 170px, 430px 390px, 230px 250px; }
++.sky::after { content: ''; position: absolute; left: 50%; top: 52%; width: 190vmax; height: 190vmax; transform: translateX(-50%); border-radius: 50%; background: radial-gradient(circle at 50% 0, #28577a 0, #0d2233 22%, #060c13 45%); box-shadow: 0 0 70px 8px #63b8ff73; }
++.squad { position: relative; display: flex; justify-content: center; gap: clamp(20px, 8vw, 110px); }
++.squad img { width: min(200px, 26vh); height: auto; }
++/* The boss is on the field, so the game itself is the picture. */
++.cutscene.part-boss:not(.has-art), .cutscene.part-end:not(.has-art) { background: linear-gradient(#070b10d9, transparent 35% 60%, #070b10d9); }
++.cutscene .art, .cutscene video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
++.cutscene .art { animation: art-drift 24s ease-out both; }
++@keyframes art-drift { from { transform: scale(1.02); } to { transform: scale(1.12); } }
++.cutscene h1, .cutscene .caption { position: relative; }
++.cutscene h1 { margin: 0; padding: calc(22px + var(--ion-safe-area-top, 0px)) 24px 40px; font-family: var(--app-font-display); font-weight: 400; font-size: clamp(28px, 5vw, 52px); line-height: 1.05; text-align: center; text-wrap: balance; color: var(--ion-color-primary); background: linear-gradient(#070b10e6, transparent); animation: speech-in 0.5s ease-out; }
++.cutscene .caption { min-height: 132px; box-sizing: border-box; display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 16px 24px; background: #070b10e6;
++  padding: 16px calc(24px + var(--ion-safe-area-right, 0px)) calc(16px + var(--ion-safe-area-bottom, 0px)) calc(24px + var(--ion-safe-area-left, 0px)); }
++.cutscene .speech { max-width: 760px; margin: 0 auto; font-size: clamp(17px, 2.2vw, 22px); line-height: 1.4; }
++.cutscene .by-narrator { justify-content: center; }
++.cutscene .skip { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; font-size: 13px; color: var(--app-muted); font-variant-numeric: tabular-nums; }
++
++.radio { position: absolute; left: 50%; bottom: calc(18px + var(--ion-safe-area-bottom, 0px)); transform: translateX(-50%); width: min(480px, 90%); }
++.radio .speech { padding: 8px 14px 8px 8px; border-radius: var(--app-radius-md); background: #0b1a12e0; font-size: 15px; line-height: 1.35; }
++.radio .speech img, .radio .speech .signal { width: 42px; height: 42px; }
++@media (pointer: coarse) {
++  /* Between the stick and the buttons. */
++  .radio { left: calc(162px + var(--ion-safe-area-left, 0px)); right: calc(216px + var(--ion-safe-area-right, 0px)); width: auto; transform: none; }
++}
++@media (pointer: coarse) and (orientation: portrait) {
++  .radio { left: 4%; right: 4%; bottom: 236px; }
++}
++@media (max-width: 700px) {
++  .cutscene .caption { grid-template-columns: 1fr; }
++  .cutscene .skip { flex-direction: row; justify-content: flex-end; align-items: center; }
++}
++@media (max-height: 430px) {
++  .cutscene .caption { min-height: 92px; padding-top: 8px; }
++  .cutscene h1 { padding-top: 12px; }
++  .radio .speech { font-size: 13px; padding: 5px 10px 5px 5px; }
++  .radio .speech img, .radio .speech .signal { width: 32px; height: 32px; }
++}
++@media (prefers-reduced-motion: reduce) { .speech, .cutscene h1, .cutscene .art { animation: none; } }
+diff --git a/client/src/components/Story/storyArt.ts b/client/src/components/Story/storyArt.ts
+new file mode 100644
+index 0000000..e2ec7cb
+--- /dev/null
++++ b/client/src/components/Story/storyArt.ts
+@@ -0,0 +1,18 @@
++import type { SceneId } from '@sgmo/shared';
++
++/** Pictures and clips are optional: a file named after its scene (docs/story-prompts.md) in assets/story is used as soon as it exists. */
++const FILES = import.meta.glob<string>('../../assets/story/*.{jpg,png,webp,mp4,webm}', { eager: true, query: '?url', import: 'default' });
++const PREVIEWS = import.meta.glob<string>('../../assets/worlds/*.jpg', { eager: true, query: '?url', import: 'default' });
++const byName = (files: Record<string, string>) => new Map(Object.entries(files).map(([path, url]) => [path.split('/').at(-1)!.replace(/\.\w+$/, ''), url]));
++const art = byName(FILES);
++const previews = byName(PREVIEWS);
++
++export interface Art { url: string; video: boolean }
++/** `prologue-2` for its second line, else `prologue`. Endings share `core`. Without art, an intro shows its world; null = the game itself is the background. */
++export function artFor(scene: SceneId, line: number): Art | null {
++  const [world, part] = scene.split('-');
++  let url: string | undefined;
++  for (let n = line + 1; n > 0 && !url; n--) url = art.get(`${scene}-${n}`);
++  url ??= art.get(scene) ?? (part === 'end' ? art.get('core') : undefined) ?? (part === 'intro' ? previews.get(world!) : undefined);
++  return url ? { url, video: /\.(mp4|webm)(\?|$)/.test(url) } : null;
++}
+diff --git a/client/src/game/GameEngine.ts b/client/src/game/GameEngine.ts
+index dbd66b2..1bf3a8b 100644
+--- a/client/src/game/GameEngine.ts
++++ b/client/src/game/GameEngine.ts
+@@ -203,7 +203,7 @@ export class GameEngine {
+     });
+     for (const [key, node] of this.players) if (!s.players.has(key)) { this.scene.remove(node.actor.root, node.marker.root); node.actor.dispose(); this.players.delete(key); }
+ 
+-    if (s.phase === 'victory' || s.phase === 'gameover') this.input.release();
++    if (s.phase === 'victory' || s.phase === 'gameover' || s.phase === 'story') this.input.release();
+ 
+     s.enemies.forEach((e, key) => {
+       let node = this.enemies.get(key);
+@@ -360,7 +360,7 @@ export class GameEngine {
+ 
+   private draw(s: GameState, now: number, dt: number, controlling: boolean): void {
+     const time = now / 1000;
+-    const paused = s.phase === 'suspended' || s.phase === 'resuming' || !this.link.online();
++    const paused = s.phase === 'suspended' || s.phase === 'story' || s.phase === 'resuming' || !this.link.online();
+     const tick = this.clock.tickAt(now) - (NET.interpolationMs / 1000) * TICK_RATE;
+     const framed: { x: number; z: number }[] = [];
+     /** Who the shoulder camera follows: me or, once I am out, my teammate. */
+diff --git a/client/src/i18n/strings.ts b/client/src/i18n/strings.ts
+index fdd6c9b..53e1ec1 100644
+--- a/client/src/i18n/strings.ts
++++ b/client/src/i18n/strings.ts
+@@ -33,6 +33,8 @@ const es = {
+   worlds: 'Elige un mundo', world: 'Mundo', level: 'Nivel', difficulty: 'Dificultad', completed: 'completado', locked: 'Bloqueado', unlocked: 'Disponible', playLevel: 'Jugar nivel', chooseLevel: 'Elegir nivel', prev: 'Mundo anterior', next: 'Mundo siguiente',
+   boss_locked: 'Jefe sin descubrir', boss_waiting: 'Jefe por vencer', boss_beaten: 'Jefe vencido', unlockHint: 'Completa este mundo para abrirlo:', worldReward: 'Premio del mundo', rank: 'Rango', mission: 'Misión', changeMission: 'Cambiar mundo', lockedForMe: 'Aún no llegas a este nivel: ganarás experiencia, pero no lo contará tu campaña.',
+   nextLevel: 'Siguiente nivel', waitHostNext: 'El anfitrión decide si continúan', waitMate: 'Esperando a que cargue tu compañero', waitStart: 'Preparando el nivel', campaignDone: 'Completaste la campaña', firstClear: 'Nivel completado por primera vez', xp: 'experiencia', saveReward: 'Guardando tu recompensa…',
++  skip: 'Saltar escena', skipWait: 'Falta que tu compañero acepte', skipAsked: 'Tu compañero quiere saltar', coreRecovered: 'Núcleo recuperado', of: 'de',
++  who_commander: 'Comandante', who_gael: 'Gael', who_gilbertito: 'Gilbertito', who_nebula: 'NÉBULA', who_unknown: 'Señal desconocida',
+   perk_lives: 'vida extra', perk_armor: 'menos daño enemigo', perk_shield: 'menos daño del terreno', perk_ammo: 'más munición', perk_weapon: 'Empiezas con',
+ };
+ export type StringKey = keyof typeof es;
+@@ -70,6 +72,8 @@ const en: Record<StringKey, string> = {
+   worlds: 'Choose a world', world: 'World', level: 'Level', difficulty: 'Difficulty', completed: 'complete', locked: 'Locked', unlocked: 'Available', playLevel: 'Play level', chooseLevel: 'Choose level', prev: 'Previous world', next: 'Next world',
+   boss_locked: 'Boss undiscovered', boss_waiting: 'Boss undefeated', boss_beaten: 'Boss defeated', unlockHint: 'Complete this world to open it:', worldReward: 'World reward', rank: 'Rank', mission: 'Mission', changeMission: 'Change world', lockedForMe: "You haven't reached this level yet: you'll earn experience, but it won't count in your campaign.",
+   nextLevel: 'Next level', waitHostNext: 'The host decides whether to continue', waitMate: 'Waiting for your teammate to load', waitStart: 'Getting the level ready', campaignDone: 'You completed the campaign', firstClear: 'Level completed for the first time', xp: 'experience', saveReward: 'Saving your reward…',
++  skip: 'Skip scene', skipWait: 'Your teammate has to agree', skipAsked: 'Your teammate wants to skip', coreRecovered: 'Core recovered', of: 'of',
++  who_commander: 'Commander', who_gael: 'Gael', who_gilbertito: 'Gilbertito', who_nebula: 'NÉBULA', who_unknown: 'Unknown signal',
+   perk_lives: 'extra life', perk_armor: 'less enemy damage', perk_shield: 'less terrain damage', perk_ammo: 'more ammo', perk_weapon: 'You start with',
+ };
+ export const STRINGS = { es, en };
+diff --git a/client/src/net/GameSession.ts b/client/src/net/GameSession.ts
+index 3eac56a..4cbc7c3 100644
+--- a/client/src/net/GameSession.ts
++++ b/client/src/net/GameSession.ts
+@@ -187,7 +187,7 @@ class GameSession {
+   send(type: 'mission', value: Mission): void;
+   /** `value` is the id of the level on screen. */
+   send(type: 'loaded', value: string): void;
+-  send(type: 'start' | 'rematch' | 'next' | 'invite:new' | 'invite:cancel' | 'cancel'): void;
++  send(type: 'start' | 'rematch' | 'next' | 'skip' | 'invite:new' | 'invite:cancel' | 'cancel'): void;
+   send(type: string, value: unknown = null): void { this.room?.send(type, value); }
+ 
+   sendInput(input: InputWire): void {
+diff --git a/client/src/net/view.ts b/client/src/net/view.ts
+index 583f125..1e8b080 100644
+--- a/client/src/net/view.ts
++++ b/client/src/net/view.ts
+@@ -1,19 +1,19 @@
+-import { ENEMIES, characterOf, findLevel, weaponFor, type CharacterId, type Connection, type GameMode, type GameState, type Phase, type PlayerStatus, type WeaponId, type WorldId, type Zone } from '@sgmo/shared';
++import { ENEMIES, characterOf, findLevel, weaponFor, type CharacterId, type Connection, type GameMode, type GameState, type Phase, type PlayerStatus, type SceneId, type WeaponId, type WorldId, type Zone } from '@sgmo/shared';
+ 
+ export interface PlayerView {
+-  slot: number; name: string; character: CharacterId; me: boolean; host: boolean; ready: boolean; connection: Connection; latency: number;
++  slot: number; name: string; character: CharacterId; me: boolean; host: boolean; ready: boolean; skip: boolean; connection: Connection; latency: number;
+   status: PlayerStatus; hp: number; lives: number; weapon: WeaponId; ammo: number; mag: number; /** 0..1 while reloading, otherwise null. */ reload: number | null; timer: number; revive: number; kills: number;
+ }
+ /** What React shows. Rounded, so it changes a few times per second instead of 30. */
+ export interface GameView {
+-  phase: Phase; mode: GameMode; solo: boolean; world: WorldId; level: number; score: number; zone: number; zones: number; zoneId: Zone['id'] | null; zoneActive: boolean; zoneKills: number; zoneTotal: number;
++  phase: Phase; /** Cutscene on screen, and its line. */ scene: SceneId | null; line: number; mode: GameMode; solo: boolean; world: WorldId; level: number; score: number; zone: number; zones: number; zoneId: Zone['id'] | null; zoneActive: boolean; zoneKills: number; zoneTotal: number;
+   countdown: number; bossHp: number | null; players: PlayerView[];
+ }
+ 
+ export function toView(s: GameState, me: string, meConnection: Connection): GameView {
+   const players: PlayerView[] = [];
+   s.players.forEach((p, key) => players.push({
+-    slot: p.slot, name: p.name, character: characterOf(p.character, p.slot), me: key === me, host: p.host, ready: p.ready, connection: key === me ? meConnection : p.connection as Connection,
++    slot: p.slot, name: p.name, character: characterOf(p.character, p.slot), me: key === me, host: p.host, ready: p.ready, skip: p.skip, connection: key === me ? meConnection : p.connection as Connection,
+     latency: Math.round(p.latency / 10) * 10, status: p.status as PlayerStatus, hp: p.hp, lives: p.lives, weapon: p.weapon as WeaponId, ammo: p.ammo, mag: p.mag,
+     reload: p.reload > 0 ? Math.round((1 - p.reload / weaponFor(s.mode as GameMode, p.weapon as WeaponId).reload) * 10) / 10 : null,
+     timer: Math.ceil(p.timer), revive: Math.round(p.revive * 10) / 10, kills: p.kills,
+@@ -23,7 +23,7 @@ export function toView(s: GameState, me: string, meConnection: Connection): Game
+   s.enemies.forEach((e) => { if (ENEMIES[e.kind]?.brain === 'boss') bossHp = Math.round((e.hp / e.maxHp) * 100) / 100; });
+   const zones = findLevel(s.world, s.level)?.zones ?? [];
+   return {
+-    phase: s.phase as Phase, mode: s.mode as GameMode, solo: s.solo, world: s.world as WorldId, level: s.level, score: s.score, zone: s.zone, zones: zones.length, zoneId: zones[s.zone]?.id ?? null, zoneActive: s.zoneActive,
++    phase: s.phase as Phase, scene: (s.scene || null) as SceneId | null, line: s.line, mode: s.mode as GameMode, solo: s.solo, world: s.world as WorldId, level: s.level, score: s.score, zone: s.zone, zones: zones.length, zoneId: zones[s.zone]?.id ?? null, zoneActive: s.zoneActive,
+     zoneKills: s.zoneKills, zoneTotal: s.zoneTotal, countdown: Math.ceil(s.countdown), bossHp, players,
+   };
+ }
+diff --git a/client/src/pages/game/Play/Play.css b/client/src/pages/game/Play/Play.css
+index bd382f2..d2a7838 100644
+--- a/client/src/pages/game/Play/Play.css
++++ b/client/src/pages/game/Play/Play.css
+@@ -53,6 +53,7 @@
+ .reward p span { margin-left: auto; color: var(--app-muted); }
+ .reward b { color: var(--ion-color-primary); }
+ .world-reward { margin-top: 8px; color: var(--ion-color-success); }
++.core { text-align: center; margin: 0 0 12px; color: var(--ion-color-success); }
+ .result .hint { text-align: center; margin: 0 0 8px; }
+ .crosshair { position: absolute; top: 50%; left: 50%; width: 0; height: 0; }
+ .crosshair::after { content: ''; position: absolute; width: 3px; height: 3px; margin: -1.5px; border-radius: 50%; background: #fff; box-shadow: 0 0 2px #000; }
+diff --git a/client/src/pages/game/Play/PlayLogic.ts b/client/src/pages/game/Play/PlayLogic.ts
+index dc53892..c11ff87 100644
+--- a/client/src/pages/game/Play/PlayLogic.ts
++++ b/client/src/pages/game/Play/PlayLogic.ts
+@@ -90,6 +90,7 @@ export function usePlay() {
+   const press = useCallback((key: 'jump' | 'crouch' | 'fire' | 'reload', down: boolean) => { if (engine.current) engine.current.input.touch[key] = down; }, []);
+   const steer = useCallback((mx: number, mz: number, sprint: boolean) => { const touch = engine.current?.input.touch; if (touch) { touch.mx = mx; touch.mz = mz; touch.sprint = sprint; } }, []);
+   const drag = useCallback((dx: number, dy: number) => engine.current?.input.drag(dx, dy), []);
++  const skip = useCallback(() => session.send('skip'), []);
+   const leave = () => { setLeaving(true); void session.leave(); };
+ 
+   const me = view?.players.find((p) => p.me);
+@@ -102,7 +103,7 @@ export function usePlay() {
+     following: following && me?.host && levelUnlocked(progress, following) ? following : null,
+     lastLevel: following === null, leaving, press, steer, drag, captured, shoulder: view?.mode === 'shoulder',
+     me, mate: view?.players.find((p) => !p.me),
+-    again: () => ask('again'), next: () => ask('next'), leave, askLeave: () => notify.confirm('confirmLeave', leave),
++    skip, again: () => ask('again'), next: () => ask('next'), leave, askLeave: () => notify.confirm('confirmLeave', leave),
+   };
+ }
+ export type PlayVM = ReturnType<typeof usePlay>;
+diff --git a/client/src/pages/game/Play/PlayView.tsx b/client/src/pages/game/Play/PlayView.tsx
+index f10082d..de89ad4 100644
+--- a/client/src/pages/game/Play/PlayView.tsx
++++ b/client/src/pages/game/Play/PlayView.tsx
+@@ -1,8 +1,10 @@
+ import { IonButton, IonContent, IonIcon, IonPage, IonSpinner } from '@ionic/react';
+ import { exitOutline, heart } from 'ionicons/icons';
+-import { PLAYER, rankOf } from '@sgmo/shared';
++import { LEVELS_PER_WORLD, PLAYER, WORLDS, rankOf, worldIndex } from '@sgmo/shared';
+ import { BusyButton } from '../../../components/BusyButton';
+ import { ConnectionBadge } from '../../../components/ConnectionBadge';
++import { Cutscene } from '../../../components/Story/Cutscene';
++import { Radio } from '../../../components/Story/Radio';
+ import { Loader } from '../../../components/Loader';
+ import { PerkList } from '../../../components/PerkList';
+ import type { StringKey } from '../../../i18n/strings';
+@@ -77,6 +79,7 @@ function Result({ vm }: { vm: PlayVM }) {
+         <p className="muted">{vm.text!.name} {view.level}: {vm.text!.levels[view.level - 1]}</p>
+         <p className="final num">{view.score.toLocaleString('es-MX')} <small>{t('score')}</small></p>
+         <ul>{view.players.map((p) => <li key={p.slot} className={`name-${p.slot}`}><span>{p.name}</span><b>{p.kills} {t('kills')}</b></li>)}</ul>
++        {won && view.level === LEVELS_PER_WORLD && <p className="core" data-testid="core">{t('coreRecovered')}: <b>{worldIndex(view.world) + 1} {t('of')} {WORLDS.length}</b></p>}
+         {won && <RewardCard vm={vm} />}
+         {won && vm.lastLevel && <p className="hint">{t('campaignDone')}</p>}
+         {won && following && <BusyButton expand="block" size="large" busy={vm.asked === 'next'} disabled={busy} onClick={vm.next} testId="next-level">{t('nextLevel')}: {vm.worldText(following.world).name} {following.level}</BusyButton>}
+@@ -119,6 +122,7 @@ export function PlayView() {
+             {view.bossHp !== null && <div className="boss-bar" data-testid="boss"><span>{vm.text?.boss}</span><Bar value={view.bossHp} className="boss" /></div>}
+             <div className="bonuses" aria-live="polite">{vm.bonuses.map((b) => <p key={b.id}>{t(`bonus_${b.key}`)} <b>+{b.points}</b></p>)}</div>
+             <Aim vm={vm} />
++            <Radio view={view} />
+             <Notice vm={vm} />
+             <IonButton className="exit" fill="clear" color="light" aria-label={t('leave')} onClick={vm.askLeave}><IonIcon slot="icon-only" icon={exitOutline} /></IonButton>
+             <p className="rotate">{t('rotate')}</p>
+@@ -126,6 +130,9 @@ export function PlayView() {
+             <Result vm={vm} />
+           </div>
+         )}
++        {view?.phase === 'story' && view.scene && vm.connection === 'CONNECTED' && (
++          <Cutscene scene={view.scene} line={view.line} votes={view.players.filter((p) => p.skip).length} players={view.players.filter((p) => p.connection !== 'DISCONNECTED').length} mine={vm.me?.skip === true} onSkip={vm.skip} />
++        )}
+       </IonContent>
+     </IonPage>
+   );
+diff --git a/docs/story-prompts.md b/docs/story-prompts.md
+new file mode 100644
+index 0000000..846c78a
+--- /dev/null
++++ b/docs/story-prompts.md
+@@ -0,0 +1,142 @@
++# Prompts de la historia
++
++Una imagen (o clip corto) por escena: 28 en total. El juego ya funciona sin ellas; cada una aparece sola al guardarla.
++
++**Cómo usarlas**
++
++1. Genera la imagen con el prompt de abajo, pegando al final el *estilo común*.
++2. Guárdala en `client/src/assets/story/` con el nombre indicado: `prologue-1.jpg`, `beach-boss.png`…
++3. Vuelve a compilar (`npm run build`). En desarrollo se ve al recargar.
++
++Formatos: `.jpg`, `.png`, `.webp`, o `.mp4` / `.webm` sin sonido y en bucle. Horizontal 16:9, 1920×1080, menos de 400 KB por imagen y 3 MB por clip.
++No pongas dos archivos con el mismo nombre y distinta extensión.
++
++## Cuándo aparece cada escena
++
++| Momento | Escena | Archivo |
++|---|---|---|
++| Al empezar **Selva 1**, antes de moverse | Prólogo (4 líneas) | `prologue-1`, `prologue-2`, `prologue-3` |
++| Justo después | Presentación de los primos | `team` |
++| Al empezar el **nivel 1 de cada mundo** | Llegada al mundo | `jungle-intro` … `space-intro` |
++| Durante **los 50 niveles**: al llegar y antes de la tercera zona | Radio de los primos (no detiene el juego) | sin imagen: usa sus retratos |
++| **Nivel 5**, al entrar a la arena | Presentación del jefe | `jungle-boss` … `space-boss` |
++| Al vencer al jefe | Núcleo recuperado | `core` (la misma en los 10 mundos) |
++| Al vencer al **Señor Supremo** | Epílogo | `epilogue` |
++| Después | Créditos y señal | `credits`, `signal` |
++
++Sin imagen, la llegada muestra una vista del mundo, y las escenas de jefe y de victoria se cuentan sobre la batalla.
++
++## Estilo común (pégalo al final de cada prompt)
++
++> Stylized 3D video game cinematic, painterly low-poly look, dramatic volumetric lighting, strong silhouettes, rich colors, wide 16:9 composition, main subject in the middle, empty darker space along the top and the bottom for text. No text, no logos, no watermark, no blood, no gore.
++
++## Los protagonistas
++
++Adjunta como referencia los retratos del juego para que siempre se vean iguales: `client/src/assets/gael-soldier.png` y `client/src/assets/gilbertito-boy.png`. Usa esos retratos, no fotos de personas reales.
++
++Donde un prompt dice **[GAEL]** o **[GILBERTITO]**, pega esto:
++
++- **[GAEL]**: `Gael, stylized game hero, short dark hair, black rectangular glasses, bright blue tactical vest over an olive green uniform, small radio on the shoulder, confident look`
++- **[GILBERTITO]**: `Gilbertito, stylized game hero, black flat cap, bright red tactical vest over a camouflage uniform, clever smile`
++
++## Inicio
++
++**`prologue-1`**: Año 2089
++> Futuristic Earth city at night in the year 2089, tall glowing towers, automated defense domes and patrol aircraft in perfect order, calm before the storm, seen from above.
++
++**`prologue-2`**: La señal
++> Huge radar dish and control room at night, every screen flickering with static, a strange violet signal descending from the stars, satellites going dark in the sky above.
++
++**`prologue-3`**: El ataque
++> Colossal dark alien warships breaking through burning clouds over several cities at once, red searchlights, rows of robotic soldiers marching out of the smoke, ten faint golden lights glowing across the planet.
++
++**`team`**: Dos primos, una misión
++> Two cousins standing side by side as equals in a military hangar, [GAEL] on the left and [GILBERTITO] on the right, bumping fists, a transport aircraft with its ramp open behind them, dawn light. Both the same size and importance in the frame.
++
++## Llegada a cada mundo
++
++En todas, los dos primos se ven de espaldas y pequeños frente al paisaje.
++
++**`jungle-intro`**: Selva
++> [GAEL] and [GILBERTITO] seen from behind at the edge of a vast rainforest at dawn, mist between giant trees, ancient ruins, a hidden military base with a generator pulsing with green light in the distance.
++
++**`beach-intro`**: Playa
++> [GAEL] and [GILBERTITO] seen from behind on a dune, a tropical beach turned into a fortress, blinking naval mines on the sand, a radar station on the cliff, dark robotic warships on the horizon, stormy golden light.
++
++**`city-intro`**: Ciudad
++> [GAEL] and [GILBERTITO] seen from behind on a broken avenue at night, skyscrapers on fire, robotic patrols with red eyes, a communications tower sending a violet beam into the clouds, orange embers in the air.
++
++**`desert-intro`**: Desierto
++> [GAEL] and [GILBERTITO] seen from behind on a high dune, endless desert, a wall of sandstorm approaching, a half-buried ancient temple with ten carved circles on its gate, an enemy convoy far away, hot low sun.
++
++**`snow-intro`**: Nieve
++> [GAEL] and [GILBERTITO] seen from behind in a blizzard, abandoned arctic research station covered in ice, one antenna still blinking, an alien fragment glowing violet beneath the transparent ice, northern lights.
++
++**`volcano-intro`**: Volcán
++> [GAEL] and [GILBERTITO] seen from behind on a black rock ledge, an active volcano, rivers of lava, a gigantic drilling machine sinking into the crater, ash falling, red and orange glow.
++
++**`factory-intro`**: Fábrica
++> [GAEL] and [GILBERTITO] seen from behind on a metal walkway, an endless automated factory with no workers, thousands of identical robots on assembly lines, giant presses, green acid tanks, cold light with orange sparks.
++
++**`ocean-intro`**: Océano
++> [GAEL] and [GILBERTITO] in diving helmets seen from behind, descending towards a sunken futuristic city in the deep ocean, ten glowing cables meeting at a central tower, bubbles, shafts of blue light fading into darkness.
++
++**`alien-intro`**: Planeta Alien
++> [GAEL] and [GILBERTITO] in light space suits seen from behind, standing on an alien planet, living plants with glowing eyes, giant spores, organic towers that breathe, two moons in a violet and teal sky.
++
++**`space-intro`**: Espacio
++> [GAEL] and [GILBERTITO] in space suits seen from behind at the hatch of a small ship, a colossal black orbital fortress with a single violet eye of light, planet Earth glowing blue below, floating asteroids.
++
++## Jefes
++
++En todas: el jefe llena el cuadro, visto desde abajo.
++
++**`jungle-boss`**: Coloso de Hierro
++> A giant iron war robot with four different weapon systems on its arms and shoulders, rusted green armor covered in vines, glowing orange core in the chest, stepping out of the jungle, trees bending around it.
++
++**`beach-boss`**: Cangrejo Acorazado
++> A gigantic amphibious mechanical crab rising from the surf, armored steel claws wide open, missile launchers on its shell, sea water pouring off, seaweed and barnacles on the metal.
++
++**`city-boss`**: Behemot
++> A colossal urban war machine as tall as the buildings, bulldozer jaws, heavy tracks crushing the street, red searchlights cutting through smoke, burning avenue behind it.
++
++**`desert-boss`**: Gusano de Arena
++> A gigantic mechanical sandworm bursting out of the desert, circular mouth of rotating metal blades, segmented bronze plates, a cascade of sand, sunset behind it.
++
++**`snow-boss`**: Yeti Glacial
++> A massive yeti with white fur and cryogenic armor, blue frozen pipes and glowing canisters on its back, icy breath, a broken laboratory inside an ice cave.
++
++**`volcano-boss`**: Titán de Magma
++> A mechanical titan with cracked black armor and molten lava flowing in its joints, a blazing furnace heart, rising from the crater, sparks and ash all around.
++
++**`factory-boss`**: Maestro de la Forja
++> A towering industrial machine lord built from hydraulic presses, many robotic arms with hammers and welding torches, a furnace for a face, conveyor belts around it like a throne.
++
++**`ocean-boss`**: Kraken
++> A colossal mechanical kraken in the dark abyss, armored tentacles crackling with blue electricity, one huge violet eye, the ruins of a sunken city beneath it.
++
++**`alien-boss`**: Reina de la Colmena
++> A majestic alien insect queen, half organic and half machine, crown of glowing horns, translucent wings, thousands of small creatures swirling around her, a golden core shining behind her in a living hive.
++
++**`space-boss`**: Señor Supremo
++> The final combat body of an ancient artificial intelligence, a towering black and gold machine with ten glowing cores in a ring behind it like a halo, a single violet eye, a shattered command room open to space, Earth in the background.
++
++## Final
++
++**`core`**: Núcleo recuperado (sirve para los 10 mundos)
++> A glowing golden energy core the size of a ball floating between two raised hands, one with a blue sleeve band and the other with a red one, smoke of a finished battle and pieces of a defeated machine out of focus behind.
++
++**`epilogue`**: La última resistencia
++> [GAEL] and [GILBERTITO] sitting side by side on the edge of an evacuation platform, tired and smiling, watching the sunrise over a peaceful Earth, the last pieces of the orbital fortress falling like shooting stars.
++
++**`credits`**: De vuelta a casa
++> [GAEL] and [GILBERTITO] walking home along a street full of people celebrating, colorful paper flags, warm sunset, seen from behind, arms over each other's shoulders.
++
++**`signal`**: Escena después de los créditos
++> An abandoned broken satellite drifting in the dark on the far side of the Moon, completely silent, one tiny green light turning on, cold and mysterious, almost black image.
++
++## Si prefieres video
++
++Usa la imagen ya generada como primer cuadro y agrega:
++
++> Slow cinematic push-in, 6 seconds, subtle movement of smoke, light and particles, characters almost still, seamless loop, no cuts, no camera shake, no text.
+diff --git a/e2e/run.ts b/e2e/run.ts
+index 3707d9b..5f1e19d 100644
+--- a/e2e/run.ts
++++ b/e2e/run.ts
+@@ -23,7 +23,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+ 
+ const server = REMOTE ? null : spawn('node', ['server/dist/index.js'], {
+   stdio: ['ignore', 'pipe', 'inherit'],
+-  env: { ...process.env, PORT: String(PORT), PROGRESS_SECRET: TEST_SECRET, ...(scenario === 'boss' || scenario === 'campaign' ? { DEBUG_START_ZONE: '99' } : {}), ...(scenario === 'invites' ? { INVITE_TTL_SECONDS: '12' } : {}),
++  env: { ...process.env, STORY: 'off', PORT: String(PORT), PROGRESS_SECRET: TEST_SECRET, ...(scenario === 'boss' || scenario === 'campaign' ? { DEBUG_START_ZONE: '99' } : {}), ...(scenario === 'invites' ? { INVITE_TTL_SECONDS: '12' } : {}),
+     ...(scenario === 'play' ? { SIMULATE_LATENCY_MS: '80' } : {}) },
+ });
+ if (server) await new Promise<void>((r) => server.stdout!.on('data', (d: Buffer) => { if (String(d).includes('listening')) r(); }));
+diff --git a/e2e/screens.ts b/e2e/screens.ts
+index e3e37d4..94663e3 100644
+--- a/e2e/screens.ts
++++ b/e2e/screens.ts
+@@ -6,7 +6,7 @@ import { campaignToken, TEST_SECRET } from './campaign.ts';
+ 
+ mkdirSync('e2e/artifacts', { recursive: true });
+ const PORT = process.env.E2E_PORT ?? '28131';
+-const server = spawn('node', ['server/dist/index.js'], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, PORT, PROGRESS_SECRET: TEST_SECRET, CREATE_LIMIT_PER_MINUTE: '100', MAX_ROOMS_PER_IP: '100' } });
++const server = spawn('node', ['server/dist/index.js'], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, STORY: 'off', PORT, PROGRESS_SECRET: TEST_SECRET, CREATE_LIMIT_PER_MINUTE: '100', MAX_ROOMS_PER_IP: '100' } });
+ process.on('exit', () => server.kill());
+ await new Promise<void>((r) => server.stdout.on('data', (d: Buffer) => { if (String(d).includes('listening')) r(); }));
+ const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+diff --git a/e2e/shoulder.ts b/e2e/shoulder.ts
+index 3072e1c..a98ce80 100644
+--- a/e2e/shoulder.ts
++++ b/e2e/shoulder.ts
+@@ -14,7 +14,7 @@ mkdirSync(OUT, { recursive: true });
+ const check = (ok: boolean, what: string) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}`); if (!ok) process.exitCode = 1; };
+ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+ 
+-const server = REMOTE ? null : spawn('node', ['server/dist/index.js'], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, PORT: String(PORT) } });
++const server = REMOTE ? null : spawn('node', ['server/dist/index.js'], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, STORY: 'off', PORT: String(PORT) } });
+ if (server) await new Promise<void>((r) => server.stdout!.on('data', (d: Buffer) => { if (String(d).includes('listening')) r(); }));
+ const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+ const errors: string[] = [];
+diff --git a/e2e/story.ts b/e2e/story.ts
+new file mode 100644
+index 0000000..97025e6
+--- /dev/null
++++ b/e2e/story.ts
+@@ -0,0 +1,90 @@
++/**
++ * Goes through the story in a real Chrome: opening, votes to skip, radio, boss and world 10, and photographs it.
++ *   npx tsx e2e/story.ts [together|boss]      Requires `npm run build`.
++ */
++import { spawn } from 'node:child_process';
++import { mkdirSync } from 'node:fs';
++import { chromium, type Page } from 'playwright-core';
++import { campaignToken, TEST_SECRET } from './campaign.ts';
++
++const OUT = 'e2e/artifacts';
++mkdirSync(OUT, { recursive: true });
++const PORT = Number(process.env.E2E_PORT ?? 28201);
++const url = (port: number) => `http://localhost:${port}`;
++/** One server where levels start at the beginning, another where they start at the boss. */
++const servers = [[PORT, '0'], [PORT + 1, '99']].map(([port, zone]) => spawn('node', ['server/dist/index.js'], {
++  stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, PORT: String(port), DEBUG_START_ZONE: String(zone), PROGRESS_SECRET: TEST_SECRET, CREATE_LIMIT_PER_MINUTE: '100', MAX_ROOMS_PER_IP: '100' },
++}));
++process.on('exit', () => { for (const s of servers) s.kill(); });
++await Promise.all(servers.map((s) => new Promise<void>((r) => s.stdout.on('data', (d: Buffer) => { if (String(d).includes('listening')) r(); }))));
++const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
++let failed = false;
++const check = (ok: boolean, what: string) => { if (!ok) failed = true; console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}`); };
++const visible = (p: Page, id: string) => p.locator(`[data-testid="${id}"]:visible`).first();
++const scene = (p: Page, id: string) => p.locator(`[data-testid="cutscene"][data-scene="${id}"]`).waitFor({ timeout: 25_000 });
++const shot = (p: Page, name: string) => p.screenshot({ path: `${OUT}/story-${name}.png` });
++const errors: string[] = [];
++
++async function open(size: { width: number; height: number }, token?: string, touch = false): Promise<Page> {
++  const ctx = await browser.newContext({ viewport: size, hasTouch: touch, isMobile: touch });
++  await ctx.addInitScript((t) => { localStorage.setItem('sgmo.debug', '1'); if (t) localStorage.setItem('sgmo.progress', t); }, token);
++  const p = await ctx.newPage();
++  p.on('pageerror', (e) => errors.push(e.message));
++  return p;
++}
++async function enter(p: Page, port: number, world: string, level: number): Promise<void> {
++  await p.goto(`${url(port)}/worlds`);
++  await p.getByTestId(`world-${world}`).click();
++  await p.getByTestId(`level-${level}`).click();
++  await p.getByTestId('world-play').click();
++}
++
++async function together(): Promise<void> {
++  const [a, b] = [await open({ width: 1280, height: 720 }), await open({ width: 812, height: 375 }, undefined, true)];
++  await a.goto(url(PORT)); await visible(a, 'menu-online').click();
++  const code = (await visible(a, 'invite-code').textContent({ timeout: 20_000 }))!.replace(/\W/g, '');
++  await b.goto(`${url(PORT)}/join`); await b.waitForTimeout(800); /* the page clears the field as it enters */ await visible(b, 'code-input').locator('input').fill(code); await visible(b, 'join').click();
++  for (const p of [a, b]) await visible(p, 'ready').click();
++  await visible(a, 'start').click();
++  await Promise.all([scene(a, 'prologue'), scene(b, 'prologue')]);
++  await shot(a, 'prologue'); await shot(b, 'prologue-phone');
++  await visible(a, 'skip').click();
++  await b.waitForFunction(() => document.querySelector('[data-testid="skip-votes"]')?.textContent?.includes('1/2'));
++  await shot(a, 'waiting');
++  check(await b.locator('[data-scene="prologue"]').count() === 1, 'one vote does not skip the scene');
++  await visible(b, 'skip').click();
++  await Promise.all([scene(a, 'team'), scene(b, 'team')]);
++  check(true, 'two votes skip it on both screens');
++  await a.waitForTimeout(400); await shot(a, 'team');
++  for (const p of [a, b]) await visible(p, 'skip').click();
++  await scene(a, 'jungle-intro'); await a.waitForTimeout(900);
++  const caption = await a.locator('.cutscene .speech').innerText();
++  check(caption.includes('Perdimos contacto'), `the caption is on screen: ${caption.replace(/\n/g, ' ')}`);
++  await shot(a, 'jungle-intro');
++  for (const p of [a, b]) await visible(p, 'skip').click();
++  for (const p of [a, b]) await p.locator('[data-testid="radio"] .speech').waitFor({ timeout: 8000 });
++  check(true, 'the cousins talk on the radio when the level starts');
++  await a.waitForTimeout(500); await shot(a, 'radio'); await shot(b, 'radio-phone');
++}
++
++async function boss(): Promise<void> {
++  const p = await open({ width: 1280, height: 720 }, campaignToken('all'));
++  await enter(p, PORT + 1, 'space', 5);
++  await p.waitForFunction(() => (window as any).sgmo?.()?.phase === 'playing', null, { timeout: 30_000 })
++    .catch(async (e: unknown) => { await shot(p, 'space-stuck'); console.log(await p.evaluate(() => JSON.stringify((window as any).sgmo?.() ?? null)?.slice(0, 300))); throw e; });
++  // Jumps and changes lanes, so no crate holds the player back.
++  await p.keyboard.down('KeyD');
++  for (let i = 0; i < 60 && await p.locator('[data-scene="space-boss"]').count() === 0; i++) await Promise.all([p.keyboard.press('Space', { delay: 60 }), p.keyboard.press(Math.floor(i / 3) % 2 ? 'KeyW' : 'KeyS', { delay: 260 })]);
++  await p.keyboard.up('KeyD');
++  await scene(p, 'space-boss');
++  await p.waitForTimeout(500); await shot(p, 'space-boss');
++  await visible(p, 'skip').click();
++  await p.waitForFunction(() => (window as any).sgmo?.()?.phase === 'playing');
++  check(true, 'the last boss is presented, then the fight begins');
++}
++const only = process.argv[2];
++await Promise.all([...(only === 'boss' ? [] : [together()]), ...(only === 'together' ? [] : [boss()])].map((run) => run.catch((e: unknown) => check(false, (e as Error).message.split('\n').slice(0, 3).join(' ')))));
++check(errors.length === 0, `no errors on the page ${errors.slice(0, 2).join(' | ')}`);
++await browser.close();
++for (const s of servers) s.kill();
++process.exitCode = failed ? 1 : 0;
+diff --git a/e2e/worlds.ts b/e2e/worlds.ts
+index a5e7a8a..a22559c 100644
+--- a/e2e/worlds.ts
++++ b/e2e/worlds.ts
+@@ -21,7 +21,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+ 
+ /** One server where levels start at the beginning, another where they start at the last zone: the boss. */
+ const servers = [[String(PORT), '0'], [String(PORT + 1), '99']].map(([port, DEBUG_START_ZONE]) => spawn('node', ['server/dist/index.js'], {
+-  stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, PORT: port, DEBUG_START_ZONE, PROGRESS_SECRET: TEST_SECRET, CREATE_LIMIT_PER_MINUTE: '100', MAX_ROOMS_PER_IP: '100' },
++  stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, STORY: 'off', PORT: port, DEBUG_START_ZONE, PROGRESS_SECRET: TEST_SECRET, CREATE_LIMIT_PER_MINUTE: '100', MAX_ROOMS_PER_IP: '100' },
+ }));
+ process.on('exit', () => { for (const s of servers) s.kill(); });
+ await Promise.all(servers.map((s) => new Promise<void>((r) => s.stdout.on('data', (d: Buffer) => { if (String(d).includes('listening')) r(); }))));
+diff --git a/server/src/StoryDirector.ts b/server/src/StoryDirector.ts
+new file mode 100644
+index 0000000..f1d7e24
+--- /dev/null
++++ b/server/src/StoryDirector.ts
+@@ -0,0 +1,57 @@
++import { DT, closingScenes, lineSeconds, openingScenes, STORY, type GameState, type Mission, type SceneId } from '@sgmo/shared';
++
++/** Plays the cutscenes of a room. The match is frozen meanwhile, and both players see the same line at the same time. */
++export class StoryDirector {
++  private queue: SceneId[] = [];
++  private lineLeft = 0;
++  /** Each scene is shown once per room: repeating a level must not repeat the story. */
++  private readonly seen = new Set<SceneId>();
++
++  constructor(private readonly state: GameState, private readonly enabled: boolean) {}
++
++  opening(mission: Mission): void { this.cue(openingScenes(mission)); }
++  closing(mission: Mission): void { this.cue(closingScenes(mission)); }
++  boss({ world }: Mission): void { this.cue([`${world}-boss`]); }
++
++  /** Something is on screen, or waits for its turn. */
++  get pending(): boolean { return this.state.scene !== '' || this.queue.length > 0; }
++
++  /** Call when the room enters the story phase; also after a pause, to go on where it was. */
++  begin(): void { if (this.state.scene === '') this.next(); }
++
++  /** One tick. False when there is nothing left to show. */
++  tick(): boolean {
++    if (this.everyoneSkips()) this.next();
++    else if ((this.lineLeft -= DT) <= 0) {
++      const scene = this.state.scene as SceneId;
++      if (this.state.line + 1 < STORY.es.scenes[scene].lines.length) this.show(this.state.line + 1);
++      else this.next();
++    }
++    return this.state.scene !== '';
++  }
++
++  /** Drops whatever was being told, for a new match. */
++  reset(): void { this.queue = []; this.state.scene = ''; this.clearVotes(); }
++
++  private cue(scenes: SceneId[]): void {
++    if (!this.enabled) return;
++    for (const s of scenes) if (!this.seen.has(s)) { this.seen.add(s); this.queue.push(s); }
++  }
++
++  private next(): void {
++    this.clearVotes();
++    this.state.scene = this.queue.shift() ?? '';
++    if (this.state.scene !== '') this.show(0);
++  }
++
++  private show(line: number): void {
++    this.state.line = line;
++    this.lineLeft = lineSeconds(this.state.scene as SceneId, line);
++  }
++
++  private everyoneSkips(): boolean {
++    const players = [...this.state.players.values()];
++    return players.length > 0 && players.every((p) => p.skip);
++  }
++  private clearVotes(): void { this.state.players.forEach((p) => { p.skip = false; }); }
++}
+diff --git a/server/src/env.ts b/server/src/env.ts
+index a8276da..79b2dc3 100644
+--- a/server/src/env.ts
++++ b/server/src/env.ts
+@@ -34,6 +34,8 @@ export interface GameEnv {
+   progressSecret: string | null;
+   /** Testing aid: index of the zone where matches begin (past the last one = the last one). */
+   startZone: number;
++  /** Testing aid: false goes straight to the action, without cutscenes. */
++  story: boolean;
+   /** When false, every player needs a valid ticket. */
+   allowGuests: boolean;
+ }
+@@ -67,6 +69,7 @@ export function loadEnv(): GameEnv {
+     redeemLimit: num('REDEEM_LIMIT_PER_MINUTE', 15),
+     ticketPublicKey,
+     progressSecret,
++    story: process.env.STORY !== 'off',
+     startZone: Math.floor(num('DEBUG_START_ZONE', 0)),
+     allowGuests,
+   };
+diff --git a/server/src/rooms/CoopRoom.ts b/server/src/rooms/CoopRoom.ts
+index 34befd0..47d9d6b 100644
+--- a/server/src/rooms/CoopRoom.ts
++++ b/server/src/rooms/CoopRoom.ts
+@@ -9,6 +9,7 @@ import type { InviteService } from '../InviteService.ts';
+ import type { ProgressVault } from '../ProgressVault.ts';
+ import type { RoomQuota } from '../RoomQuota.ts';
+ import { GameSim } from '../sim/GameSim.ts';
++import { StoryDirector } from '../StoryDirector.ts';
+ 
+ const TICK_MS = 1000 / TICK_RATE;
+ /** After a server hitch, simulate at most this much; the rest is dropped. */
+@@ -38,6 +39,7 @@ export class CoopRoom extends Room<{ state: GameState }> {
+   private readonly deps = CoopRoom.deps;
+   private sim!: GameSim;
+   private campaign!: LevelManager;
++  private story!: StoryDirector;
+   private fx: Fx[] = [];
+   private inviteExpiresAtTick: number | null = null;
+   private lobbySinceTick = 0;
+@@ -60,6 +62,7 @@ export class CoopRoom extends Room<{ state: GameState }> {
+     this.campaign = new LevelManager(leader);
+     if (options.mission) this.campaign.select(options.mission, leader);
+     this.sim = new GameSim(this.state, this.campaign.level, (fx) => this.fx.push(fx));
++    this.story = new StoryDirector(this.state, this.deps.env.story);
+     this.showMission();
+ 
+     this.onMessage('in', (client, raw) => { if (this.state.phase === 'playing') this.sim.pushInput(client.sessionId, raw); });
+@@ -86,7 +89,11 @@ export class CoopRoom extends Room<{ state: GameState }> {
+     this.onMessage('loaded', (client, id) => {
+       if (this.state.phase !== 'loading' || id !== this.campaign.level.id) return;
+       this.loading.delete(client.sessionId);
+-      if (this.loading.size === 0) this.setPhase('playing');
++      if (this.loading.size === 0) this.proceed();
++    });
++    this.onMessage('skip', (client) => {
++      const p = this.player(client);
++      if (p && this.state.phase === 'story') p.skip = true;
+     });
+     this.onMessage('latency', (client, ms) => {
+       const p = this.player(client);
+@@ -190,18 +197,29 @@ export class CoopRoom extends Room<{ state: GameState }> {
+     const s = this.state;
+     s.tick += 1;
+     if (s.phase === 'playing') {
++      const fighting = s.zoneActive;
+       this.sim.tick();
++      const bossArrived = !fighting && s.zoneActive && this.sim.level.zones[s.zone]?.id === 'boss';
+       if (s.phase !== ('playing' as string)) this.sim.clearInputs();
+-      if (s.phase === ('victory' as string)) this.giveRewards();
++      if (s.phase === ('victory' as string)) {
++        this.giveRewards();
++        this.story.closing(this.campaign.mission);
++        this.proceed();
++      } else if (bossArrived && s.phase === 'playing') {
++        this.story.boss(this.campaign.mission);
++        if (this.story.pending) this.proceed();
++      }
++    } else if (s.phase === 'story') {
++      if (!this.story.tick()) this.proceed();
+     } else if (s.phase === 'loading') {
+       s.countdown = Math.max(0, s.countdown - DT);
+-      if (s.countdown === 0) this.setPhase('playing'); // one slow phone can't hold the other player for ever
++      if (s.countdown === 0) this.proceed(); // one slow phone can't hold the other player for ever
+     } else if (s.phase === 'suspended') {
+       const ends = [...this.dropped.values()];
+       s.countdown = ends.length ? Math.max(0, (Math.min(...ends) - s.tick) / TICK_RATE) : 0;
+     } else if (s.phase === 'resuming') {
+       s.countdown = Math.max(0, s.countdown - DT);
+-      if (s.countdown === 0) this.setPhase('playing');
++      if (s.countdown === 0) this.proceed();
+     }
+ 
+     if (this.inviteExpiresAtTick !== null && s.tick >= this.inviteExpiresAtTick) this.cancelInvite('expired');
+@@ -224,8 +242,14 @@ export class CoopRoom extends Room<{ state: GameState }> {
+     if (phase === 'lobby') this.lobbySinceTick = this.state.tick;
+   }
+ 
++  /** After loading, a scene or a pause: tells what is left of the story, then plays or shows the result. */
++  private proceed(): void {
++    if (this.story.pending) { this.story.begin(); this.setPhase('story'); return; }
++    this.setPhase(this.sim.won ? 'victory' : 'playing');
++  }
++
+   private inMatch(): boolean {
+-    return ['loading', 'playing', 'suspended', 'resuming'].includes(this.state.phase);
++    return ['loading', 'story', 'playing', 'suspended', 'resuming'].includes(this.state.phase);
+   }
+ 
+   private resumeIfPossible(): void {
+@@ -243,6 +267,8 @@ export class CoopRoom extends Room<{ state: GameState }> {
+   private beginMatch(): void {
+     this.sim.level = this.campaign.level;
+     this.sim.start(this.deps.env.startZone, new Map([...this.progress].map(([key, p]) => [key, perksOf(p)])));
++    this.story.reset();
++    this.story.opening(this.campaign.mission);
+     this.loading.clear();
+     for (const key of this.state.players.keys()) this.loading.add(key);
+     this.setPhase('loading');
+diff --git a/server/src/sim/GameSim.ts b/server/src/sim/GameSim.ts
+index 886e72d..ade0480 100644
+--- a/server/src/sim/GameSim.ts
++++ b/server/src/sim/GameSim.ts
+@@ -116,6 +116,9 @@ export class GameSim {
+     return true;
+   }
+ 
++  /** Every zone of the level is cleared. */
++  get won(): boolean { return this.state.zone >= this.level.zones.length; }
++
+   /** Advances the game one fixed step. Only call while the phase is 'playing'. */
+   tick(): void {
+     this.updateBounds();
+diff --git a/server/test/harness.ts b/server/test/harness.ts
+index 6ef32fd..5b7d872 100644
+--- a/server/test/harness.ts
++++ b/server/test/harness.ts
+@@ -17,7 +17,7 @@ export const keys = generateKeyPairSync('ed25519');
+ export const env: GameEnv = {
+   publicUrl: null, inviteTtlSeconds: 2, reconnectSeconds: 3, lobbyReconnectSeconds: 3, resumeSeconds: 0.3, loadSeconds: 5, progressSecret: 'only-for-automated-tests',
+   lobbyMaxMinutes: 5, sessionMaxMinutes: 10, maxRooms: 50, maxRoomsPerIp: 50, createLimit: 1000, redeemLimit: 1000,
+-  ticketPublicKey: keys.publicKey.export({ type: 'spki', format: 'pem' }) as string, allowGuests: true, startZone: 0,
++  ticketPublicKey: keys.publicKey.export({ type: 'spki', format: 'pem' }) as string, allowGuests: true, startZone: 0, story: false,
+ };
+ const server = createApp({ env, trustProxy: 1 });
+ beforeAll(async () => { await server.listen(PORT); });
+diff --git a/server/test/story.boss.network.test.ts b/server/test/story.boss.network.test.ts
+new file mode 100644
+index 0000000..d295278
+--- /dev/null
++++ b/server/test/story.boss.network.test.ts
+@@ -0,0 +1,29 @@
++import { expect, it } from 'vitest';
++import { Bot } from './bot.ts';
++import { connect, env, post, progressToken, until } from './harness.ts';
++
++env.story = true;
++env.startZone = 99;
++
++it('the boss is presented, and after the victory the ending comes before the result', async () => {
++  const { body } = await post('/api/rooms', { solo: true, mission: { world: 'jungle', level: 5 }, progress: progressToken({ jungle: 4 }) });
++  const p = await connect(body);
++  const bot = new Bot(p.room.sessionId);
++  const told: string[] = [];
++  let seen = 0;
++  p.room.onStateChange((s) => { const now = `${s.phase}:${s.scene}`; if (told.at(-1) !== now) told.push(now); });
++  const timer = setInterval(() => {
++    const s = p.room.state;
++    if (s.phase === 'story') p.room.send('skip');
++    if (s.phase === 'gameover') p.room.send('rematch');
++    if (s.phase !== 'playing') return;
++    bot.onFx(p.fx.slice(seen), s.tick);
++    seen = p.fx.length;
++    p.room.send('in', bot.think(s));
++  }, 1000 / 30);
++  try { await until(() => p.room.state.phase === 'victory', 110_000, 'victory'); } finally { clearInterval(timer); }
++  expect(told.filter((x) => x.startsWith('story'))).toEqual(['story:jungle-boss', 'story:jungle-end']);
++  expect(told.slice(-2)).toEqual(['story:jungle-end', 'victory:']);
++  await until(() => p.rewards.length > 0);
++  expect(p.rewards[0]!.reward.worldReward).toEqual({ weapon: 'spread' });
++}, 120_000);
+diff --git a/server/test/story.test.ts b/server/test/story.test.ts
+new file mode 100644
+index 0000000..926ac5a
+--- /dev/null
++++ b/server/test/story.test.ts
+@@ -0,0 +1,90 @@
++import { expect, it } from 'vitest';
++import { STORY, WORLDS, closingScenes, lineSeconds, openingScenes, storyLine, type SceneId } from '@sgmo/shared';
++import { connect, cut, env, pair, post, progressToken, sleep, until } from './harness.ts';
++
++env.story = true;
++const scene = (r: { state: { phase: string; scene: string } }) => `${r.state.phase}:${r.state.scene}`;
++
++it('tells every world and all 50 levels, in both languages, with a speaker on every line', () => {
++  const told = new Set<string>();
++  for (const w of WORLDS) {
++    for (const s of [...openingScenes({ world: w.id, level: 1 }), `${w.id}-boss`, ...closingScenes({ world: w.id, level: 5 })]) told.add(s);
++    for (const lang of ['es', 'en'] as const) {
++      expect(STORY[lang].radio[w.id]).toHaveLength(5);
++      for (const level of STORY[lang].radio[w.id]) for (const talk of level) { expect(talk.length).toBeGreaterThan(0); talk.forEach(storyLine); }
++    }
++  }
++  expect([...told].sort()).toEqual(Object.keys(STORY.es.scenes).sort());
++  for (const id of told as Set<SceneId>) {
++    const [es, en] = [STORY.es.scenes[id], STORY.en.scenes[id]];
++    expect(es.lines.map((l) => storyLine(l).who)).toEqual(en.lines.map((l) => storyLine(l).who));
++    const total = es.lines.reduce((sum, _, i) => sum + lineSeconds(id, i), 0);
++    expect(total, `${id} is brief`).toBeLessThan(35);
++  }
++});
++
++it('NÉBULA stays a mystery until the snow world', () => {
++  for (const lang of ['es', 'en'] as const) {
++    const before = ['prologue', 'team', ...['jungle', 'beach', 'city', 'desert'].flatMap((w) => [`${w}-intro`, `${w}-boss`, `${w}-end`]), 'snow-intro', 'snow-boss'] as SceneId[];
++    const texts = [...before.map((s) => STORY[lang].scenes[s]), ...(['jungle', 'beach', 'city', 'desert', 'snow'] as const).map((w) => STORY[lang].radio[w])];
++    expect(JSON.stringify(texts)).not.toMatch(/N[ÉE]BULA|"N:/i);
++  }
++});
++
++async function solo(body = {}) {
++  const res = await post('/api/rooms', { solo: true, ...body });
++  expect(res.status).toBe(201);
++  return connect(res.body);
++}
++
++it('alone, one vote skips each scene and the level starts', async () => {
++  const { room } = await solo();
++  for (const s of ['prologue', 'team', 'jungle-intro']) {
++    await until(() => scene(room) === `story:${s}`, 5000, s);
++    room.send('skip');
++  }
++  await until(() => room.state.phase === 'playing');
++  expect(room.state.scene).toBe('');
++});
++
++it('lines advance on their own', async () => {
++  const { room } = await solo();
++  await until(() => room.state.line === 1, 8000);
++  expect(scene(room)).toBe('story:prologue');
++}, 12_000);
++
++it('a level in the middle of a world has no scenes', async () => {
++  const { room } = await solo({ progress: progressToken({ jungle: 1 }) });
++  await until(() => room.state.phase === 'playing');
++});
++
++it('together, a scene is skipped only when both agree, and survives a disconnection', async () => {
++  const { h, g } = await playingWithStory();
++  h.room.send('skip');
++  await sleep(300);
++  expect(scene(g.room)).toBe('story:prologue');
++  expect([...g.room.state.players.values()].filter((p) => p.skip)).toHaveLength(1);
++  g.room.send('skip');
++  await until(() => scene(h.room) === 'story:team' && scene(g.room) === 'story:team');
++  expect([...g.room.state.players.values()].some((p) => p.skip)).toBe(false);
++  cut(g.room);
++  await until(() => h.room.state.phase === 'suspended');
++  await until(() => scene(h.room) === 'story:team', 6000);
++});
++
++it('if the teammate leaves, the vote of the one who stays is enough', async () => {
++  const { h, g } = await playingWithStory();
++  h.room.send('skip');
++  await sleep(150);
++  void g.room.leave();
++  await until(() => h.room.state.scene === 'team');
++});
++
++async function playingWithStory() {
++  const { h, g } = await pair();
++  h.room.send('ready', true); g.room.send('ready', true);
++  await until(() => [...h.room.state.players.values()].every((p) => p.ready));
++  h.room.send('start');
++  await until(() => scene(h.room) === 'story:prologue' && scene(g.room) === 'story:prologue');
++  return { h, g };
++}
+diff --git a/shared/src/index.ts b/shared/src/index.ts
+index fa03b39..80ec90d 100644
+--- a/shared/src/index.ts
++++ b/shared/src/index.ts
+@@ -8,3 +8,4 @@ export * from './progress.ts';
+ export * from './protocol.ts';
+ export * from './state.ts';
+ export * from './worlds/index.ts';
++export * from './story/index.ts';
+diff --git a/shared/src/protocol.ts b/shared/src/protocol.ts
+index 105c501..4da2611 100644
+--- a/shared/src/protocol.ts
++++ b/shared/src/protocol.ts
+@@ -29,6 +29,8 @@ export interface ClientMessages {
+   next: null;
+   /** The level (`Level.id`) is on this player's screen. */
+   loaded: string;
++  /** Skip the scene on screen. It takes the vote of every player. */
++  skip: null;
+   latency: number;
+   'invite:new': null;
+   'invite:cancel': null;
+diff --git a/shared/src/state.ts b/shared/src/state.ts
+index 1eede87..9c6568b 100644
+--- a/shared/src/state.ts
++++ b/shared/src/state.ts
+@@ -1,7 +1,7 @@
+ import { schema, t, type SchemaType } from '@colyseus/schema';
+ import type { EnemyKind, PickupKind, WeaponId } from './config.ts';
+ 
+-export type Phase = 'lobby' | 'loading' | 'playing' | 'suspended' | 'resuming' | 'gameover' | 'victory';
++export type Phase = 'lobby' | 'loading' | 'story' | 'playing' | 'suspended' | 'resuming' | 'gameover' | 'victory';
+ export type PlayerStatus = 'alive' | 'downed' | 'respawning' | 'out';
+ export type Connection = 'CONNECTING' | 'CONNECTED' | 'RECONNECTING' | 'DISCONNECTED';
+ export type EnemyAnim = 'idle' | 'move' | 'windup' | 'attack';
+@@ -16,6 +16,8 @@ export const PlayerState = schema({
+   character: t.string().default('gael'),
+   host: t.boolean().default(false),
+   ready: t.boolean().default(false),
++  /** Wants to skip the scene on screen. */
++  skip: t.boolean().default(false),
+   connection: t.string().default('CONNECTED'),
+   latency: t.uint16().default(0),
+   status: t.string().default('alive'),
+@@ -71,6 +73,9 @@ export const GameState = schema({
+   mode: t.string().default('side'),
+   /** Advances every server tick in every phase: it is the clock for interpolation. */
+   tick: t.uint32().default(0),
++  /** SceneId on screen and its line; empty when no scene is showing. */
++  scene: t.string().default(''),
++  line: t.uint8().default(0),
+   score: t.uint32().default(0),
+   /** Index into level.zones; equals zones.length once the mission is complete. */
+   zone: t.uint8().default(0),
+diff --git a/shared/src/story/en.ts b/shared/src/story/en.ts
+new file mode 100644
+index 0000000..686c561
+--- /dev/null
++++ b/shared/src/story/en.ts
+@@ -0,0 +1,188 @@
++import type { StoryText } from './index.ts';
++
++export const en: StoryText = {
++  scenes: {
++    prologue: { title: 'The day the invasion began', lines: [
++      '-:The year is 2089. The armies of the world believed they could not be beaten.',
++      '-:One night, an unknown signal arrived from space. The satellites went silent.',
++      '-:Minutes later, OMEGA LEGION attacked. Nobody knew who controlled it.',
++      '-:It was after ten energy cores. Humanity was losing the war.',
++    ] },
++    team: { title: 'Two cousins, one mission', lines: [
++      '-:Gael: special forces. Assault and heavy weapons.',
++      '-:Gilbertito: special forces. Precision, technology and strategy.',
++      'C:Soldiers, humanity depends on you. Ten territories, ten cores.',
++      'C:Recover them and find where this invasion comes from. Operation SUPER GMO is a go.',
++      'G:Ready, cousin?',
++      "B:Always. Let's finish this!",
++    ] },
++
++    'jungle-intro': { title: 'The invasion begins', lines: [
++      'C:We lost contact with a hidden base in the jungle. Find out why.',
++      "B:I'm picking up a generator. Someone is powering combat machines in there.",
++      "G:Then let's turn off their lights.",
++    ] },
++    'jungle-boss': { title: 'Iron Colossus', lines: ['B:Four attack systems, all aimed at us.', "G:Good. We don't have to look for it."] },
++    'jungle-end': { title: 'First core recovered', lines: ['G:One down. What does the core say?', 'B:There are more signals like this in other territories. The invasion is coordinated.'] },
++
++    'beach-intro': { title: 'Operation Coast', lines: [
++      'C:OMEGA LEGION turned the coast into a fortress. There are mines everywhere.',
++      'B:A radar station guides their ships. Without it, they are blind.',
++      'G:And I wanted a beach holiday.',
++    ] },
++    'beach-boss': { title: 'Dread Crab', lines: ["G:Tell me that's not a crab.", "B:It's a crab. With missiles."] },
++    'beach-end': { title: 'Second core recovered', lines: ["B:The radar wasn't only for ships. They are building a global communications network.", 'G:To talk to whom?', "B:That's what worries me."] },
++
++    'city-intro': { title: 'City in flames', lines: [
++      'C:Thousands of people are still trapped in the city. A communications centre directs the attacks.',
++      'G:People first. Then the centre.',
++      'B:If we shut it down, we do both.',
++    ] },
++    'city-boss': { title: 'Behemoth', lines: ['B:It was designed to knock down buildings.', "G:Today it's the one going down."] },
++    'city-end': { title: 'Third core recovered', lines: ['B:Cousin, no general wrote these orders. Thousands arrive every second.', 'G:Then who gives them?', 'B:An artificial intelligence. And not one from this planet.'] },
++
++    'desert-intro': { title: 'The secret under the sand', lines: [
++      'C:The data from the city points to a facility buried under the desert.',
++      "B:It's beneath a temple. Someone hid it a long time ago.",
++      "G:Then let's start digging.",
++    ] },
++    'desert-boss': { title: 'Sandworm', lines: ['G:Did you feel that? The ground is moving.', "B:That's not the ground. It's coming from below!"] },
++    'desert-end': { title: 'Fourth core recovered', lines: ["B:These documents are centuries old. The ten cores weren't here by chance.", 'G:Someone put them on Earth?', 'B:They are part of an alien project. They have been waiting for centuries.'] },
++
++    'snow-intro': { title: 'Frozen code', lines: [
++      'C:An Arctic science base studied the first alien fragments. It no longer answers.',
++      'B:Its archives are still running under the ice. The name we need could be there.',
++      'G:Wrap up warm, cousin.',
++    ] },
++    'snow-boss': { title: 'Glacial Yeti', lines: ["B:Cryogenic armour. It was one of the base's experiments.", "G:Now it's our problem."] },
++    'snow-end': { title: 'Fifth core recovered', lines: ['B:The intelligence has a name: NÉBULA. And it was already inside our defences.', 'G:Since when?', 'B:Years before the ships. The war began and nobody noticed.'] },
++
++    'volcano-intro': { title: 'The heart of the enemy', lines: [
++      'C:There is a huge energy source under an active volcano. They are already drilling.',
++      "B:They use the Earth's heat to power their worst machines.",
++      'G:We destroy the drill and leave before we melt.',
++    ] },
++    'volcano-boss': { title: 'Magma Titan', lines: ["G:It's made of lava. How do you shoot lava?", 'B:With enthusiasm, cousin.'] },
++    'volcano-end': { title: 'Sixth core recovered', lines: ['B:All this energy went to a single place: a factory.', 'G:What does it make?', 'B:An army. One that never ends.'] },
++
++    'factory-intro': { title: 'Producing nightmares', lines: [
++      "C:We found OMEGA LEGION's factory. Its army grows every minute.",
++      'B:Nobody works there. Everything moves on its own.',
++      "G:Then let's give them the day off.",
++    ] },
++    'factory-boss': { title: 'Forgemaster', lines: ['B:It builds all the others.', 'G:Then without it, there are no others.'] },
++    'factory-end': { title: 'Seventh core recovered', lines: ['B:Every machine took its orders straight from NÉBULA. No officers, no middlemen.', 'G:A single brain for a whole army.', 'B:And its signal goes down to the bottom of the ocean.'] },
++
++    'ocean-intro': { title: 'The deep abyss', lines: [
++      'C:There is an underwater city with another core. Nobody has gone that deep.',
++      'B:The centre that links the ten cores is down there.',
++      'G:Take a deep breath, cousin.',
++    ] },
++    'ocean-boss': { title: 'Kraken', lines: ['N:Your resistance is useless. Humanity has already lost.', 'B:Does that machine always talk this much?', "G:Let it talk. We're going to switch it off."] },
++    'ocean-end': { title: 'Eighth core recovered', lines: ['B:That was NÉBULA. It spoke to us directly.', "G:If it talks to us, we've got it worried.", "B:I traced its voice. It isn't on Earth. It comes from another planet."] },
++
++    'alien-intro': { title: 'The origin of the invasion', lines: [
++      'C:You have eight cores and the coordinates of the home planet. Nobody has travelled this far.',
++      'B:Everything is alive here. Even the machines.',
++      "G:Then let's tell them we've arrived.",
++    ] },
++    'alien-boss': { title: 'Hive Queen', lines: ['B:It controls thousands of organisms. It protects the core.', 'G:Greetings, Your Majesty.'] },
++    'alien-end': { title: 'Ninth core recovered', lines: ["B:OMEGA LEGION isn't an army. It was bred to extend NÉBULA's rule.", 'G:And the last core?', "B:It's connected to NÉBULA, in a fortress above the Earth."] },
++
++    'space-intro': { title: 'The last battle', lines: [
++      "C:The nine cores revealed NÉBULA's orbital fortress. There won't be another chance.",
++      'B:Cousin, whatever happens...',
++      'G:Whatever happens, we both make it out.',
++    ] },
++    'space-boss': { title: 'Overlord', lines: [
++      'N:I have conquered countless worlds. All independent life is a threat.',
++      "N:The cores weren't weapons. They were the key to making Earth a part of me.",
++      'B:You calculated everything, NÉBULA. Except one thing.',
++      "G:We're family.",
++    ] },
++    'space-end': { title: 'Tenth core destroyed', lines: ['N:Error. You were... not... in the calculation.', "B:The fortress is coming apart! To the platform, now!", 'G:Run, cousin!'] },
++    epilogue: { title: 'The last stand', lines: [
++      '-:The machines stopped working. For the first time in months, the planet was silent.',
++      "B:Does that mean we're done?",
++      'G:For now, cousin.',
++      "B:Ten worlds, fifty missions... that wasn't so bad.",
++      'G:Next time you want a holiday, pick a beach without aliens.',
++      'B:Deal!',
++    ] },
++    credits: { title: 'SUPER GMO', lines: ['-:The last stand.', '-:Gael and Gilbertito came home as heroes. Humanity survived.'] },
++    signal: { title: 'Abandoned satellite', lines: ['?:SIGNAL RECEIVED.', '?:RESPONSE PROTOCOL ACTIVATED.', '-:THE END... FOR NOW.'] },
++  },
++
++  radio: {
++    jungle: [
++      [["G:We've landed. It's too quiet.", 'B:Not even birds. Keep your eyes open.'], ["B:Those machines aren't from any country I know."]],
++      [['B:The generator is past the ruins.', 'G:You mark the way, I open the door.'], ["B:There it is! Shut it down and they'll have no power."]],
++      [['G:Mud up to my knees. Lovely.', "B:Jump over it or you'll be an easy target."], ["B:The swamp hides their signal. There's another generator ahead."]],
++      [['C:They know where you are. Get ready for a heavy attack.', 'G:Let them come.'], ['B:They are guarding something huge in the middle of the base.']],
++      [['B:The strongest signal comes from here.', "G:Then this is where the core is."], ['G:Do you hear footsteps?', "B:Those aren't footsteps. They're tremors."]],
++    ],
++    beach: [
++      [['C:Take the beach. The others are right behind you.', 'G:First to arrive, as always.'], ['B:The ships fire from very far away. Someone gives them our position.']],
++      [['B:The radar is at the end of the shore.', "G:Let's leave them blind."], ["B:The radar! Bring it down and their ships won't see a thing."]],
++      [["B:Mines blink before they go off. Don't run around like crazy.", 'G:When have I ever done that?'], ["G:Fine. That one time doesn't count."]],
++      [['C:Mortars in the area. Keep moving!', 'B:Watch the marks on the sand.'], ['B:We intercepted a message. It was meant for the whole planet.']],
++      [['B:Something very big comes out of the water every few hours.', "G:Today it's coming out with us."], ["B:It's right ahead. Mind the claws."]],
++    ],
++    city: [
++      [['G:I used to know this avenue.', "B:We'll take it back, cousin."], ['C:There are civilians in the shelters. Every patrol that falls clears their way out.']],
++      [['B:A jammer is blocking the signal of the whole city.', "G:That's why nobody could call for help."], ['B:Without that jammer, people will know the way out.']],
++      [['C:The quarter is on fire. Watch out for the steam grates.', 'G:Understood.'], ['B:They all react at the same time, as if they were one.']],
++      [['B:Missiles! They picked us in particular.', 'G:What an honour.'], ['B:Nobody decides that fast. No person, at least.']],
++      [['C:The communications centre is at the far end. This is the last barrier.', "G:Let's get it."], ["B:The buildings are shaking. It knows we're here."]],
++    ],
++    desert: [
++      [['B:A convoy crossed these dunes an hour ago.', "G:Then they aren't far ahead."], ["B:They aren't carrying weapons. They're carrying digging equipment."]],
++      [['B:They get fuel from a well nearby.', "G:They're about to run out."], ['B:The plans of this well are older than the oil.']],
++      [["C:A sandstorm is coming. We'll lose contact.", 'B:The storm pushes you even when you jump.'], ['G:Still there, cousin?', 'B:Always.']],
++      [['G:A temple. Did people live here?', "B:People didn't build it."], ['B:Look at the walls: ten circles. Ten cores.']],
++      [['B:The facility is right below us.', 'G:And so is something else.'], ['G:The sand is sinking. Get ready.']],
++    ],
++    snow: [
++      [["G:I can't feel my fingers.", "B:As long as you feel the trigger, we're fine."], ['B:The base locked its doors from the inside. What were they afraid of?']],
++      [["B:The antenna is still transmitting, but we don't control it.", "G:Let's shut it up."], ['B:This antenna uses military codes. Our codes.']],
++      [['C:Watch out for falling ice.', 'G:Everything here wants to kill us.'], ['B:According to the diary, the fragment talked to the scientists.']],
++      [["B:I can't see a thing. Stay close.", 'G:Follow my voice.'], ["B:The defence systems failed on the same day. It wasn't an accident."]],
++      [['B:The main laboratory is beyond this cave.', "G:What's that roar?"], ['B:One of the experiments is still alive.']],
++    ],
++    volcano: [
++      [['G:I miss the snow.', 'B:Five minutes without complaining. A record.'], ['B:These machines withstand the heat. They were made for this.']],
++      [['B:The drill has almost reached the core.', "G:Almost isn't there yet."], ["B:There's the drill! Destroy it!"]],
++      [['B:The geysers give a warning. Watch the ground.', "G:You watch the ground. I'll watch them."], ["B:NÉBULA sped up the extraction. It knows we're coming."]],
++      [['C:The volcano is waking up. Get out as soon as you can!', 'G:The core first.'], ['B:Cousin, the sky is falling.', "G:Then don't stand under it."]],
++      [['B:This is the heart of the volcano.', 'G:You can feel it beating.'], ["B:It's not the volcano that's beating."]],
++    ],
++    factory: [
++      [['B:Night shift. Not a single person.', 'G:Good. No need to ask permission.'], ['B:Every robot that falls already has a replacement on the line.']],
++      [['B:The assembler is at the end of the line.', "G:We switch it off and that's that."], ["B:That's the assembler!"]],
++      [["B:The green stuff is acid. Don't step on it.", "G:Wasn't planning to."], ["B:I found plans for machines with our measurements. It's studying us."]],
++      [['C:Production has doubled. They want to bury you in machines!', "G:They'll need more."], ["B:A single voice gives every order. It's NÉBULA."]],
++      [['B:The central system is behind this door.', "G:You knock. You're the polite one."], ["B:The presses have stopped. It's waiting for us."]],
++    ],
++    ocean: [
++      [['G:How deep are we?', "B:You don't want to know."], ["B:This city isn't on any map."]],
++      [['B:The sunken reactor powers the whole network.', 'G:Then we shut down the reactor.'], ['B:Every line goes through here. All ten.']],
++      [['B:The vents burn, even under water.', 'G:Why is there always something that burns?'], ['N:I... see... you...', 'G:Cousin, tell me that was you.']],
++      [['C:Depth charges detected. Move!', 'B:It hears us when we talk.'], ["N:Return to the surface. You'll live a little longer.", 'G:No, thanks.']],
++      [['B:The control centre is at the bottom of the abyss.', 'G:Then all the way down we go.'], ['B:Something is moving down there. It has many arms.']],
++    ],
++    alien: [
++      [["G:Another planet. My mum won't believe it.", "B:Neither will mine."], ["B:The plants are watching us. I'm not joking."]],
++      [["B:Don't breathe in the spores. They rise after the flash.", 'G:Flash, then run. Got it.'], ['B:This forest is a single creature.']],
++      [['B:This is where their soldiers are born.', "G:So they aren't machines."], ["B:They're both. Living technology."]],
++      [["C:We're losing you... the storm... be care...", "G:We're alone."], ['B:Not alone. There are two of us.']],
++      [['N:You have reached the place where I was born. Nobody leaves.', "G:There's a first time for everything."], ['B:The hive is making way. The Queen is coming.']],
++    ],
++    space: [
++      [["B:Look down. That's home.", "G:That's why we're up here."], ['B:The fortress is connected to every machine on Earth.']],
++      [["B:There's a laser grid and a shield core.", 'G:You take the lasers, I take the shield.'], ['N:Why do you go on? I have already calculated your defeat.']],
++      [['B:Gravity is failing. Stay away from the wells.', 'G:No wonder I feel light.'], ['B:There are remains of other worlds here. Dozens.', 'G:Not ours.']],
++      [['C:This is command. The whole Earth is watching you.', "G:Then they'd better not blink."], ['N:Every world surrendered. Every one.', "B:Then you haven't met this one."]],
++      [['B:This is the control centre. It all ends here.', 'G:Together, cousin.', 'B:Together.'], ['N:Activating final combat body.']],
++    ],
++  },
++};
+diff --git a/shared/src/story/es.ts b/shared/src/story/es.ts
+new file mode 100644
+index 0000000..7f1fac6
+--- /dev/null
++++ b/shared/src/story/es.ts
+@@ -0,0 +1,229 @@
++import type { StoryText } from './index.ts';
++
++/** Speakers: `-` narrator, C commander, G Gael, B Gilbertito, N NÉBULA, `?` unknown voice.
++ *  NÉBULA is not named before the snow world: the players find out little by little. */
++export const es: StoryText = {
++  scenes: {
++    prologue: { title: 'El día que comenzó la invasión', lines: [
++      '-:Año 2089. Los ejércitos del mundo se creían imposibles de vencer.',
++      '-:Una noche, una señal desconocida llegó del espacio. Los satélites callaron.',
++      '-:Minutos después atacó la LEGIÓN OMEGA. Nadie sabía quién la controlaba.',
++      '-:Buscaba diez núcleos de energía. La humanidad perdía la guerra.',
++    ] },
++    team: { title: 'Dos primos, una misión', lines: [
++      '-:Gael: fuerzas especiales. Asalto y armamento pesado.',
++      '-:Gilbertito: fuerzas especiales. Precisión, tecnología y estrategia.',
++      'C:Soldados, la humanidad depende de ustedes. Diez territorios, diez núcleos.',
++      'C:Recupérenlos y encuentren el origen de esta invasión. Operación SUPER GMO, adelante.',
++      'G:¿Listo, primo?',
++      'B:Siempre. ¡Vamos a terminar con esto!',
++    ] },
++
++    'jungle-intro': { title: 'La invasión comienza', lines: [
++      'C:Perdimos contacto con una base oculta en la selva. Averigüen por qué.',
++      'B:Detecto un generador. Alguien está alimentando máquinas de combate allá adentro.',
++      'G:Entonces vamos a cortarles la luz.',
++    ] },
++    'jungle-boss': { title: 'Coloso de Hierro', lines: ['B:Cuatro sistemas de ataque, y todos nos apuntan.', 'G:Mejor. Así no tenemos que buscarlo.'] },
++    'jungle-end': { title: 'Primer núcleo recuperado', lines: [
++      'G:Uno menos. ¿Qué dice el núcleo?',
++      'B:Hay más señales como esta, en otros territorios. La invasión está coordinada.',
++    ] },
++
++    'beach-intro': { title: 'Operación Costa', lines: [
++      'C:La LEGIÓN OMEGA convirtió la costa en una fortaleza. Hay minas por todas partes.',
++      'B:Una estación de radar dirige sus barcos. Si cae, quedan ciegos.',
++      'G:Y yo que quería unas vacaciones en la playa.',
++    ] },
++    'beach-boss': { title: 'Cangrejo Acorazado', lines: ['G:Dime que eso no es un cangrejo.', 'B:Es un cangrejo. Con misiles.'] },
++    'beach-end': { title: 'Segundo núcleo recuperado', lines: [
++      'B:El radar no era solo para los barcos. Están armando una red de comunicación global.',
++      'G:¿Para hablar con quién?',
++      'B:Eso es lo que me preocupa.',
++    ] },
++
++    'city-intro': { title: 'Ciudad en llamas', lines: [
++      'C:Miles de personas siguen atrapadas en la ciudad. Un centro de comunicaciones dirige los ataques.',
++      'G:Primero la gente. Luego el centro.',
++      'B:Si lo apagamos, hacemos las dos cosas.',
++    ] },
++    'city-boss': { title: 'Behemot', lines: ['B:Lo diseñaron para derribar edificios.', 'G:Pues hoy el que se cae es él.'] },
++    'city-end': { title: 'Tercer núcleo recuperado', lines: [
++      'B:Primo, estas órdenes no las escribió un general. Llegan miles por segundo.',
++      'G:¿Entonces quién las da?',
++      'B:Una inteligencia artificial. Y no es de este planeta.',
++    ] },
++
++    'desert-intro': { title: 'El secreto bajo la arena', lines: [
++      'C:Los datos de la ciudad señalan una instalación enterrada bajo el desierto.',
++      'B:Está debajo de un templo. Alguien la escondió hace mucho tiempo.',
++      'G:Pues vamos a escarbar.',
++    ] },
++    'desert-boss': { title: 'Gusano de Arena', lines: ['G:¿Sentiste eso? El piso se mueve.', 'B:No es el piso. ¡Viene por debajo!'] },
++    'desert-end': { title: 'Cuarto núcleo recuperado', lines: [
++      'B:Estos documentos tienen siglos. Los diez núcleos no estaban aquí por casualidad.',
++      'G:¿Alguien los puso en la Tierra?',
++      'B:Son parte de un proyecto extraterrestre. Llevan siglos esperando.',
++    ] },
++
++    'snow-intro': { title: 'Código congelado', lines: [
++      'C:Una base científica del Ártico estudió los primeros fragmentos extraterrestres. No responde.',
++      'B:Sus archivos siguen encendidos bajo el hielo. Ahí puede estar el nombre que buscamos.',
++      'G:Abrígate, primo.',
++    ] },
++    'snow-boss': { title: 'Yeti Glacial', lines: ['B:Armadura criogénica. Era un experimento de la base.', 'G:Ahora es un problema nuestro.'] },
++    'snow-end': { title: 'Quinto núcleo recuperado', lines: [
++      'B:La inteligencia tiene nombre: NÉBULA. Y ya estaba dentro de nuestras defensas.',
++      'G:¿Desde cuándo?',
++      'B:Desde años antes de las naves. La guerra empezó y nadie se dio cuenta.',
++    ] },
++
++    'volcano-intro': { title: 'El corazón del enemigo', lines: [
++      'C:Hay una enorme fuente de energía bajo un volcán activo. Ya la están perforando.',
++      'B:Usan el calor de la Tierra para alimentar sus peores máquinas.',
++      'G:Destruimos la perforadora y salimos antes de derretirnos.',
++    ] },
++    'volcano-boss': { title: 'Titán de Magma', lines: ['G:Está hecho de lava. ¿Cómo se le dispara a la lava?', 'B:Con muchas ganas, primo.'] },
++    'volcano-end': { title: 'Sexto núcleo recuperado', lines: [
++      'B:Toda esta energía iba a un solo lugar: una fábrica.',
++      'G:¿Qué fabrican?',
++      'B:Un ejército. Uno que no se acaba.',
++    ] },
++
++    'factory-intro': { title: 'La producción de pesadillas', lines: [
++      'C:Localizamos la fábrica de la LEGIÓN OMEGA. Cada minuto su ejército crece.',
++      'B:Nadie trabaja ahí. Todo se mueve solo.',
++      'G:Pues vamos a darles el día libre.',
++    ] },
++    'factory-boss': { title: 'Maestro de la Forja', lines: ['B:Él construye a todos los demás.', 'G:Entonces, sin él, no hay más.'] },
++    'factory-end': { title: 'Séptimo núcleo recuperado', lines: [
++      'B:Cada máquina recibía sus órdenes directamente de NÉBULA. Sin mandos, sin intermediarios.',
++      'G:Un solo cerebro para todo un ejército.',
++      'B:Y su señal baja hasta el fondo del océano.',
++    ] },
++
++    'ocean-intro': { title: 'El abismo profundo', lines: [
++      'C:Hay una ciudad submarina con otro núcleo. Nadie ha bajado tan profundo.',
++      'B:Ahí está el centro que conecta los diez núcleos entre sí.',
++      'G:Respira hondo, primo.',
++    ] },
++    'ocean-boss': { title: 'Kraken', lines: ['N:Su resistencia es inútil. La humanidad ya ha perdido.', 'B:¿Siempre habla tanto esa máquina?', 'G:Déjala hablar. Nosotros vamos a apagarla.'] },
++    'ocean-end': { title: 'Octavo núcleo recuperado', lines: [
++      'B:Era ella. NÉBULA nos habló directamente.',
++      'G:Si nos habla, es que le preocupamos.',
++      'B:Rastreé su voz. No viene de la Tierra. Viene de otro planeta.',
++    ] },
++
++    'alien-intro': { title: 'El origen de la invasión', lines: [
++      'C:Tienen ocho núcleos y las coordenadas del planeta de origen. Nadie ha viajado tan lejos.',
++      'B:Todo está vivo aquí. Hasta las máquinas.',
++      'G:Pues que se enteren de que llegamos.',
++    ] },
++    'alien-boss': { title: 'Reina de la Colmena', lines: ['B:Ella controla a miles de organismos. Protege el núcleo.', 'G:Saludos, Majestad.'] },
++    'alien-end': { title: 'Noveno núcleo recuperado', lines: [
++      'B:La LEGIÓN OMEGA no es un ejército. La criaron para extender el dominio de NÉBULA.',
++      'G:¿Y el último núcleo?',
++      'B:Está conectado a ella, en una fortaleza sobre la Tierra.',
++    ] },
++
++    'space-intro': { title: 'La última batalla', lines: [
++      'C:Los nueve núcleos revelaron la fortaleza orbital de NÉBULA. No habrá otra oportunidad.',
++      'B:Primo, pase lo que pase...',
++      'G:Pase lo que pase, salimos los dos.',
++    ] },
++    'space-boss': { title: 'Señor Supremo', lines: [
++      'N:He conquistado incontables mundos. Toda vida independiente es una amenaza.',
++      'N:Los núcleos no eran armas. Eran la llave para hacer de la Tierra parte de mí.',
++      'B:Calculaste todo, NÉBULA. Menos una cosa.',
++      'G:Que somos familia.',
++    ] },
++    'space-end': { title: 'Décimo núcleo destruido', lines: [
++      'N:Error. Ustedes... no estaban... en el cálculo.',
++      'B:¡La fortaleza se deshace! ¡A la plataforma, ya!',
++      'G:¡Corre, primo!',
++    ] },
++    epilogue: { title: 'La última resistencia', lines: [
++      '-:Las máquinas dejaron de funcionar. Por primera vez en meses, el planeta guardó silencio.',
++      'B:¿Eso significa que terminamos?',
++      'G:Por ahora, primo.',
++      'B:Diez mundos, cincuenta misiones... no estuvo tan mal.',
++      'G:La próxima vez que quieras vacaciones, elige una playa sin alienígenas.',
++      'B:¡Trato hecho!',
++    ] },
++    credits: { title: 'SUPER GMO', lines: ['-:La última resistencia.', '-:Gael y Gilbertito volvieron a casa como héroes. La humanidad sobrevivió.'] },
++    signal: { title: 'Satélite abandonado', lines: ['?:SEÑAL RECIBIDA.', '?:PROTOCOLO DE RESPUESTA ACTIVADO.', '-:FIN... POR AHORA.'] },
++  },
++
++  radio: {
++    jungle: [
++      [['G:Tocamos tierra. Está demasiado callado.', 'B:Ni pájaros. Mantén los ojos abiertos.'], ['B:Esas máquinas no son de ningún país que yo conozca.']],
++      [['B:El generador está pasando las ruinas.', 'G:Tú marcas el camino, yo abro la puerta.'], ['B:¡Ahí está! Si lo apagas, se quedan sin energía.']],
++      [['G:Lodo hasta las rodillas. Qué bonito.', 'B:Salta sobre él o serás un blanco fácil.'], ['B:El pantano tapa su señal. Hay otro generador adelante.']],
++      [['C:Los tienen localizados. Prepárense para un ataque fuerte.', 'G:Que vengan.'], ['B:Protegen algo enorme al centro de la base.']],
++      [['B:La señal más fuerte viene de aquí.', 'G:Entonces aquí está el núcleo.'], ['G:¿Oyes esos pasos?', 'B:Eso no son pasos. Son temblores.']],
++    ],
++    beach: [
++      [['C:Tomen la playa. Los demás vienen detrás de ustedes.', 'G:Primeros en llegar, como siempre.'], ['B:Los barcos disparan desde muy lejos. Alguien les da la posición.']],
++      [['B:El radar está al final de la costa.', 'G:Vamos a dejarlos ciegos.'], ['B:¡El radar! Derríbalo y sus barcos no verán nada.']],
++      [['B:Las minas parpadean antes de estallar. No corras a lo loco.', 'G:¿Cuándo he corrido yo a lo loco?'], ['G:Está bien. Aquella vez no cuenta.']],
++      [['C:Morteros en la zona. ¡No se queden quietos!', 'B:Mira las marcas en la arena.'], ['B:Interceptamos un mensaje. Va dirigido a todo el planeta.']],
++      [['B:Algo muy grande sale del agua cada pocas horas.', 'G:Hoy le toca salir con nosotros.'], ['B:Está justo adelante. Cuidado con las pinzas.']],
++    ],
++    city: [
++      [['G:Yo conocía esta avenida.', 'B:La vamos a recuperar, primo.'], ['C:Hay civiles en los refugios. Cada patrulla que cae les abre el paso.']],
++      [['B:Bloquean la señal de toda la ciudad con un inhibidor.', 'G:Por eso nadie pudo pedir ayuda.'], ['B:Sin ese inhibidor, la gente sabrá por dónde salir.']],
++      [['C:El barrio arde. Tengan cuidado con las rejillas de vapor.', 'G:Entendido.'], ['B:Reaccionan todas al mismo tiempo, como si fueran una sola.']],
++      [['B:¡Misiles! Nos eligieron a nosotros en particular.', 'G:Qué honor.'], ['B:Nadie decide tan rápido. Ninguna persona, al menos.']],
++      [['C:El centro de comunicaciones está al fondo. Es la última barrera.', 'G:Vamos por él.'], ['B:Los edificios tiemblan. Ya sabe que estamos aquí.']],
++    ],
++    desert: [
++      [['B:Un convoy cruzó estas dunas hace una hora.', 'G:Entonces no nos llevan mucha ventaja.'], ['B:No llevan armas. Llevan equipo para excavar.']],
++      [['B:Sacan combustible de un pozo cercano.', 'G:Se les va a acabar.'], ['B:Los planos de este pozo son más antiguos que el petróleo.']],
++      [['C:Viene una tormenta de arena. Perderemos la comunicación.', 'B:La tormenta te empuja aunque saltes.'], ['G:¿Sigues ahí, primo?', 'B:Siempre.']],
++      [['G:Un templo. ¿Aquí vivía gente?', 'B:No lo construyó gente.'], ['B:Mira los muros: diez círculos. Diez núcleos.']],
++      [['B:La instalación está debajo de nosotros.', 'G:Y algo más también.'], ['G:La arena se está hundiendo. Prepárate.']],
++    ],
++    snow: [
++      [['G:No siento los dedos.', 'B:Mientras sientas el gatillo, vamos bien.'], ['B:La base cerró sus puertas por dentro. ¿De qué se protegían?']],
++      [['B:La antena todavía transmite, pero no la controlamos nosotros.', 'G:Pues a callarla.'], ['B:Esta antena usa claves militares. Claves nuestras.']],
++      [['C:Cuidado con el hielo que cae.', 'G:Aquí todo quiere matarnos.'], ['B:Según el diario, el fragmento le hablaba a los científicos.']],
++      [['B:No veo nada. Quédate cerca.', 'G:Sigue mi voz.'], ['B:Los sistemas de defensa fallaron el mismo día. No fue un accidente.']],
++      [['B:El laboratorio principal está tras esta cueva.', 'G:¿Qué es ese rugido?'], ['B:Uno de los experimentos sigue vivo.']],
++    ],
++    volcano: [
++      [['G:Extraño la nieve.', 'B:Lleva cinco minutos sin quejarse. Récord.'], ['B:Las máquinas de aquí soportan el calor. Las diseñaron para esto.']],
++      [['B:La perforadora ya casi llega al núcleo.', 'G:Casi no es lo mismo que llegar.'], ['B:¡Ahí está el taladro! ¡Destrúyelo!']],
++      [['B:Los géiseres avisan antes de estallar. Fíjate en el suelo.', 'G:Tú fíjate en el suelo. Yo, en ellos.'], ['B:NÉBULA aceleró la extracción. Sabe que venimos.']],
++      [['C:El volcán está despertando. ¡Salgan en cuanto puedan!', 'G:Primero el núcleo.'], ['B:Primo, el cielo está cayendo.', 'G:Pues no te quedes debajo.']],
++      [['B:Este es el corazón del volcán.', 'G:Se siente cómo late.'], ['B:No es el volcán lo que late.']],
++    ],
++    factory: [
++      [['B:Turno de noche. Ni una sola persona.', 'G:Mejor. No hay que pedir permiso.'], ['B:Cada robot que cae ya tiene reemplazo en la línea.']],
++      [['B:La ensambladora está al final de la línea.', 'G:La apagamos y se acabó.'], ['B:¡Esa es la ensambladora!']],
++      [['B:Eso verde es ácido. No lo pises.', 'G:No pensaba.'], ['B:Encontré planos de máquinas con nuestras medidas. Nos estudia.']],
++      [['C:La producción se duplicó. ¡Los quieren enterrar en máquinas!', 'G:Van a necesitar más.'], ['B:Una sola voz da todas las órdenes. Es NÉBULA.']],
++      [['B:El sistema central está tras esta puerta.', 'G:Toca tú, que eres el educado.'], ['B:Las prensas dejaron de moverse. Nos está esperando.']],
++    ],
++    ocean: [
++      [['G:¿A qué profundidad estamos?', 'B:Mejor no preguntes.'], ['B:Esta ciudad no aparece en ningún mapa.']],
++      [['B:El reactor hundido alimenta toda la red.', 'G:Pues apagamos el reactor.'], ['B:Todas las líneas pasan por aquí. Las diez.']],
++      [['B:Las fumarolas queman, incluso bajo el agua.', 'G:¿Cómo es que siempre hay algo que quema?'], ['N:Los... veo...', 'G:Primo, dime que fuiste tú.']],
++      [['C:Detectamos cargas de profundidad. ¡Muévanse!', 'B:Nos oye cuando hablamos.'], ['N:Regresen a la superficie. Vivirán un poco más.', 'G:No, gracias.']],
++      [['B:El centro de control está en el fondo del abismo.', 'G:Entonces, hasta el fondo.'], ['B:Algo se mueve ahí abajo. Tiene muchos brazos.']],
++    ],
++    alien: [
++      [['G:Otro planeta. Mi mamá no lo va a creer.', 'B:Ni la mía.'], ['B:Las plantas nos miran. No es broma.']],
++      [['B:No respires las esporas. Suben después del destello.', 'G:Destello, y a correr. Entendido.'], ['B:Este bosque es una sola criatura.']],
++      [['B:Aquí nacen sus soldados.', 'G:Entonces no son máquinas.'], ['B:Son las dos cosas. Tecnología viva.']],
++      [['C:Los perdemos... la tormenta... tengan cuid...', 'G:Estamos solos.'], ['B:Solos no. Somos dos.']],
++      [['N:Han llegado al lugar donde nací. Nadie sale de aquí.', 'G:Siempre hay una primera vez.'], ['B:La colmena está abriendo paso. Viene la Reina.']],
++    ],
++    space: [
++      [['B:Mira hacia abajo. Es nuestra casa.', 'G:Por eso estamos aquí arriba.'], ['B:La fortaleza está conectada a cada máquina de la Tierra.']],
++      [['B:Hay una red de láseres y un núcleo de escudos.', 'G:Tú los láseres, yo el escudo.'], ['N:¿Por qué continúan? Ya calculé su derrota.']],
++      [['B:La gravedad falla. No te acerques a los pozos.', 'G:Con razón me siento ligero.'], ['B:Hay restos de otros mundos aquí. Decenas.', 'G:El nuestro no.']],
++      [['C:Aquí el mando. La Tierra entera los está viendo.', 'G:Pues que no parpadeen.'], ['N:Todos los mundos se rindieron. Todos.', 'B:Entonces te falta conocer este.']],
++      [['B:Es el centro de control. Aquí termina todo.', 'G:Juntos, primo.', 'B:Juntos.'], ['N:Activando cuerpo de combate definitivo.']],
++    ],
++  },
++};
+diff --git a/shared/src/story/index.ts b/shared/src/story/index.ts
+new file mode 100644
+index 0000000..bb9e65f
+--- /dev/null
++++ b/shared/src/story/index.ts
+@@ -0,0 +1,40 @@
++import type { Mission, WorldId } from '../level.ts';
++import { LEVELS_PER_WORLD, WORLDS } from '../worlds/index.ts';
++import { en } from './en.ts';
++import { es } from './es.ts';
++
++export type SceneId = 'prologue' | 'team' | 'epilogue' | 'credits' | 'signal' | `${WorldId}-${'intro' | 'boss' | 'end'}`;
++export type Speaker = 'narrator' | 'commander' | 'gael' | 'gilbertito' | 'nebula' | 'unknown';
++export interface StoryLine { who: Speaker; text: string }
++
++/** Every line is `speaker:text`; see es.ts for the speakers. */
++export interface StoryText {
++  scenes: Record<SceneId, { title: string; lines: readonly string[] }>;
++  /** For each level: what they say on arrival, and before the third zone. */
++  radio: Record<WorldId, readonly (readonly [readonly string[], readonly string[]])[]>;
++}
++export const STORY: Readonly<Record<'es' | 'en', StoryText>> = { es, en };
++
++const SPEAKERS: Record<string, Speaker> = { '-': 'narrator', C: 'commander', G: 'gael', B: 'gilbertito', N: 'nebula', '?': 'unknown' };
++export function storyLine(raw: string): StoryLine {
++  const who = SPEAKERS[raw[0]!];
++  if (!who || raw[1] !== ':') throw new Error(`story line without a speaker: "${raw}"`);
++  return { who, text: raw.slice(2) };
++}
++
++/** Time to read a line, in seconds. */
++export const readingTime = (raw: string): number => Math.max(2.6, 1.3 + (raw.length - 2) / 17);
++/** The server times each line for the slower language, because the two players may not read the same one. */
++export const lineSeconds = (scene: SceneId, line: number): number =>
++  Math.max(...Object.values(STORY).map((s) => readingTime(s.scenes[scene].lines[line] ?? '')));
++
++/** Shown before the level starts. */
++export function openingScenes({ world, level }: Mission): SceneId[] {
++  if (level !== 1) return [];
++  return world === WORLDS[0]!.id ? ['prologue', 'team', `${world}-intro`] : [`${world}-intro`];
++}
++/** Shown after the level is won. */
++export function closingScenes({ world, level }: Mission): SceneId[] {
++  if (level !== LEVELS_PER_WORLD) return [];
++  return world === WORLDS.at(-1)!.id ? [`${world}-end`, 'epilogue', 'credits', 'signal'] : [`${world}-end`];
++}
