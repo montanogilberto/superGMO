@@ -17,7 +17,7 @@ export const keys = generateKeyPairSync('ed25519');
 export const env: GameEnv = {
   publicUrl: null, inviteTtlSeconds: 2, reconnectSeconds: 3, lobbyReconnectSeconds: 3, resumeSeconds: 0.3, loadSeconds: 5, progressSecret: 'only-for-automated-tests',
   lobbyMaxMinutes: 5, sessionMaxMinutes: 10, maxRooms: 50, maxRoomsPerIp: 50, createLimit: 1000, redeemLimit: 1000,
-  ticketPublicKey: keys.publicKey.export({ type: 'spki', format: 'pem' }) as string, allowGuests: true, startZone: 0,
+  ticketPublicKey: keys.publicKey.export({ type: 'spki', format: 'pem' }) as string, allowGuests: true, startZone: 0, story: false,
 };
 const server = createApp({ env, trustProxy: 1 });
 beforeAll(async () => { await server.listen(PORT); });

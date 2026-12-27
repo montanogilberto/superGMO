@@ -21,7 +21,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** One server where levels start at the beginning, another where they start at the last zone: the boss. */
 const servers = [[String(PORT), '0'], [String(PORT + 1), '99']].map(([port, DEBUG_START_ZONE]) => spawn('node', ['server/dist/index.js'], {
-  stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, PORT: port, DEBUG_START_ZONE, PROGRESS_SECRET: TEST_SECRET, CREATE_LIMIT_PER_MINUTE: '100', MAX_ROOMS_PER_IP: '100' },
+  stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, STORY: 'off', PORT: port, DEBUG_START_ZONE, PROGRESS_SECRET: TEST_SECRET, CREATE_LIMIT_PER_MINUTE: '100', MAX_ROOMS_PER_IP: '100' },
 }));
 process.on('exit', () => { for (const s of servers) s.kill(); });
 await Promise.all(servers.map((s) => new Promise<void>((r) => s.stdout.on('data', (d: Buffer) => { if (String(d).includes('listening')) r(); }))));

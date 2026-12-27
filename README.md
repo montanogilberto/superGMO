@@ -5,6 +5,7 @@ Es un producto independiente de GMO POS y de GMO Préstamos.
 
 **Estado:** campaña de 10 mundos con 5 niveles cada uno, para uno o dos jugadores. Crear sala → elegir mundo → QR → el segundo jugador entra → ambos juegan el mismo nivel, vencen al jefe y siguen al siguiente mundo.
 Faltan las cuentas (ver [integración con el backend](docs/backend-integration.md)). Cómo funcionan y se agregan los mundos: [docs/worlds.md](docs/worlds.md).
+La historia ya se cuenta en el juego; faltan sus 28 imágenes: [docs/story-prompts.md](docs/story-prompts.md).
 
 ## Desarrollo
 
@@ -26,6 +27,7 @@ Abre `http://localhost:5174`. Para probar con un teléfono en la misma red, abre
 | `npm start` | Sirve lo compilado en `:2567` |
 | `npx tsx e2e/shoulder.ts` | Lo mismo para el modo en tercera persona (prueba) |
 | `npx tsx e2e/worlds.ts` | Abre los 10 mundos y sus jefes en Chrome y los fotografía. Con `previews` renueva las imágenes del menú |
+| `npx tsx e2e/story.ts` | Recorre la historia: prólogo, saltar escenas, radio y presentación del jefe |
 | `npm run e2e -- play` | Dos ventanas de Chrome juegan de verdad. Escenarios: `play`, `network`, `boss`, `invites`, `campaign`. Requiere `npm run build` y Google Chrome |
 
 ## Cómo está hecho

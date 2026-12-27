@@ -187,7 +187,7 @@ class GameSession {
   send(type: 'mission', value: Mission): void;
   /** `value` is the id of the level on screen. */
   send(type: 'loaded', value: string): void;
-  send(type: 'start' | 'rematch' | 'next' | 'invite:new' | 'invite:cancel' | 'cancel'): void;
+  send(type: 'start' | 'rematch' | 'next' | 'skip' | 'invite:new' | 'invite:cancel' | 'cancel'): void;
   send(type: string, value: unknown = null): void { this.room?.send(type, value); }
 
   sendInput(input: InputWire): void {

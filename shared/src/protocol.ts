@@ -34,6 +34,8 @@ export interface ClientMessages {
   next: null;
   /** The level (`Level.id`) is on this player's screen. */
   loaded: string;
+  /** Skip the scene on screen. It takes the vote of every player. */
+  skip: null;
   latency: number;
   'invite:new': null;
   'invite:cancel': null;

@@ -8,3 +8,4 @@ export * from './progress.ts';
 export * from './protocol.ts';
 export * from './state.ts';
 export * from './worlds/index.ts';
+export * from './story/index.ts';

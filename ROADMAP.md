@@ -1,6 +1,6 @@
 # superGMO: what is built and the road to 10 worlds
 
-Updated 2026-12-27. The checks below were run at commit `15da57e` plus the uncommitted changes in the working folder that day.
+Updated 2026-12-27. The checks below were run on commit `f607e56` merged with the 10 worlds and the story.
 
 **Goal:** a campaign of 10 worlds with 5 levels each, 50 levels in total.
 
@@ -15,6 +15,7 @@ Updated 2026-12-27. The checks below were run at commit `15da57e` plus the uncom
 | Game modes | Single player and 2-player online co-op, on computer and phone |
 | Joining | Private rooms, single-use QR and 6-character code, WhatsApp sharing, never a third player |
 | Campaign | 10 worlds with 5 levels each, world select screen, saved progress and rewards. See section 2 |
+| Story | Prologue, arrival at each world, boss scenes, radio talk in all 50 levels, epilogue. Both players vote to skip. Its 28 pictures are not made yet ([prompts](docs/story-prompts.md)) |
 | Enemies | Grunt, gunner, drone, generator, and the boss *Coloso de Hierro* with 4 attacks and a faster second half |
 | Weapons and pickups | Rifle, spread, laser; health and extra life |
 | Co-op rules | Rescue a fallen teammate, teamwork and full-squad bonuses, shared camera limit, 3 lives |
@@ -31,10 +32,11 @@ Updated 2026-12-27. The checks below were run at commit `15da57e` plus the uncom
 |---|---|
 | `npm run typecheck` | Passes |
 | `npm run build` | Passes, with a large-file warning (main file 1.7 MB, 414 KB compressed) |
-| `npm test` | 39 of 39 pass |
-| Browser: `network`, `invites` | Pass |
+| `npm test` | 102 of 102 pass |
+| Browser: `network`, `invites`, `campaign`, story, screens | Pass |
+| Browser: 10 worlds and their bosses | All open without errors. Loading took up to 37 s with several browsers at once |
 | Browser: `boss` | Passes. One earlier run hung because its game server never opened its port; cause unknown |
-| Browser: `play` | **Unreliable:** 1 of 3 runs passed completely. See step 2 |
+| Browser: `play` | Passed once on the merged code. Before the merge, 1 of 3 runs passed completely. See step 2 |
 
 Not checked: a real phone, a real mobile network, the Docker image, sound, and many rooms at once.
 
@@ -116,7 +118,7 @@ Every world follows the same shape:
 
 ### Step 2. Merge and secure
 
-- [ ] Commit the current work **before** the merge, so there is a point to go back to. The characters, new graphics, `art/` and `tools/` are not in Git yet.
+- [x] Commit the current work **before** the merge, so there is a point to go back to (`f607e56`).
 - [ ] Merge once the graphics work in `client/src/game/` has stopped: both change the same files.
 - [ ] Run every check again on the merged code, and play the jungle boss level to confirm it feels the same.
 - [ ] Fix the "both see the same enemies" check in [e2e/run.ts](e2e/run.ts). It failed twice because there were no enemies on either screen to compare, so it does not show a sync error.

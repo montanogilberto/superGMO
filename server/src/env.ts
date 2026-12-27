@@ -34,6 +34,8 @@ export interface GameEnv {
   progressSecret: string | null;
   /** Testing aid: index of the zone where matches begin (past the last one = the last one). */
   startZone: number;
+  /** Testing aid: false goes straight to the action, without cutscenes. */
+  story: boolean;
   /** When false, every player needs a valid ticket. */
   allowGuests: boolean;
 }
@@ -67,6 +69,7 @@ export function loadEnv(): GameEnv {
     redeemLimit: num('REDEEM_LIMIT_PER_MINUTE', 15),
     ticketPublicKey,
     progressSecret,
+    story: process.env.STORY !== 'off',
     startZone: Math.floor(num('DEBUG_START_ZONE', 0)),
     allowGuests,
   };

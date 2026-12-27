@@ -95,6 +95,7 @@ export function usePlay() {
   const press = useCallback((key: 'jump' | 'crouch' | 'fire' | 'reload' | 'grenade', down: boolean) => { if (engine.current) engine.current.input.touch[key] = down; }, []);
   const steer = useCallback((mx: number, mz: number, sprint: boolean) => { const touch = engine.current?.input.touch; if (touch) { touch.mx = mx; touch.mz = mz; touch.sprint = sprint; } }, []);
   const drag = useCallback((dx: number, dy: number) => engine.current?.input.drag(dx, dy), []);
+  const skip = useCallback(() => session.send('skip'), []);
   const leave = () => { setLeaving(true); void session.leave(); };
 
   const me = view?.players.find((p) => p.me);
@@ -107,7 +108,7 @@ export function usePlay() {
     following: following && me?.host && levelUnlocked(progress, following) ? following : null,
     lastLevel: following === null, leaving, press, steer, drag, captured, hit, shoulder: view?.mode === 'shoulder',
     me, mate: view?.players.find((p) => !p.me),
-    again: () => ask('again'), next: () => ask('next'), leave, askLeave: () => notify.confirm('confirmLeave', leave),
+    skip, again: () => ask('again'), next: () => ask('next'), leave, askLeave: () => notify.confirm('confirmLeave', leave),
   };
 }
 export type PlayVM = ReturnType<typeof usePlay>;
