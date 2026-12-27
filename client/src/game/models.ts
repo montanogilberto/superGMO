@@ -17,7 +17,7 @@ function part(parent: Object3D, geo: BufferGeometry, material: Material, x = 0, 
   return m;
 }
 
-export interface Pose { moving: boolean; crouch: boolean; airborne: boolean; down: boolean; windup: boolean; attack: boolean; time: number }
+export interface Pose { moving: boolean; crouch: boolean; airborne: boolean; down: boolean; windup: boolean; attack: boolean; time: number; /** Aiming up (+) or down, in radians. */ pitch?: number }
 export interface Actor { root: Group; animate(p: Pose): void; flash(): void; dispose(): void }
 
 export function disposeTree(root: Object3D): void {
@@ -261,4 +261,12 @@ export function makeMarker(slot: number): { root: Group; arrow: Object3D; revive
   revive.visible = false;
   root.add(ring, arrow, revive);
   return { root, arrow, revive };
+}
+
+/** A dark ball with a warning light. */
+export function makeGrenade(): Group {
+  const g = new Group();
+  part(g, new IcosahedronGeometry(0.13, 1), mat(0x2f3a2a, { metal: 0.4, rough: 0.5 }));
+  part(g, new BoxGeometry(0.07, 0.1, 0.07), mat(0xff3b2f, { emissive: 0xff3b2f, glow: 2 }), 0, 0.14, 0, false);
+  return g;
 }

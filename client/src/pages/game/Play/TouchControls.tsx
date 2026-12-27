@@ -48,7 +48,7 @@ export function TouchControls({ vm }: { vm: PlayVM }) {
     if (f?.id === e.pointerId) vm.drag(e.clientX - f.x, e.clientY - f.y);
     aiming.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
   };
-  const hold = (key: 'jump' | 'crouch' | 'fire' | 'reload') => ({
+  const hold = (key: 'jump' | 'crouch' | 'fire' | 'reload' | 'grenade') => ({
     onPointerDown: (e: PointerEvent) => { e.preventDefault(); vm.press(key, true); },
     onPointerUp: () => vm.press(key, false), onPointerCancel: () => vm.press(key, false), onPointerLeave: () => vm.press(key, false),
   });
@@ -56,7 +56,8 @@ export function TouchControls({ vm }: { vm: PlayVM }) {
     <div className="touch">
       <div className="stick" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}><div className="knob" ref={knob} /></div>
       <div className="pads" ref={pads}>
-        {vm.shoulder && <IonButton className="pad pad-reload" fill="outline" {...hold('reload')}>{t('reload')}</IonButton>}
+        {vm.shoulder && <IonButton className="pad" fill="outline" {...hold('reload')}>{t('reload')}</IonButton>}
+        {vm.shoulder && <IonButton className="pad pad-grenade" fill="outline" disabled={!vm.me?.grenades} {...hold('grenade')}>{t('grenade')}</IonButton>}
         <IonButton className="pad" fill="outline" {...hold('crouch')}>{t('crouch')}</IonButton>
         <IonButton className="pad" fill="outline" {...hold('jump')}>{t('jump')}</IonButton>
         <IonButton className="pad pad-fire" color="danger" {...hold('fire')}

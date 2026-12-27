@@ -36,6 +36,7 @@ export const PlayerState = schema({
   /** `shoulder` mode only: rounds in the magazine, and seconds left of the current reload (0 = not reloading). */
   mag: t.uint8().default(0),
   reload: t.float32().default(0),
+  grenades: t.uint8().default(0),
   /** Seconds left for the current downed / respawning status. */
   timer: t.float32().default(0),
   /** 0..1 */

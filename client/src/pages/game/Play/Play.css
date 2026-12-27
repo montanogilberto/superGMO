@@ -51,6 +51,14 @@
 .crosshair i:nth-child(2) { transform: rotate(90deg); }
 .crosshair i:nth-child(3) { transform: rotate(180deg); }
 .crosshair i:nth-child(4) { transform: rotate(270deg); }
+.hit { position: absolute; top: 50%; left: 50%; width: 0; height: 0; color: #fff; opacity: 0; animation: hit-mark 0.28s ease-out; }
+.hit-head { color: var(--ion-color-primary); }
+.hit-kill { color: var(--ion-color-danger); animation-duration: 0.5s; }
+.hit i { position: absolute; width: 11px; height: 2.5px; margin: -1.25px 0 0 8px; background: currentcolor; box-shadow: 0 0 2px #000; transform-origin: -8px 50%; transform: rotate(45deg); }
+.hit i:nth-child(2) { transform: rotate(135deg); }
+.hit i:nth-child(3) { transform: rotate(225deg); }
+.hit i:nth-child(4) { transform: rotate(315deg); }
+@keyframes hit-mark { 0% { opacity: 1; transform: scale(1.35); } 60% { opacity: 1; transform: none; } 100% { opacity: 0; } }
 .reloading { position: absolute; top: calc(50% + 34px); left: 50%; width: 120px; margin-left: -60px; text-align: center; font-size: 14px; font-weight: 600; text-shadow: 0 1px 3px #000; }
 .bar.mag { height: 5px; }
 .bar.mag svg { fill: var(--ion-color-primary); }
@@ -64,7 +72,6 @@
   .knob { width: 56px; height: 56px; border-radius: 50%; background: #f1f6eccc; transform: translate(var(--x, 0), var(--y, 0)); }
   .pads { display: grid; grid-template-columns: auto auto; gap: 8px; }
   .pad { pointer-events: auto; touch-action: none; margin: 0; height: 56px; font-size: 14px; }
-  .pad-reload { grid-column: 1 / -1; height: 42px; }
   .pad-fire { grid-column: 1 / -1; height: 66px; font-size: 18px; }
 }
 @media (pointer: coarse) and (orientation: portrait) {

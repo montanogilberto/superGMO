@@ -1,10 +1,10 @@
-import { DT, MAX_PITCH, MOVE, PLAYER, type MoveRules } from './config.ts';
+import { DT, GRENADE, MAX_PITCH, MOVE, PLAYER, type MoveRules } from './config.ts';
 import type { Box, Level } from './level.ts';
 
 /** One tick of player intent. `aim` is a yaw in radians, or null to face the movement direction. */
 export interface PlayerInput { seq: number; mx: number; mz: number; jump: boolean; crouch: boolean; fire: boolean; aim: number | null;
   /** Only used in `shoulder` mode. `pitch`: radians, up is positive. */
-  pitch?: number; sprint?: boolean; reload?: boolean }
+  pitch?: number; sprint?: boolean; reload?: boolean; grenade?: boolean }
 
 /** Fields the movement step reads and writes. The schema player and the client's prediction both fit. */
 export interface Mover { x: number; y: number; z: number; vy: number; facing: number; crouch: boolean; grounded: boolean }
@@ -16,7 +16,7 @@ export type InputWire = [seq: number, mx: number, mz: number, bits: number, aim:
 
 export function encodeInput(i: PlayerInput): InputWire {
   const wire: InputWire = [i.seq, Math.round(i.mx * 100), Math.round(i.mz * 100),
-    (i.jump ? 1 : 0) | (i.crouch ? 2 : 0) | (i.fire ? 4 : 0) | (i.reload ? 8 : 0) | (i.sprint ? 16 : 0), i.aim === null ? null : Math.round(i.aim * 1000) / 1000];
+    (i.jump ? 1 : 0) | (i.crouch ? 2 : 0) | (i.fire ? 4 : 0) | (i.reload ? 8 : 0) | (i.sprint ? 16 : 0) | (i.grenade ? 32 : 0), i.aim === null ? null : Math.round(i.aim * 1000) / 1000];
   if (i.pitch !== undefined) wire.push(Math.round(i.pitch * 1000) / 1000);
   return wire;
 }
@@ -33,7 +33,7 @@ export function decodeInput(raw: unknown): PlayerInput | null {
   let mz = az / 100;
   const len = Math.hypot(mx, mz);
   if (len > 1) { mx /= len; mz /= len; }
-  return { seq, mx, mz, jump: (bits & 1) !== 0, crouch: (bits & 2) !== 0, fire: (bits & 4) !== 0, reload: (bits & 8) !== 0, sprint: (bits & 16) !== 0,
+  return { seq, mx, mz, jump: (bits & 1) !== 0, crouch: (bits & 2) !== 0, fire: (bits & 4) !== 0, reload: (bits & 8) !== 0, sprint: (bits & 16) !== 0, grenade: (bits & 32) !== 0,
     aim: aim === null ? null : wrapAngle(aim as number), pitch: Math.max(-MAX_PITCH, Math.min(MAX_PITCH, pitch)) };
 }
 
@@ -98,4 +98,25 @@ export function stepMovement(m: Mover, i: PlayerInput, bounds: Bounds, level: Le
 
   if (i.aim !== null) m.facing = i.aim;
   else if (Math.hypot(i.mx, i.mz) > 0.1) m.facing = Math.atan2(i.mz, i.mx);
+}
+
+export interface Flying { x: number; y: number; z: number; vx: number; vy: number; vz: number }
+
+/** One tick of a grenade: falls, and bounces off the ground and boxes. The server decides where it explodes; the browser draws the same path. */
+export function stepGrenade(g: Flying, level: Level): void {
+  const { bounce, gravity, radius } = GRENADE;
+  const inside = () => level.boxes.some((b) => g.y < b.h && overlapsBox(b, g.x, g.z, radius));
+  g.x += g.vx * DT;
+  if (inside()) { g.x -= g.vx * DT; g.vx *= -bounce; }
+  g.z += g.vz * DT;
+  if (inside()) { g.z -= g.vz * DT; g.vz *= -bounce; }
+  const above = g.y;
+  g.vy -= gravity * DT;
+  g.y += g.vy * DT;
+  const floor = groundHeight(g.x, g.z, above, radius, level) + radius;
+  if (g.y > floor) return;
+  g.y = floor;
+  g.vy = g.vy < -1.5 ? -g.vy * bounce : 0;
+  g.vx *= 0.7;
+  g.vz *= 0.7;
 }

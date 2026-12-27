@@ -1,6 +1,6 @@
 import { settings } from '../utils/settings';
 
-type Name = 'rifle' | 'spread' | 'laser' | 'enemy' | 'boom' | 'bigBoom' | 'hurt' | 'pickup' | 'jump' | 'bonus' | 'wave' | 'reload';
+type Name = 'rifle' | 'spread' | 'laser' | 'enemy' | 'boom' | 'bigBoom' | 'hurt' | 'pickup' | 'jump' | 'bonus' | 'wave' | 'reload' | 'throw' | 'hit' | 'headshot' | 'kill';
 
 /** Synthesized effects: no audio files to download. */
 export class Sound {
@@ -63,6 +63,10 @@ export class Sound {
       case 'bigBoom': hiss(900, 1.4, 1); tone('sine', 90, 25, 1.2, 0.8); break;
       case 'hurt': tone('sawtooth', 220, 90, 0.18, 0.25); break;
       case 'reload': tone('square', 900, 500, 0.03, 0.1); tone('square', 600, 1000, 0.04, 0.12, 0.18); break;
+      case 'throw': hiss(1400, 0.16, 0.18); break;
+      case 'hit': tone('triangle', 1500, 1100, 0.04, 0.16); break;
+      case 'headshot': tone('triangle', 2300, 1700, 0.09, 0.24); break;
+      case 'kill': tone('triangle', 1200, 1800, 0.12, 0.24); break;
       case 'pickup': tone('sine', 520, 780, 0.1, 0.25); tone('sine', 780, 1100, 0.14, 0.25, 0.08); break;
       case 'jump': tone('sine', 240, 460, 0.12, 0.12); break;
       case 'bonus': [523, 659, 784].forEach((f, i) => tone('triangle', f, f, 0.16, 0.2, i * 0.07)); break;

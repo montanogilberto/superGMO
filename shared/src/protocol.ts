@@ -7,7 +7,12 @@ export type Fx =
   /** Projectile fired. owner: 0/1 player slot, -1 enemy. Clients fly it locally until its `end`. */
   | { t: 'shot'; id: number; owner: number; w: WeaponId | 'enemy'; x: number; y: number; z: number; vx: number; vy: number; vz: number; ttl: number }
   | { t: 'end'; id: number; x: number; y: number; z: number; hit: 'enemy' | 'player' | 'wall' }
-  | { t: 'boom'; x: number; y: number; z: number; size: number }
+  /** `id`: the grenade that exploded, if it was one. */
+  | { t: 'boom'; x: number; y: number; z: number; size: number; id?: number }
+  /** Grenade thrown. Clients fly it with `stepGrenade` until its `boom`. */
+  | { t: 'grenade'; id: number; owner: number; x: number; y: number; z: number; vx: number; vy: number; vz: number }
+  /** `shoulder` mode: a player's shot or grenade did damage. */
+  | { t: 'hit'; slot: number; head: boolean; kill: boolean }
   | { t: 'wave'; x: number; z: number; speed: number; max: number }
   | { t: 'hurt'; slot: number }
   | { t: 'pickup'; slot: number; kind: string }

@@ -8,7 +8,9 @@ const VIEW = {
   portraitFov: 75,
   /** Added while sprinting. */
   sprintFov: 6,
-  distance: 2.9, right: 0.6, up: 1.6, upCrouch: 1.05,
+  distance: 2.9, right: 0.6, up: 1.6,
+  /** Goes down less than the character does (about 0.5), or he would look as tall as when standing. */
+  upCrouch: 1.38,
   /** Free space kept between the camera and anything solid. */
   skin: 0.22,
   /** How far the camera may go past the edge of the path. */
