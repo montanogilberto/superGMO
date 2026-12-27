@@ -20,8 +20,21 @@ function PlayerCard({ p, vm }: { p: PlayerView; vm: PlayVM }) {
     <section className={`card card-${p.slot}`} data-testid={`hud-${p.slot}`} data-hp={p.hp} data-lives={p.lives} data-weapon={p.weapon}>
       <div className="card-top"><strong>{p.name}</strong><span className="hearts" aria-label={`${t('lives')}: ${p.lives}`}><IonIcon icon={heart} aria-hidden="true" />{p.lives}</span></div>
       <Bar value={p.hp / PLAYER.maxHp} className={p.hp < 30 ? 'hp low' : 'hp'} />
-      <div className="card-bottom"><span>{t(`weapon_${p.weapon}`)} <b>{p.ammo < 0 ? '∞' : p.ammo}</b></span>{!vm.view!.solo && <ConnectionBadge value={p.connection} latency={p.latency} />}</div>
+      <div className="card-bottom"><span>{t(`weapon_${p.weapon}`)} <b data-testid={`ammo-${p.slot}`}>{vm.shoulder && `${p.mag} / `}{p.ammo < 0 ? '∞' : p.ammo}</b></span>{!vm.view!.solo && <ConnectionBadge value={p.connection} latency={p.latency} />}</div>
     </section>
+  );
+}
+
+/** Third-person mode: crosshair, reload progress and how to start aiming. */
+function Aim({ vm }: { vm: PlayVM }) {
+  const { t, view, me } = vm;
+  if (!vm.shoulder || !vm.loaded || view?.phase !== 'playing') return null;
+  return (
+    <>
+      {me?.status === 'alive' && <div className="crosshair" data-testid="crosshair" aria-hidden="true"><i /><i /><i /><i /></div>}
+      {me?.status === 'alive' && me.reload !== null && <div className="reloading" data-testid="reloading"><span>{t('reloading')}</span><Bar value={me.reload} className="mag" /></div>}
+      {!vm.captured && <p className="notice aim-hint" data-testid="aim-hint"><b>{t('clickToAim')}</b><br />{t('shoulderKeys')}</p>}
+    </>
   );
 }
 
@@ -105,6 +118,7 @@ export function PlayView() {
             </header>
             {view.bossHp !== null && <div className="boss-bar" data-testid="boss"><span>{vm.text?.boss}</span><Bar value={view.bossHp} className="boss" /></div>}
             <div className="bonuses" aria-live="polite">{vm.bonuses.map((b) => <p key={b.id}>{t(`bonus_${b.key}`)} <b>+{b.points}</b></p>)}</div>
+            <Aim vm={vm} />
             <Notice vm={vm} />
             <IonButton className="exit" fill="clear" color="light" aria-label={t('leave')} onClick={vm.askLeave}><IonIcon slot="icon-only" icon={exitOutline} /></IonButton>
             <p className="rotate">{t('rotate')}</p>

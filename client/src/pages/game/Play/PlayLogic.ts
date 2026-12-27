@@ -30,6 +30,8 @@ export function usePlay() {
   const [failed, setFailed] = useState(false);
   const [bonuses, setBonuses] = useState<Bonus[]>([]);
   const [leaving, setLeaving] = useState(false);
+  /** Third-person mode: the mouse is captured. */
+  const [captured, setCaptured] = useState(false);
 
   useIonViewDidEnter(() => {
     setVisible(true);
@@ -57,6 +59,7 @@ export function usePlay() {
         online: () => session.connection.get() === 'CONNECTED', sendInput: (i) => session.sendInput(i),
       }, settings.get().quality, mission, module);
       engine.current = game;
+      game.input.onCapture = setCaptured;
       void game.ready.then(() => {
         if (cancelled) return;
         setLoaded(`${world}-${level}`);
@@ -74,7 +77,7 @@ export function usePlay() {
       };
       let closePanel = () => {};
       if (new URLSearchParams(location.search).has('debug')) void import('../../../game/debugPanel').then((m) => { if (!cancelled) closePanel = m.openDebugPanel(game); });
-      stop = () => { cancelled = true; closePanel(); session.onState = null; session.onFx = null; engine.current = null; setLoaded(null); game.dispose(); };
+      stop = () => { cancelled = true; closePanel(); session.onState = null; session.onFx = null; engine.current = null; setLoaded(null); setCaptured(false); game.dispose(); };
     }).catch((e: unknown) => { console.error('[game] could not start', e); setFailed(true); });
     return () => stop();
   }, [visible, world, level]);
@@ -84,8 +87,9 @@ export function usePlay() {
   useEffect(() => { if (loaded && ready && phase === 'loading' && connection === 'CONNECTED') session.send('loaded', loaded); }, [ready, phase, connection, loaded]);
   useEffect(() => { if (phase !== 'victory' && phase !== 'gameover') setAsked(null); }, [phase]);
 
-  const press = useCallback((key: 'jump' | 'crouch' | 'fire', down: boolean) => { if (engine.current) engine.current.input.touch[key] = down; }, []);
-  const steer = useCallback((mx: number, mz: number) => { const touch = engine.current?.input.touch; if (touch) { touch.mx = mx; touch.mz = mz; } }, []);
+  const press = useCallback((key: 'jump' | 'crouch' | 'fire' | 'reload', down: boolean) => { if (engine.current) engine.current.input.touch[key] = down; }, []);
+  const steer = useCallback((mx: number, mz: number, sprint: boolean) => { const touch = engine.current?.input.touch; if (touch) { touch.mx = mx; touch.mz = mz; touch.sprint = sprint; } }, []);
+  const drag = useCallback((dx: number, dy: number) => engine.current?.input.drag(dx, dy), []);
   const leave = () => { setLeaving(true); void session.leave(); };
 
   const me = view?.players.find((p) => p.me);
@@ -96,7 +100,7 @@ export function usePlay() {
     text: world ? worldText(world) : null,
     /** The level that comes next, when this player may start it. */
     following: following && me?.host && levelUnlocked(progress, following) ? following : null,
-    lastLevel: following === null, leaving, press, steer,
+    lastLevel: following === null, leaving, press, steer, drag, captured, shoulder: view?.mode === 'shoulder',
     me, mate: view?.players.find((p) => !p.me),
     again: () => ask('again'), next: () => ask('next'), leave, askLeave: () => notify.confirm('confirmLeave', leave),
   };

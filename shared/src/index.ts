@@ -1,3 +1,4 @@
+export * from './characters.ts';
 export * from './config.ts';
 export * from './hazards.ts';
 export * from './level.ts';

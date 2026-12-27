@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { createRoom } from '../../../api/roomsApi';
 import { useT } from '../../../i18n/useT';
 import { session } from '../../../net/GameSession';
+import { gameMode } from '../../../utils/gameMode';
 import { campaign } from '../../../utils/progress';
 import { settings } from '../../../utils/settings';
 import { useNotify } from '../../../utils/useNotify';
@@ -21,7 +22,7 @@ export function useWorlds() {
   const play = async (mission: Mission) => {
     if (busy) return;
     setBusy(true);
-    try { await session.join(await createRoom(settings.get().name, true, mission)); } catch (e) { notify.error(e); } finally { setBusy(false); }
+    try { await session.join(await createRoom(settings.get().name, true, gameMode.get(), settings.get().character ?? 'gael', mission)); } catch (e) { notify.error(e); } finally { setBusy(false); }
   };
   return { t, busy, shown, initial: frontier(campaign.get().progress), play, back: () => router.push('/', 'back', 'replace') };
 }

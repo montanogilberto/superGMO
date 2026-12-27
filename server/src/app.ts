@@ -63,14 +63,14 @@ export function createApp({ env, clientDir, trustProxy = 0, latencyMs = 0 }: App
         try {
           const rooms = await matchMaker.query({ name: 'coop' });
           if (rooms.length >= env.maxRooms) return fail(res, 'SERVER_BUSY');
-          const body = (req.body ?? {}) as { name?: unknown; solo?: unknown; progress?: unknown; mission?: unknown };
+          const body = (req.body ?? {}) as { name?: unknown; solo?: unknown; mode?: unknown; character?: unknown; progress?: unknown; mission?: unknown };
           const progress = readProgress(body.progress, who.account);
           if (!progress) return fail(res, 'PROGRESS_INVALID');
           const mission = body.mission === undefined ? null : parseMission(body.mission);
           if (body.mission !== undefined && !mission) return fail(res, 'BAD_REQUEST');
           if (mission && !levelUnlocked(progress, mission)) return fail(res, 'LEVEL_LOCKED');
           const seat = await quota.open(visitorKey(req.ip), env.maxRoomsPerIp,
-            () => matchMaker.create('coop', { solo: body.solo === true, name: body.name, account: who.account, progress, mission }));
+            () => matchMaker.create('coop', { solo: body.solo === true, mode: body.mode === 'shoulder' ? 'shoulder' : 'side', name: body.name, character: body.character, account: who.account, progress, mission }));
           if (!seat) return fail(res, 'TOO_MANY_ROOMS');
           res.status(201).json(seat);
         } catch (e) {
@@ -82,7 +82,7 @@ export function createApp({ env, clientDir, trustProxy = 0, latencyMs = 0 }: App
       app.post('/api/invites/redeem', rateLimit(env.redeemLimit), express.json({ limit: '2kb' }), async (req, res) => {
         const who = identify(req);
         if ('error' in who) return fail(res, who.error);
-        const { invite, name, progress: token } = (req.body ?? {}) as { invite?: unknown; name?: unknown; progress?: unknown };
+        const { invite, name, character, progress: token } = (req.body ?? {}) as { invite?: unknown; name?: unknown; character?: unknown; progress?: unknown };
         if (typeof invite !== 'string' || invite.length < 6 || invite.length > 100) return fail(res, 'BAD_REQUEST');
         const progress = readProgress(token, who.account);
         if (!progress) return fail(res, 'PROGRESS_INVALID');
@@ -93,7 +93,7 @@ export function createApp({ env, clientDir, trustProxy = 0, latencyMs = 0 }: App
           const room = await matchMaker.getRoomById(claim.roomId);
           if (!room) throw new InviteError('ROOM_GONE');
           if (room.clients >= MAX_PLAYERS) throw new InviteError('ROOM_FULL');
-          res.json(await matchMaker.joinById(claim.roomId, { grant, name, account: who.account, progress }));
+          res.json(await matchMaker.joinById(claim.roomId, { grant, name, character, account: who.account, progress }));
         } catch (e) {
           if (grant) invites.release(grant);
           if (e instanceof InviteError) return fail(res, e.code);

@@ -1,10 +1,11 @@
 import { useIonRouter, useIonViewDidEnter } from '@ionic/react';
+import { CHARACTERS, levelUnlocked, type Mission } from '@sgmo/shared';
 import { toDataURL } from 'qrcode';
 import { useEffect, useState } from 'react';
-import { levelUnlocked, type Mission } from '@sgmo/shared';
 import { useT, useWorldText } from '../../../i18n/useT';
 import { session } from '../../../net/GameSession';
 import { campaign } from '../../../utils/progress';
+import { updateSettings } from '../../../utils/settings';
 import { useStore } from '../../../utils/store';
 import { useNotify } from '../../../utils/useNotify';
 
@@ -49,7 +50,7 @@ export function useLobby() {
 
   return {
     t, players, me, invite, qr, connection,
-    loading: !me, mission, choosing, worldText,
+    loading: !me, mode: view?.mode ?? 'side', mission, choosing, worldText,
     /** The host may take a teammate further than that player has reached. */
     lockedForMe: mission !== null && !me?.host && !levelUnlocked(progress, mission),
     openWorlds: () => setChoosing(true), closeWorlds: () => setChoosing(false),
@@ -59,6 +60,12 @@ export function useLobby() {
     canStart: players.length === 2 && players.every((p) => p.ready && p.connection === 'CONNECTED'),
     online: connection === 'CONNECTED', leaving,
     toggleReady: () => session.send('ready', !me?.ready),
+    changeCharacter: () => {
+      if (!me) return;
+      const next = CHARACTERS[(CHARACTERS.indexOf(me.character) + 1) % CHARACTERS.length]!;
+      updateSettings({ character: next });
+      session.send('character', next);
+    },
     start: () => session.send('start'),
     newInvite: () => session.send('invite:new'),
     cancelInvite: () => session.send('invite:cancel'),

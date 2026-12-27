@@ -40,7 +40,7 @@ function trees(kit: SceneKit): void {
     contact.add(x, z, 0.4 * thick, 0.4 * thick, true, 1.1, 0.85);
   }
   kit.scatter(trunkGeometry(), surfaces.material(0x6b4a2f, { kind: 'bark', scale: 0.5, space: 'world' }), trunks);
-  kit.scatter(new IcosahedronGeometry(1, 0), kit.std(0x1c3a1c), cores, false); // dark heart, so the sky does not show through
+  kit.scatter(new IcosahedronGeometry(1, 0), kit.surfaces.material(0x1c3a1c, { kind: 'moss', scale: 1, space: 'world', plain: true }), cores, false); // dark heart, so the sky does not show through
   const treetops = kit.scatter(leafBall(34, 1.05, false, rand), surfaces.leafy(kit.graphics.antialias), crowns);
   plants.push(treetops);
   // The shadow map gets a third of the leaves: the light on the ground looks the same and costs far less.
@@ -97,7 +97,7 @@ const jungle: WorldModule = {
   // Late afternoon: sun low behind the trees, to the left.
   light: {
     sun: { height: 38, side: 52, color: 0xffc890 }, haze: 0x86ab9b, sky: { type: 'physical', rayleigh: 1.6, clouds: 0.35 },
-    fill: { above: 0xdcf2e6, below: 0x8a8058 }, bounce: 0x4d5a2c,
+    fill: { above: 0xdcf2e6, below: 0x8a8058 }, bounce: 0x4d5a2c, baked: true,
   },
   music: {
     bpm: 112, root: 38, scale: [0, 2, 3, 5, 7, 8, 10],

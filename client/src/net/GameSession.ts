@@ -1,5 +1,5 @@
 import { Client, CloseCode, type Room, type SeatReservation } from '@colyseus/sdk';
-import { CLOSE, type Connection, type Fx, type GameState, type InputWire, type InviteMessage, type Mission, type ProgressMessage, type Reward } from '@sgmo/shared';
+import { CLOSE, type CharacterId, type Connection, type Fx, type GameState, type InputWire, type InviteMessage, type Mission, type ProgressMessage, type Reward } from '@sgmo/shared';
 import { GAME_SERVER_URL } from '../utils/appEnv';
 import { saveProgress } from '../utils/progress';
 import { Store } from '../utils/store';
@@ -183,6 +183,7 @@ class GameSession {
   }
 
   send(type: 'ready', value: boolean): void;
+  send(type: 'character', value: CharacterId): void;
   send(type: 'mission', value: Mission): void;
   /** `value` is the id of the level on screen. */
   send(type: 'loaded', value: string): void;

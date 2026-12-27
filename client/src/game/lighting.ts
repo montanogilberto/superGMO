@@ -1,7 +1,8 @@
 import {
-  BackSide, CircleGeometry, Color, DirectionalLight, Fog, HemisphereLight, MathUtils, Mesh, MeshBasicMaterial, PMREMGenerator, Scene, ShaderMaterial, SphereGeometry, Vector3, type WebGLRenderer,
+  BackSide, CircleGeometry, Color, DirectionalLight, Fog, HemisphereLight, MathUtils, Mesh, MeshBasicMaterial, PMREMGenerator, REVISION, Scene, ShaderMaterial, SphereGeometry, Vector3, type WebGLRenderer, type WebGLRenderTarget,
 } from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
+import { bakedSky } from './bakedSky';
 import { installDepthFog } from './fog';
 import type { Graphics } from './graphics';
 
@@ -20,6 +21,8 @@ export interface LightRig {
   fill: { above: number; below: number; strength?: number };
   /** Colour of the ground, as seen in reflections. */
   bounce: number;
+  /** Its reflections come ready-made in sky.bin (`npm run bake:sky`). Only the jungle, the first world anyone sees. */
+  baked?: boolean;
 }
 export interface PhysicalSky { type: 'physical'; rayleigh: number; clouds: number; brightness?: number }
 export interface PaintedSky { type: 'painted'; top: number; middle: number; bottom: number; /** Colour and size of the sun or moon. */ disc?: { color: number; size: number }; stars?: number; /** Coloured clouds. */ nebula?: number }
@@ -31,7 +34,7 @@ const SHADOW = { x: 26, y: 22 };
 /** What an intensity of 1 means. */
 const LEVEL = { sun: 4.2, sky: 0.3, reflections: 0.24, fill: 1.3, fillAlone: 2.2 };
 
-export interface Lighting { readonly direction: Vector3; apply(g: Graphics): void; follow(x: number): void; dispose(): void }
+export interface Lighting { readonly direction: Vector3; /** What the reflections were made from; `npm run bake:sky` saves it with them. */ key: string; apply(g: Graphics): void; follow(x: number): void; dispose(): void }
 
 type SkyMesh = Mesh<Sky['geometry'], Sky['material']> | Mesh<SphereGeometry, ShaderMaterial>;
 
@@ -83,6 +86,42 @@ function paintedSky(o: PaintedSky, sun: Vector3, reflection: boolean): Mesh<Sphe
 }
 const makeSky = (o: LightRig['sky'], sun: Vector3, reflection = false): SkyMesh => (o.type === 'physical' ? physicalSky(o, sun, reflection) : paintedSky(o, sun, reflection));
 
+/** Everything the reflections depend on. */
+function skyKey(rig: LightRig, direction: Vector3): string {
+  const sky = makeSky(rig.sky, direction);
+  const settings: Record<string, unknown> = { three: REVISION, bounce: rig.bounce };
+  for (const [name, { value }] of Object.entries(sky.material.uniforms as Record<string, { value: unknown }>)) {
+    if (name === 'time' || name === 'brightness' || name === 'showSunDisc') continue; // do not change the reflections
+    if (typeof value === 'number') settings[name] = value;
+    else if (value instanceof Vector3) settings[name] = value.toArray().map((n) => +n.toFixed(5));
+  }
+  const key = JSON.stringify(settings);
+  sky.geometry.dispose();
+  sky.material.dispose();
+  return key;
+}
+
+/** The sky is photographed once into the environment map, without the sun disc: the directional light already is the sun. */
+function makeEnvironment(renderer: WebGLRenderer, rig: LightRig, direction: Vector3): WebGLRenderTarget {
+  const studio = new Scene();
+  const studioSky = makeSky(rig.sky, direction, true);
+  studioSky.scale.setScalar(50);
+  // Same amount of light as a physical sky gives.
+  if (rig.sky.type === 'painted') studioSky.material.uniforms.brightness!.value = 3;
+  const bounce = new Mesh(new CircleGeometry(60, 24), new MeshBasicMaterial({ color: rig.bounce }));
+  bounce.rotation.x = -Math.PI / 2;
+  bounce.position.y = -2;
+  studio.add(studioSky, bounce);
+  const pmrem = new PMREMGenerator(renderer);
+  const environment = pmrem.fromScene(studio, 0, 0.1, 100);
+  pmrem.dispose();
+  studioSky.geometry.dispose();
+  studioSky.material.dispose();
+  bounce.geometry.dispose();
+  bounce.material.dispose();
+  return environment;
+}
+
 export function buildLighting(scene: Scene, renderer: WebGLRenderer, g: Graphics, rig: LightRig): Lighting {
   const direction = directionOf(rig.sun);
   const haziness = rig.haziness ?? 1;
@@ -105,23 +144,8 @@ export function buildLighting(scene: Scene, renderer: WebGLRenderer, g: Graphics
   const fill = new HemisphereLight(rig.fill.above, rig.fill.below);
   scene.add(sun, sun.target, fill);
 
-  // The sky is photographed once into the environment map, without the sun disc: the directional light already is the sun.
-  const studio = new Scene();
-  const studioSky = makeSky(rig.sky, direction, true);
-  studioSky.scale.setScalar(50);
-  // Same amount of light as a physical sky gives.
-  if (rig.sky.type === 'painted') studioSky.material.uniforms.brightness!.value = 3;
-  const bounce = new Mesh(new CircleGeometry(60, 24), new MeshBasicMaterial({ color: rig.bounce }));
-  bounce.rotation.x = -Math.PI / 2;
-  bounce.position.y = -2;
-  studio.add(studioSky, bounce);
-  const pmrem = new PMREMGenerator(renderer);
-  const environment = pmrem.fromScene(studio, 0, 0.1, 100);
-  pmrem.dispose();
-  studioSky.geometry.dispose();
-  studioSky.material.dispose();
-  bounce.geometry.dispose();
-  bounce.material.dispose();
+  const key = skyKey(rig, direction);
+  const environment = (rig.baked ? bakedSky(renderer, key) : null) ?? makeEnvironment(renderer, rig, direction);
 
   // The shadow area moves in whole shadow pixels, or the edges would crawl while the camera follows the players.
   const right = new Vector3(0, 1, 0).cross(direction).normalize();
@@ -129,7 +153,7 @@ export function buildLighting(scene: Scene, renderer: WebGLRenderer, g: Graphics
   const snap = (v: number, pixel: number) => Math.round(v / pixel) * pixel - v;
 
   return {
-    direction,
+    direction, key,
     apply(g) {
       renderer.toneMappingExposure = g.exposure;
       sun.visible = g.sun.on;

@@ -1,5 +1,5 @@
 import type { SeatReservation } from '@colyseus/sdk';
-import type { ApiErrorCode, Mission } from '@sgmo/shared';
+import type { ApiErrorCode, CharacterId, GameMode, Mission } from '@sgmo/shared';
 import { GAME_SERVER_URL } from '../utils/appEnv';
 import { campaign, setProgressAside } from '../utils/progress';
 
@@ -33,6 +33,6 @@ async function post<T>(path: string, body: object): Promise<T> {
 }
 
 /** Without a mission, the match starts where this player left off. */
-export const createRoom = (name: string, solo: boolean, mission?: Mission) => seat('/api/rooms', { name, solo, ...(mission && { mission }) });
+export const createRoom = (name: string, solo: boolean, mode: GameMode, character: CharacterId, mission?: Mission) => seat('/api/rooms', { name, solo, mode, character, ...(mission && { mission }) });
 /** `invite` is the token of a link/QR or the typed code. */
-export const redeemInvite = (invite: string, name: string) => seat('/api/invites/redeem', { invite, name });
+export const redeemInvite = (invite: string, name: string, character: CharacterId) => seat('/api/invites/redeem', { invite, name, character });

@@ -1,4 +1,5 @@
 import type { InputWire } from './movement.ts';
+import type { CharacterId } from './characters.ts';
 import type { WeaponId } from './config.ts';
 import type { Mission } from './level.ts';
 import type { Reward } from './progress.ts';
@@ -19,6 +20,7 @@ export type Fx =
 export interface ClientMessages {
   in: InputWire;
   ready: boolean;
+  character: CharacterId;
   start: null;
   rematch: null;
   /** Host, in the lobby: which level to play. */

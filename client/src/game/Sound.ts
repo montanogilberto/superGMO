@@ -1,7 +1,7 @@
 import { settings } from '../utils/settings';
 import { Music, type Score } from './Music';
 
-type Name = 'rifle' | 'spread' | 'laser' | 'enemy' | 'boom' | 'bigBoom' | 'hurt' | 'pickup' | 'jump' | 'bonus' | 'wave' | 'falling' | 'vent';
+type Name = 'rifle' | 'spread' | 'laser' | 'enemy' | 'boom' | 'bigBoom' | 'hurt' | 'pickup' | 'jump' | 'bonus' | 'wave' | 'falling' | 'vent' | 'reload';
 
 /** Synthesized effects: no audio files to download. */
 export class Sound {
@@ -72,6 +72,7 @@ export class Sound {
       case 'boom': hiss(1200, 0.4, 0.6); tone('sine', 140, 40, 0.3, 0.4); break;
       case 'bigBoom': hiss(900, 1.4, 1); tone('sine', 90, 25, 1.2, 0.8); break;
       case 'hurt': tone('sawtooth', 220, 90, 0.18, 0.25); break;
+      case 'reload': tone('square', 900, 500, 0.03, 0.1); tone('square', 600, 1000, 0.04, 0.12, 0.18); break;
       case 'pickup': tone('sine', 520, 780, 0.1, 0.25); tone('sine', 780, 1100, 0.14, 0.25, 0.08); break;
       case 'jump': tone('sine', 240, 460, 0.12, 0.12); break;
       case 'bonus': [523, 659, 784].forEach((f, i) => tone('triangle', f, f, 0.16, 0.2, i * 0.07)); break;

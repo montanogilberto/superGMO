@@ -1,5 +1,6 @@
 import { BoxGeometry, DoubleSide, Group, Mesh, MeshBasicMaterial, PlaneGeometry, Vector3, type Scene, type WebGLRenderer } from 'three';
 import { worldIndex, type Fx, type Hazard, type Level, type WorldId } from '@sgmo/shared';
+import { loadSky } from './bakedSky';
 import { ContactSpots } from './contact';
 import type { Graphics } from './graphics';
 import { HazardView } from './hazardView';
@@ -43,7 +44,7 @@ export class WorldManager {
   /** Downloads a world and paints its textures. Safe to call early, to have it ready. */
   static async load(world: WorldId, textureSize: number): Promise<WorldModule> {
     const { default: module } = await MODULES[world]();
-    await loadSurfaces(textureSize, module.textures);
+    await Promise.all([loadSurfaces(textureSize, module.textures), module.light.baked && loadSky()]);
     return module;
   }
 

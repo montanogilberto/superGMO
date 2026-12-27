@@ -83,7 +83,8 @@ export class SceneKit {
     const q = new Quaternion();
     items.forEach((it, i) => {
       mesh.setMatrixAt(i, m.compose(it.p, it.q ?? q.setFromAxisAngle(UP, it.ry ?? 0), it.s));
-      if (it.tint !== undefined) mesh.setColorAt(i, it.tint instanceof Color ? it.tint : new Color(1, 1, 1).multiplyScalar(it.tint));
+      // Always a colour, even plain white: meshes without one would need a shader of their own.
+      mesh.setColorAt(i, it.tint instanceof Color ? it.tint : new Color(1, 1, 1).multiplyScalar(it.tint ?? 1));
     });
     mesh.castShadow = shadow && this.graphics.shadowMap > 0;
     mesh.receiveShadow = true;
