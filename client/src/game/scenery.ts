@@ -21,7 +21,11 @@ export class SceneKit {
   readonly graphics: Graphics;
   readonly surfaces: Surfaces;
   readonly contact: ContactMap;
-  readonly rand: () => number;
+  /** The near side draws from its own numbers, so everything else is the same with either camera. */
+  readonly rand = (): number => this.source();
+  private source: () => number;
+  private readonly nearSource: () => number;
+  readonly bothSides: boolean;
   /** Half the width of the path. */
   readonly hw: number;
   /** Runs every frame. */
@@ -31,11 +35,30 @@ export class SceneKit {
   private readonly props: { mesh: InstancedMesh; max: number }[] = [];
   private height: (x: number, z: number, out: number) => number = () => 0;
 
-  constructor(scene: Scene, level: Level, graphics: Graphics, surfaces: Surfaces, seed: number) {
+  constructor(scene: Scene, level: Level, graphics: Graphics, surfaces: Surfaces, seed: number, bothSides: boolean) {
     this.scene = scene; this.level = level; this.graphics = graphics; this.surfaces = surfaces;
     this.hw = level.halfWidth;
     this.contact = new ContactMap(graphics.sparse ? 4 : 7);
-    this.rand = seededRandom(seed);
+    this.source = seededRandom(seed);
+    this.nearSource = seededRandom(seed + 4711);
+    this.bothSides = bothSides;
+  }
+
+  /** Runs `make` for the far side (-1) and, if the camera can see it, also for the near side (1). */
+  sides<T>(make: (side: 1 | -1) => T[]): T[] {
+    const far = make(-1);
+    if (!this.bothSides) return far;
+    const before = this.source;
+    this.source = this.nearSource;
+    const near = make(1);
+    this.source = before;
+    return far.concat(near);
+  }
+  /** Things placed by hand on the far side, turned around to stand on the near side too. */
+  across(items: Item[]): Item[] {
+    if (!this.bothSides) return items;
+    const half = new Quaternion().setFromAxisAngle(UP, Math.PI);
+    return items.concat(items.map((i) => ({ ...i, p: i.p.clone().setZ(-i.p.z), ry: (i.ry ?? 0) + Math.PI, ...(i.q && { q: half.clone().multiply(i.q) }) })));
   }
 
   /** Flat colour, or painted pieces from `bake` with `painted`. */
@@ -101,7 +124,7 @@ export class SceneKit {
 
   /** Positions behind the path, denser close to it. */
   behind(n: number, make: (x: number, z: number, y: number) => Item, { from = 2.5, depth = 30, crowd = 1.6 } = {}): Item[] {
-    return Array.from({ length: this.count(n) }, () => { const x = -20 + this.rand() * (this.level.length + 50); const z = -this.hw - from - this.rand() ** crowd * depth; return make(x, z, this.groundY(x, z)); });
+    return this.sides((side) => Array.from({ length: this.count(n) }, () => { const x = -20 + this.rand() * (this.level.length + 50); const z = side * (this.hw + from + this.rand() ** crowd * (side > 0 ? Math.min(depth, 24) : depth)); return make(x, z, this.groundY(x, z)); }));
   }
   /** Between the path and the camera: keep it low, so nothing hides the fight. */
   front(n: number, make: (x: number, z: number, y: number) => Item, { from = 1.6, depth = 6 } = {}): Item[] {
@@ -126,17 +149,20 @@ export class SceneKit {
   }
 
   /** One of a kind, every `every` units along the back of the path. */
-  landmarks(geo: BufferGeometry, material: Material, every: number, z: number, o: { offset?: number; ry?: number; sway?: number } = {}): Mesh[] {
-    const out: Mesh[] = [];
-    for (let x = o.offset ?? every / 2; x < this.level.length + 10; x += every) {
-      const m = new Mesh(geo, material);
-      m.position.set(x + (this.rand() - 0.5) * every * 0.25, this.groundY(x, z), z);
-      m.rotation.y = (o.ry ?? 0) + (this.rand() - 0.5) * (o.sway ?? 0.4);
-      m.castShadow = m.receiveShadow = true;
-      this.scene.add(m);
-      out.push(m);
-    }
-    return out;
+  landmarks(geo: BufferGeometry, material: Material, every: number, z: number, o: { offset?: number; ry?: number; sway?: number; farOnly?: boolean } = {}): Mesh[] {
+    const row = (side: 1 | -1): Mesh[] => {
+      const out: Mesh[] = [];
+      for (let x = o.offset ?? every / 2; x < this.level.length + 10; x += every) {
+        const m = new Mesh(geo, material);
+        m.position.set(x + (this.rand() - 0.5) * every * 0.25, this.groundY(x, -side * z), -side * z);
+        m.rotation.y = (side > 0 ? Math.PI : 0) + (o.ry ?? 0) + (this.rand() - 0.5) * (o.sway ?? 0.4);
+        m.castShadow = m.receiveShadow = true;
+        this.scene.add(m);
+        out.push(m);
+      }
+      return out;
+    };
+    return o.farOnly ? row(-1) : this.sides(row);
   }
 
   /** Shapes on the horizon, never fogged. */

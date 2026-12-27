@@ -24,8 +24,8 @@ function skyline(kit: SceneKit, material: Material, lamps: Material): void {
     const h = 9 + i * 4 + rand() * 3; const t = tower(rand, 7 + i, h, 6, wall);
     for (const row of [0, 1]) {
       const items = Array.from({ length: Math.ceil((kit.level.length + 60) / 40) }, (_, k) => ({ ...kit.item(-24 + k * 40 + i * 10 + row * 5, -0.2, -kit.hw - 9 - row * 12 - rand() * 2, 1 + row * 0.35), ry: (rand() - 0.5) * 0.08 }));
-      kit.scatter(t.wall, material, items);
-      kit.scatter(t.lit, lamps, items, false);
+      kit.scatter(t.wall, material, kit.across(items));
+      kit.scatter(t.lit, lamps, kit.across(items), false);
     }
   }
 }

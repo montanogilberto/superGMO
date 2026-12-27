@@ -70,7 +70,7 @@ const factory: WorldModule = {
     kit.scatter(bake(...Array.from({ length: 6 }, (_, i) => box(0.36, 0.02, 0.34, i % 2 ? 0x1a1c1f : 0xe8ac1c, [i * 0.36 - 0.9, 0, 0], [0, 0, 0]))), kit.painted(), [-1, 1].flatMap((s) => Array.from({ length: n(2.16) }, (_, i) => ({ ...kit.item(-22 + i * 2.16, 0.008, s * (hw + 0.3), 1), ry: 0 }))), false);
     // Hall: panels, beams, windows to the furnaces.
     const wall = bake(box(11.9, 13, 0.6, 0x525c66, [0, 6.5, 0]), box(0.8, 13, 1.2, 0x39414a, [-5.8, 6.5, 0.4]), box(12, 0.7, 1, 0xc08a20, [0, 5, 0.5]), box(12, 0.4, 0.8, 0x39414a, [0, 9.6, 0.4]), ...[-3.2, 0, 3.2].map((x) => box(2.5, 1.7, 0.12, 0x20262c, [x, 7.4, 0.33])), ...[0, 1, 2].map((i) => cyl(0.24, 0.24, 12, 8, [0x9a4a2c, 0x5c7c8c, 0x7c858d][i]!, [0, 3 - i * 0.62, 0.85], [0, 0, 1.57])));
-    const panels = Array.from({ length: n(12) }, (_, i) => ({ ...kit.item(-20 + i * 12, 0, -hw - 15, 1), ry: 0 }));
+    const panels = kit.across(Array.from({ length: n(12) }, (_, i) => ({ ...kit.item(-20 + i * 12, 0, -hw - 15, 1), ry: 0 })));
     kit.scatter(wall, paint, panels);
     const windows = kit.glowing(0xff9a40, 1.2);
     kit.scatter(bake(...[-3.2, 0, 3.2].map((x) => box(2.1, 1.3, 0.06, 0xffffff, [x, 7.4, 0.42]))), windows, panels, false);

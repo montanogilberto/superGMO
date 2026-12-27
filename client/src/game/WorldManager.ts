@@ -48,13 +48,14 @@ export class WorldManager {
     return module;
   }
 
-  constructor(scene: Scene, renderer: WebGLRenderer, level: Level, world: WorldId, module: WorldModule, g: Graphics, events: WorldEvents) {
+  /** `bothSides`: also dress the near side, which the classic camera looks over and must keep clear. */
+  constructor(scene: Scene, renderer: WebGLRenderer, level: Level, world: WorldId, module: WorldModule, g: Graphics, bothSides: boolean, events: WorldEvents) {
     this.module = module;
-    this.lighting = buildLighting(scene, renderer, g, module.light);
+    this.lighting = buildLighting(scene, renderer, g, module.light, bothSides);
     this.spots = new ContactSpots(scene, level.boxes);
     this.surfaces = new Surfaces(g.textureSize, Math.min(8, renderer.capabilities.getMaxAnisotropy()));
     // Another seed per level: the same world, not the same trees.
-    this.kit = new SceneKit(scene, level, g, this.surfaces, 20261 + worldIndex(world) * 100 + Number(level.id.split('-')[1]));
+    this.kit = new SceneKit(scene, level, g, this.surfaces, 20261 + worldIndex(world) * 100 + Number(level.id.split('-')[1]), bothSides);
     this.kit.boxes(module.build(this.kit));
     this.surfaces.contactMap.value = this.kit.contact.texture();
     this.hazards = new HazardView(scene, level, module.hazards, events.pulse);

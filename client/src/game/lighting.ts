@@ -122,13 +122,13 @@ function makeEnvironment(renderer: WebGLRenderer, rig: LightRig, direction: Vect
   return environment;
 }
 
-export function buildLighting(scene: Scene, renderer: WebGLRenderer, g: Graphics, rig: LightRig): Lighting {
+export function buildLighting(scene: Scene, renderer: WebGLRenderer, g: Graphics, rig: LightRig, bothSides: boolean): Lighting {
   const direction = directionOf(rig.sun);
   const haziness = rig.haziness ?? 1;
   // The physical sky is far brighter than the rest of the scene; a painted one already has its final colours.
   const skyLevel = rig.sky.type === 'physical' ? LEVEL.sky * (rig.sky.brightness ?? 1) : 1;
   scene.background = new Color(rig.haze);
-  installDepthFog(direction, rig.warmth ?? [0.55, 0.38, 0.14]);
+  installDepthFog(direction, rig.warmth ?? [0.55, 0.38, 0.14], bothSides);
   const fog = new Fog(rig.haze, 8.5, 1);
 
   const sky = makeSky(rig.sky, direction);

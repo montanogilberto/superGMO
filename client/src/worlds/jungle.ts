@@ -23,9 +23,9 @@ function trees(kit: SceneKit): void {
   const trunks: Item[] = [];
   const cores: Item[] = [];
   const crowns: Item[] = [];
-  for (let i = 0; i < kit.count(230); i++) {
+  kit.sides((side) => Array.from({ length: Math.floor(kit.count(230) * (side > 0 ? 0.8 : 1)) }, () => {
     const x = -20 + rand() * (kit.level.length + 50);
-    const z = -kit.hw - 2.5 - rand() ** 1.6 * 30;
+    const z = side * (kit.hw + 2.5 + rand() ** 1.6 * (side > 0 ? 24 : 30));
     const h = 5 + rand() * 6;
     const y = kit.groundY(x, z);
     const thick = 0.7 + rand() ** 2 * 0.9;
@@ -38,7 +38,7 @@ function trees(kit: SceneKit): void {
     crowns.push({ p: top, s: new Vector3(s, s * 0.75, s), ry: rand() * 6, tint });
     crowns.push({ p: top.clone().add(new Vector3(rand() * 2.4 - 1.2, s * 0.5, rand() * 1.6 - 0.8)), s: new Vector3(s * 0.7, s * 0.6, s * 0.7), ry: rand() * 6, tint: tint.clone().multiplyScalar(1.15) });
     contact.add(x, z, 0.4 * thick, 0.4 * thick, true, 1.1, 0.85);
-  }
+  }));
   kit.scatter(trunkGeometry(), surfaces.material(0x6b4a2f, { kind: 'bark', scale: 0.5, space: 'world' }), trunks);
   kit.scatter(new IcosahedronGeometry(1, 0), kit.surfaces.material(0x1c3a1c, { kind: 'moss', scale: 1, space: 'world', plain: true }), cores, false); // dark heart, so the sky does not show through
   const treetops = kit.scatter(leafBall(34, 1.05, false, rand), surfaces.leafy(kit.graphics.antialias), crowns);
@@ -64,6 +64,16 @@ function undergrowth(kit: SceneKit): void {
     (bush ? bushes : ferns).push({ p: new Vector3(x, kit.groundY(x, z) - 0.05, z), s: bush ? new Vector3(s, s * 0.9, s) : new Vector3(s * 1.15, s, s * 1.15), ry: rand() * 6, tint });
     contact.add(x, z, s * 0.4, s * 0.4, true, s * 0.8, 0.6);
   }
+  // The near side only gets small plants above; a camera that stands on the path also sees a forest edge there.
+  kit.sides((side) => (side < 0 ? [] : Array.from({ length: kit.graphics.sparse ? 60 : 150 }, () => {
+    const x = -14 + rand() * (level.length + 30);
+    const z = hw + 0.9 + rand() * 5;
+    const s = 0.6 + rand() * 0.75;
+    const tint = new Color().setHSL(0.23 + rand() * 0.08, 0.6 + rand() * 0.15, 0.22 + rand() * 0.09);
+    const bush = rand() < 0.5;
+    (bush ? bushes : ferns).push({ p: new Vector3(x, kit.groundY(x, z) - 0.05, z), s: bush ? new Vector3(s, s * 0.9, s) : new Vector3(s * 1.15, s, s * 1.15), ry: rand() * 6, tint });
+    contact.add(x, z, s * 0.4, s * 0.4, true, s * 0.8, 0.6);
+  })));
   kit.plants.push(kit.scatter(fern(9, rand), leafy, ferns, false), kit.scatter(leafBall(20, 0.95, true, rand), leafy, bushes, false));
 
   // Ground props. They stay low and out of the middle of the path, so they never look like cover or hide a pickup.

@@ -101,7 +101,7 @@ export class GameEngine {
     host.append(this.renderer.domElement);
     this.gpu = new GpuTimer(this.renderer.getContext() as WebGL2RenderingContext);
     this.fx = new Effects(this.scene, g.lamps);
-    this.world = new WorldManager(this.scene, this.renderer, this.level, mission.world, module, g, {
+    this.world = new WorldManager(this.scene, this.renderer, this.level, mission.world, module, g, this.shoulder !== null, {
       pulse: (h) => { if (Math.abs(h.x - this.predictor.now.x) < 16) this.sound.play('vent'); },
       land: (x, z, r) => { this.fx.explode(x, 0.3, z, r * 0.8); this.sound.play('boom'); },
     });

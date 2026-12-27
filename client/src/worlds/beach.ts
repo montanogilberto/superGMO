@@ -71,11 +71,11 @@ const beach: WorldModule = {
     kit.scatter(rock(1, 0x8f8a7c), surfaces.material(0xa79f8d, { kind: 'stone', scale: 0.4, space: 'world' }), kit.behind(40, (x, z, y) => kit.item(x, y, z, 0.4 + rand() * 1.1), { from: 4, depth: 16 }));
 
     const boat = bake(box(7, 1.8, 3, 0x5d6a63, [0, 0.9, 0]), box(0.25, 2.4, 3, 0x46524c, [3.6, 0.8, 0], [0, 0, -0.5]), box(1.6, 1.5, 1.8, 0x77857d, [-2.4, 2.3, 0]), box(0.3, 0.4, 1.4, 0x14222a, [-1.6, 2.6, 0]), cyl(0.05, 0.05, 2.4, 5, 0x333333, [-2.6, 4, 0]));
-    const boats = kit.landmarks(boat, kit.painted({ metalness: 0.3, roughness: 0.6 }), 24, -hw - 13, { offset: 8, ry: -1.2 });
+    const boats = kit.landmarks(boat, kit.painted({ metalness: 0.3, roughness: 0.6 }), 24, -hw - 13, { offset: 8, ry: -1.2, farOnly: true });
     kit.moving.push((t) => boats.forEach((b, i) => { b.position.y = -1.1 + Math.sin(t * 0.9 + i) * 0.15; b.rotation.z = Math.sin(t * 0.7 + i * 2) * 0.03; }));
     kit.landmarks(bake(cyl(2.4, 2.9, 2.2, 8, 0x9a9484, [0, 1.1, 0]), cyl(2.7, 2.7, 0.4, 8, 0x7f7a6c, [0, 2.3, 0]), box(0.4, 0.35, 3, 0x14181a, [0, 1.5, 1.7], [0, 1.57, 0]), cyl(0.12, 0.12, 2, 8, 0x2b3033, [0, 1.5, 3], [1.57, 0, 0])), kit.painted(), 38, -hw - 4.5, { offset: 24 });
     // Fleet on the horizon.
-    for (let i = 0; i < 6; i++) for (const m of kit.landmarks(bake(box(22, 3, 4, 0x6f8490, [0, 0, 0]), box(7, 4, 3, 0x7c919d, [-2, 3, 0]), box(1.4, 5, 1.4, 0x667a86, [0, 6, 0])), kit.std(0xffffff, { vertexColors: true }), 1e4, -70 - i * 4, { offset: i * 30 - 10, sway: 0.8 })) m.position.y = 0;
+    for (let i = 0; i < 6; i++) for (const m of kit.landmarks(bake(box(22, 3, 4, 0x6f8490, [0, 0, 0]), box(7, 4, 3, 0x7c919d, [-2, 3, 0]), box(1.4, 5, 1.4, 0x667a86, [0, 6, 0])), kit.std(0xffffff, { vertexColors: true }), 1e4, -70 - i * 4, { offset: i * 30 - 10, sway: 0.8, farOnly: true })) m.position.y = 0;
 
     const metal = surfaces.material(0x6c7a72, { kind: 'metal', scale: 0.5, space: 'local' });
     return {
