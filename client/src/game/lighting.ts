@@ -67,9 +67,9 @@ function makeEnvironment(renderer: WebGLRenderer): WebGLRenderTarget {
   return environment;
 }
 
-export function buildLighting(scene: Scene, renderer: WebGLRenderer, g: Graphics): Lighting {
+export function buildLighting(scene: Scene, renderer: WebGLRenderer, g: Graphics, bothSides = false): Lighting {
   scene.background = new Color(HAZE);
-  installDepthFog(SUN_DIRECTION);
+  installDepthFog(SUN_DIRECTION, bothSides);
   const fog = new Fog(HAZE, 8.5, 1);
 
   const sky = makeSky();

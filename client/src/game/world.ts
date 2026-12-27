@@ -29,7 +29,8 @@ function trunkGeometry(): CylinderGeometry {
 
 export interface World { gate: Group; apply(g: Graphics): void; setGate(x: number | null): void; update(time: number): void }
 
-export function buildWorld(scene: Scene, level: Level, { shadowMap, sparse, antialias }: Graphics, surfaces: Surfaces): World {
+/** `bothSides`: also plant the near side, which the classic camera looks over and must keep clear. */
+export function buildWorld(scene: Scene, level: Level, { shadowMap, sparse, antialias }: Graphics, surfaces: Surfaces, bothSides = false): World {
   const rand = rng(20261);
   const hw = level.halfWidth;
   // Ground: dirt path in the middle, grass at the sides, small bumps outside the playable strip.
@@ -92,9 +93,9 @@ export function buildWorld(scene: Scene, level: Level, { shadowMap, sparse, anti
   const trunks: Item[] = [];
   const cores: Item[] = [];
   const crowns: Item[] = [];
-  for (let i = 0; i < n; i++) {
+  const plantTree = (rand: () => number, side: 1 | -1, depth: number) => {
     const x = -20 + rand() * (level.length + 50);
-    const z = -hw - 2.5 - rand() ** 1.6 * 30;
+    const z = side * (hw + 2.5 + rand() ** 1.6 * depth);
     const h = 5 + rand() * 6;
     const y = groundY(x, z);
     const thick = 0.7 + rand() ** 2 * 0.9;
@@ -106,7 +107,11 @@ export function buildWorld(scene: Scene, level: Level, { shadowMap, sparse, anti
     cores.push({ p: top, s: new Vector3(s * 0.7, s * 0.5, s * 0.7), ry: rand() * 6 });
     crowns.push({ p: top, s: new Vector3(s, s * 0.75, s), ry: rand() * 6, tint });
     crowns.push({ p: top.clone().add(new Vector3(rand() * 2.4 - 1.2, s * 0.5, rand() * 1.6 - 0.8)), s: new Vector3(s * 0.7, s * 0.6, s * 0.7), ry: rand() * 6, tint: tint.clone().multiplyScalar(1.15) });
-  }
+  };
+  for (let i = 0; i < n; i++) plantTree(rand, -1, 30);
+  // With its own random numbers, so the rest of the jungle is the same in both modes.
+  const near = rng(4711);
+  if (bothSides) for (let i = 0; i < n * 0.8; i++) plantTree(near, 1, 24);
   scatter(trunkGeometry(), surfaces.material(0x6b4a2f, { kind: 'bark', scale: 0.5, space: 'world' }), trunks);
   scatter(new IcosahedronGeometry(1, 0), surfaces.material(0x1c3a1c, { kind: 'moss', scale: 1, space: 'world', plain: true }), cores, false); // dark heart, so the sky does not show through
   const treetops = scatter(leafBall(34, 1.05, false, rand), leafy, crowns);
@@ -126,6 +131,15 @@ export function buildWorld(scene: Scene, level: Level, { shadowMap, sparse, anti
     const tint = new Color().setHSL(0.23 + rand() * 0.08, 0.6 + rand() * 0.15, 0.22 + rand() * 0.09);
     const bush = !front && rand() < 0.4;
     (bush ? bushes : ferns).push({ p: new Vector3(x, groundY(x, z) - 0.05, z), s: bush ? new Vector3(s, s * 0.9, s) : new Vector3(s * 1.15, s, s * 1.15), ry: rand() * 6, tint });
+    contact.add(x, z, s * 0.4, s * 0.4, true, s * 0.8, 0.6);
+  }
+  if (bothSides) for (let i = 0; i < (sparse ? 60 : 150); i++) {
+    const x = -14 + near() * (level.length + 30);
+    const z = hw + 0.9 + near() * 5;
+    const s = 0.6 + near() * 0.75;
+    const tint = new Color().setHSL(0.23 + near() * 0.08, 0.6 + near() * 0.15, 0.22 + near() * 0.09);
+    const bush = near() < 0.5;
+    (bush ? bushes : ferns).push({ p: new Vector3(x, groundY(x, z) - 0.05, z), s: bush ? new Vector3(s, s * 0.9, s) : new Vector3(s * 1.15, s, s * 1.15), ry: near() * 6, tint });
     contact.add(x, z, s * 0.4, s * 0.4, true, s * 0.8, 0.6);
   }
   plants.push(scatter(fern(9, rand), leafy, ferns, false), scatter(leafBall(20, 0.95, true, rand), leafy, bushes, false));

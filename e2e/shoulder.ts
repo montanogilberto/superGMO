@@ -54,6 +54,16 @@ async function desktop(): Promise<void> {
   check((await dbg(p)).mag === 30, 'the first click captures the mouse without firing');
   await p.getByTestId('aim-hint').waitFor({ state: 'detached' });
 
+  // First, because the way straight ahead of the start is free of obstacles.
+  const speed = async () => { const x = (await dbg(p)); await sleep(500); const y = await dbg(p); return Math.hypot(y.me.x - x.me.x, y.me.z - x.me.z) / ((y.tick - x.tick) / 30); };
+  await p.keyboard.down('KeyW'); await sleep(100);
+  const walk = await speed();
+  await p.keyboard.down('ShiftLeft'); await sleep(100);
+  const run = await speed();
+  await p.keyboard.up('ShiftLeft');
+  check(run > walk * 1.3, `Shift sprints (${walk.toFixed(1)} -> ${run.toFixed(1)} m/s)`);
+  await p.keyboard.up('KeyW');
+
   const yaw0 = (await dbg(p)).look.yaw;
   await turn(300, 0); await sleep(100);
   check((await dbg(p)).look.yaw > yaw0 + 0.3, 'moving the mouse right turns right');
@@ -63,14 +73,6 @@ async function desktop(): Promise<void> {
   check(Math.abs(Math.atan2(b.me.z - a.me.z, b.me.x - a.me.x) - a.look.yaw) < 0.12, 'W walks towards where the player looks');
   await shot(p, '2-turned');
   await turn(-300, 0); await sleep(100);
-
-  const speed = async () => { const x = (await dbg(p)); await sleep(500); const y = await dbg(p); return Math.hypot(y.me.x - x.me.x, y.me.z - x.me.z) / ((y.tick - x.tick) / 30); };
-  await p.keyboard.down('KeyW'); await sleep(100);
-  const walk = await speed();
-  await p.keyboard.down('ShiftLeft'); await sleep(100);
-  const run = await speed();
-  await p.keyboard.up('ShiftLeft');
-  check(run > walk * 1.3, `Shift sprints (${walk.toFixed(1)} -> ${run.toFixed(1)} m/s)`);
 
   // Fights like a person: brings the nearest enemy to the crosshair with the mouse, then fires.
   let aimedShots = 0; let kills = 0; let last = 0; let pics = 0; let mags = 30; let sawReload = false;
@@ -152,12 +154,13 @@ async function together(): Promise<void> {
   const [h, g] = await Promise.all([dbg(host), dbg(guest)]);
   check(h.mode === 'shoulder' && g.mode === 'shoulder', 'two players: the guest gets the mode the host chose');
   const mate = h.players.find((q: any) => q.slot === 1);
-  check(mate.x > h.me.x + 4 && Math.abs(mate.x - g.me.x) < 0.5, 'two players: each moves alone and both agree on where');
+  check(mate.x > h.me.x + 4 && Math.abs(mate.x - g.me.x) < 0.5, `two players: each moves alone and both agree on where (host sees ${mate.x.toFixed(1)}, guest ${g.me.x.toFixed(1)}, host at ${h.me.x.toFixed(1)})`);
   await shot(host, 'coop-host');
 }
 
 try {
-  await Promise.all([desktop(), onPhone(), together()]);
+  await Promise.all([desktop(), onPhone()]);
+  await together();
 } catch (e) {
   check(false, `crashed: ${(e as Error).message.split('\n').slice(0, 3).join(' ')}`);
   for (const c of browser.contexts()) for (const p of c.pages()) await shot(p, 'crash').catch(() => undefined);

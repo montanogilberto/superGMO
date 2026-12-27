@@ -100,10 +100,10 @@ export class GameEngine {
     this.renderer.toneMapping = ACESFilmicToneMapping;
     host.append(this.renderer.domElement);
     this.gpu = new GpuTimer(this.renderer.getContext() as WebGL2RenderingContext);
-    this.lighting = buildLighting(this.scene, this.renderer, g);
+    this.lighting = buildLighting(this.scene, this.renderer, g, this.shoulder !== null);
     this.spots = new ContactSpots(this.scene, JUNGLE.boxes);
     this.surfaces = new Surfaces(g.textureSize, Math.min(8, this.renderer.capabilities.getMaxAnisotropy()));
-    this.world = buildWorld(this.scene, JUNGLE, g, this.surfaces);
+    this.world = buildWorld(this.scene, JUNGLE, g, this.surfaces, this.shoulder !== null);
     this.fx = new Effects(this.scene, g.lamps);
     this.applyGraphics();
     this.input = new Input(this.renderer.domElement, this.shoulder !== null);
