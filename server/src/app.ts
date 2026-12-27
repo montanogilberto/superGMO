@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import express, { type Request, type Response } from 'express';
 import { Server, matchMaker } from '@colyseus/core';
 import { WebSocketTransport } from '@colyseus/ws-transport';
-import { MAX_PLAYERS, type ApiErrorCode } from '@sgmo/shared';
+import { MAX_PLAYERS, levelIdOf, type ApiErrorCode } from '@sgmo/shared';
 import type { GameEnv } from './env.ts';
 import { TicketVerifier, type Account } from './identity.ts';
 import { InviteError, InviteService } from './InviteService.ts';
@@ -41,7 +41,7 @@ export function createApp({ env, clientDir, trustProxy = 0, latencyMs = 0 }: App
 
   const server = new Server({
     greet: false,
-    transport: new WebSocketTransport({ server: createServer(), pingInterval: 2500, pingMaxRetries: 2, maxPayload: 2048 }),
+    transport: new WebSocketTransport({ server: createServer(), pingInterval: 2500, pingMaxRetries: 2, /* a WebRTC offer takes 2-6 KB */ maxPayload: 8192 }),
     express: (app) => {
       app.set('trust proxy', trustProxy);
       app.disable('x-powered-by');
@@ -58,9 +58,9 @@ export function createApp({ env, clientDir, trustProxy = 0, latencyMs = 0 }: App
         try {
           const rooms = await matchMaker.query({ name: 'coop' });
           if (rooms.length >= env.maxRooms) return fail(res, 'SERVER_BUSY');
-          const body = (req.body ?? {}) as { name?: unknown; solo?: unknown; mode?: unknown; character?: unknown };
+          const body = (req.body ?? {}) as { name?: unknown; solo?: unknown; mode?: unknown; level?: unknown; character?: unknown };
           const seat = await quota.open(visitorKey(req.ip), env.maxRoomsPerIp,
-            () => matchMaker.create('coop', { solo: body.solo === true, mode: body.mode === 'shoulder' ? 'shoulder' : 'side', name: body.name, character: body.character, account: who.account }));
+            () => matchMaker.create('coop', { solo: body.solo === true, mode: body.mode === 'shoulder' ? 'shoulder' : 'side', level: levelIdOf(body.level), name: body.name, character: body.character, account: who.account }));
           if (!seat) return fail(res, 'TOO_MANY_ROOMS');
           res.status(201).json(seat);
         } catch (e) {

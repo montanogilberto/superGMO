@@ -1,11 +1,57 @@
 import { settings } from '../utils/settings';
+import { renderBlast, type Blast } from './gunshots';
 
 type Name = 'rifle' | 'spread' | 'laser' | 'enemy' | 'boom' | 'bigBoom' | 'hurt' | 'pickup' | 'jump' | 'bonus' | 'wave' | 'reload' | 'throw' | 'hit' | 'headshot' | 'kill';
+
+/** How loud each recording plays, and how many different takes there are of it. */
+const BLASTS: Record<Blast, { vol: number; takes: number }> = {
+  rifle: { vol: 0.5, takes: 4 },
+  spread: { vol: 0.75, takes: 2 },
+  enemy: { vol: 0.4, takes: 3 },
+  boom: { vol: 0.85, takes: 1 },
+  bigBoom: { vol: 1, takes: 1 },
+  reload: { vol: 0.3, takes: 1 },
+};
+const isBlast = (name: Name): name is Blast => name in BLASTS;
+
+/** Where a sound comes from: metres to the listener, and side from -1 (left) to 1 (right). */
+export interface Place { distance: number; pan: number }
+
+/** Kept between games, so only the first one pays for computing them. */
+let store: { rate: number; takes: Record<Blast, AudioBuffer[]> } | null = null;
+function record(ctx: AudioContext, name: Blast): AudioBuffer {
+  const data = renderBlast(name, ctx.sampleRate);
+  const b = ctx.createBuffer(1, data.length, ctx.sampleRate);
+  b.copyToChannel(data, 0);
+  return b;
+}
+/** Computes the recordings one at a time, so the page never freezes. First one of each, then the other takes. */
+function prepare(ctx: AudioContext): void {
+  if (store?.rate === ctx.sampleRate) return;
+  const takes: Record<Blast, AudioBuffer[]> = { rifle: [], spread: [], enemy: [], boom: [], bigBoom: [], reload: [] };
+  store = { rate: ctx.sampleRate, takes };
+  const names = Object.keys(BLASTS) as Blast[];
+  const next = (): void => {
+    const name = names.filter((n) => takes[n].length < BLASTS[n].takes).sort((p, q) => takes[p].length - takes[q].length)[0];
+    if (!name) return;
+    takes[name].push(record(ctx, name));
+    setTimeout(next, 30);
+  };
+  setTimeout(next, 0);
+}
+function take(ctx: AudioContext, name: Blast): AudioBuffer {
+  prepare(ctx);
+  const all = store!.takes[name];
+  if (all.length === 0) all.push(record(ctx, name)); // needed before its turn
+  return all[Math.floor(Math.random() * all.length)]!;
+}
 
 /** Synthesized effects: no audio files to download. */
 export class Sound {
   private ctx: AudioContext | null = null;
   private out: GainNode | null = null;
+  /** Shots and explosions pass through a limiter, so many at once do not distort. */
+  private blasts: DynamicsCompressorNode | null = null;
   private noise: AudioBuffer | null = null;
   private readonly last = new Map<Name, number>();
 
@@ -15,6 +61,13 @@ export class Sound {
       try { this.ctx = new AudioContext(); } catch { return; }
       this.out = this.ctx.createGain();
       this.out.connect(this.ctx.destination);
+      this.blasts = this.ctx.createDynamicsCompressor();
+      this.blasts.threshold.value = -8;
+      this.blasts.ratio.value = 8;
+      this.blasts.attack.value = 0.002;
+      this.blasts.release.value = 0.12;
+      this.blasts.connect(this.out);
+      prepare(this.ctx);
       this.noise = this.ctx.createBuffer(1, this.ctx.sampleRate, this.ctx.sampleRate);
       const d = this.noise.getChannelData(0);
       for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -22,13 +75,36 @@ export class Sound {
     void this.ctx.resume();
   };
 
-  play(name: Name): void {
-    const { ctx, out } = this;
-    if (!ctx || !out || ctx.state !== 'running') return;
+  private blast(ctx: AudioContext, bus: AudioNode, name: Blast, place?: Place): void {
+    const s = ctx.createBufferSource();
+    const g = ctx.createGain();
+    s.buffer = take(ctx, name);
+    s.playbackRate.value = 0.96 + Math.random() * 0.08;
+    g.gain.value = BLASTS[name].vol * (0.9 + Math.random() * 0.1);
+    s.connect(g);
+    if (place) {
+      // Air and leaves dull a far shot as well as making it quieter.
+      const far = Math.max(0, place.distance - 3);
+      const f = ctx.createBiquadFilter();
+      const p = ctx.createStereoPanner();
+      g.gain.value /= 1 + far / 14;
+      f.type = 'lowpass';
+      f.frequency.value = Math.max(900, 16000 / (1 + far / 6));
+      p.pan.value = Math.max(-1, Math.min(1, place.pan)) * 0.8;
+      g.connect(f).connect(p).connect(bus);
+    } else g.connect(bus);
+    s.start();
+  }
+
+  /** Without a `place` the sound is the player's own. */
+  play(name: Name, place?: Place): void {
+    const { ctx, out, blasts } = this;
+    if (!ctx || !out || !blasts || ctx.state !== 'running') return;
     const t = ctx.currentTime;
     if (t - (this.last.get(name) ?? -1) < 0.04) return;
     this.last.set(name, t);
     out.gain.value = settings.get().volume * 0.5;
+    if (isBlast(name)) { this.blast(ctx, blasts, name, place); return; }
     const tone = (type: OscillatorType, from: number, to: number, dur: number, vol: number, at = 0) => {
       const o = ctx.createOscillator();
       const g = ctx.createGain();
@@ -55,14 +131,8 @@ export class Sound {
       s.start(t, Math.random() * 0.5, dur);
     };
     switch (name) {
-      case 'rifle': hiss(3500, 0.08, 0.35); tone('square', 420, 110, 0.07, 0.12); break;
-      case 'spread': hiss(2200, 0.18, 0.5); tone('square', 260, 60, 0.12, 0.16); break;
       case 'laser': tone('sawtooth', 1500, 220, 0.16, 0.16); break;
-      case 'enemy': tone('triangle', 620, 240, 0.12, 0.12); break;
-      case 'boom': hiss(1200, 0.4, 0.6); tone('sine', 140, 40, 0.3, 0.4); break;
-      case 'bigBoom': hiss(900, 1.4, 1); tone('sine', 90, 25, 1.2, 0.8); break;
       case 'hurt': tone('sawtooth', 220, 90, 0.18, 0.25); break;
-      case 'reload': tone('square', 900, 500, 0.03, 0.1); tone('square', 600, 1000, 0.04, 0.12, 0.18); break;
       case 'throw': hiss(1400, 0.16, 0.18); break;
       case 'hit': tone('triangle', 1500, 1100, 0.04, 0.16); break;
       case 'headshot': tone('triangle', 2300, 1700, 0.09, 0.24); break;

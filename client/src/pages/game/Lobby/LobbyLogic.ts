@@ -43,8 +43,8 @@ export function useLobby() {
   const seconds = invite?.status === 'open' ? Math.max(0, Math.ceil((invite.expiresAt - now) / 1000)) : 0;
 
   return {
-    t, players, me, invite, qr, connection,
-    loading: !me, mode: view?.mode ?? 'side',
+    t, players, me, mate: players.find((p) => !p.me), invite, qr, connection,
+    loading: !me, mode: view?.mode ?? 'side', level: view?.level ?? 'jungle',
     expires: `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`,
     localOnly: url !== null && ['localhost', '127.0.0.1'].includes(new URL(url).hostname),
     canStart: players.length === 2 && players.every((p) => p.ready && p.connection === 'CONNECTED'),

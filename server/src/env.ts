@@ -6,6 +6,8 @@ function num(name: string, fallback: number): number {
   return n;
 }
 
+const list = (raw: string): string[] => raw.split(',').map((s) => s.trim()).filter(Boolean);
+
 export interface GameEnv {
   /** Public origin used in invitation links. null = the origin the host opened the game from. */
   publicUrl: string | null;
@@ -27,6 +29,11 @@ export interface GameEnv {
   ticketPublicKey: string | null;
   /** Testing aid: index of the zone where matches begin (3 = boss). */
   startZone: number;
+  /** Voice chat. STUN tells a browser its public address; TURN carries the audio when no direct route exists. */
+  voiceStunUrls: string[];
+  voiceTurnUrls: string[];
+  /** Shared with the TURN server. Never sent to browsers. */
+  voiceTurnSecret: string | null;
   /** When false, every player needs a valid ticket. */
   allowGuests: boolean;
 }
@@ -36,6 +43,9 @@ export function loadEnv(): GameEnv {
   const ticketPublicKey = process.env.GAME_TICKET_PUBLIC_KEY?.trim() || null;
   const allowGuests = process.env.ALLOW_GUESTS !== 'false';
   if (!allowGuests && !ticketPublicKey) throw new Error('ALLOW_GUESTS=false needs GAME_TICKET_PUBLIC_KEY');
+  const voiceTurnUrls = list(process.env.VOICE_TURN_URLS ?? '');
+  const voiceTurnSecret = process.env.VOICE_TURN_SECRET?.trim() || null;
+  if (voiceTurnUrls.length && !voiceTurnSecret) throw new Error('VOICE_TURN_URLS needs VOICE_TURN_SECRET');
   return {
     publicUrl: url ? new URL(url).origin : null,
     inviteTtlSeconds: num('INVITE_TTL_SECONDS', 600),
@@ -49,6 +59,9 @@ export function loadEnv(): GameEnv {
     createLimit: num('CREATE_LIMIT_PER_MINUTE', 10),
     redeemLimit: num('REDEEM_LIMIT_PER_MINUTE', 15),
     ticketPublicKey,
+    voiceStunUrls: list(process.env.VOICE_STUN_URLS ?? 'stun:stun.l.google.com:19302'),
+    voiceTurnUrls,
+    voiceTurnSecret,
     startZone: Math.min(3, Math.floor(num('DEBUG_START_ZONE', 0))),
     allowGuests,
   };

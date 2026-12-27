@@ -22,6 +22,11 @@ const BUILDS: Readonly<Record<CharacterId, Build>> = {
   // Gilbertito Soldier (art/rig_gilbertito_boy.py).
   gilbertito: { url: gilbertitoUrl, rifle: [0.43, 0.15, 0.12], wristR: [0.29, 0.06, 0.16], wristL: [0.36, 0.09, 0.02], lying: 0.19 },
 };
+/** Lying face down: rifle in torso space, how far the chest is raised, distance from spine to belly, and how far back he lies (in hip heights). */
+const PRONE_RIFLE = new Vector3(0.16, 0.62, 0.1);
+const PRONE_ARCH = 0.3;
+const PRONE_BELLY = 0.15;
+const PRONE_BACK = 1.25;
 const loaded: Partial<Record<CharacterId, Group>> = {};
 
 /** Downloads the character models. If one is missing (network error) the match still starts, with the simple figure in its place. */
@@ -99,10 +104,23 @@ function makeSoldier(source: Group, build: Build, color: number): Actor {
     upper: bone(`${side}Arm`), fore: bone(`${side}ForeArm`), hand: bone(`${side}Hand`), grip: new Vector3(...wrist).sub(rifle.position), elbow: new Vector3(...elbow),
   }));
   const wrist = new Vector3();
-  /** Tilts the rifle in his hands. */
-  const hold = (tilt: number) => {
+  const carried = new Vector3(...build.rifle);
+  /** Tilts the rifle in his hands. `prone`: how far it has moved from the chest to in front of the face. */
+  const slung = new Vector3(-0.24, 0.14, 0);
+  const rung = new Vector3();
+  /** `climb`: how far the rifle has gone to his back and the hands to the wall; `beat`: which hand is higher, -1 to 1. */
+  const hold = (tilt: number, prone: number, climb: number, beat: number) => {
+    rifle.position.lerpVectors(carried, PRONE_RIFLE, prone);
     rifle.rotation.z = tilt;
-    for (const a of arms) reach(a.upper, a.fore, a.hand, wrist.copy(a.grip).applyQuaternion(rifle.quaternion).add(rifle.position), a.elbow);
+    arms.forEach((a, i) => {
+      wrist.copy(a.grip).applyQuaternion(rifle.quaternion).add(rifle.position);
+      const side = i === 0 ? 1 : -1;
+      if (climb > 0) wrist.lerp(rung.set(0.34, 0.5 + 0.17 * beat * side, 0.17 * side), climb);
+      reach(a.upper, a.fore, a.hand, wrist, a.elbow);
+    });
+    if (climb === 0) return;
+    rifle.position.lerp(slung, climb);
+    rifle.rotation.z = MathUtils.lerp(tilt, 1.25, climb);
   };
 
   const flash = flasher(root);
@@ -121,7 +139,7 @@ function makeSoldier(source: Group, build: Build, color: number): Actor {
   let cycle = 0;
   let bank = 0;
   /** How much of each pose shows, 0 to 1. They fade into each other. */
-  const w = { move: 0, crouch: 0, air: 0, down: 0, pivot: 0 };
+  const w = { move: 0, crouch: 0, prone: 0, climb: 0, air: 0, down: 0, pivot: 0 };
   let pitch = 0;
   return {
     root,
@@ -160,7 +178,7 @@ function makeSoldier(source: Group, build: Build, color: number): Actor {
         const side = MathUtils.clamp(backwards ? wrapAngle(travel + Math.PI) : travel, -0.95, 0.95);
         pelvis = wrapAngle(pelvis + wrapAngle(chest + side - pelvis) * ease(12));
         pivoting = false;
-      } else if (p.airborne || p.down) {
+      } else if (p.airborne || p.down || p.prone) {
         pelvis = wrapAngle(pelvis + wrapAngle(chest - pelvis) * ease(10));
       } else {
         // Standing: the feet stay planted while the chest turns, then step round.
@@ -168,25 +186,29 @@ function makeSoldier(source: Group, build: Build, color: number): Actor {
         if (Math.abs(behind) > 0.65) pivoting = true; else if (Math.abs(behind) < 0.06) pivoting = false;
         if (pivoting) pelvis = wrapAngle(pelvis + behind * ease(9));
       }
-      const twist = MathUtils.clamp(wrapAngle(pelvis - chest), -1.1, 1.1);
-      pelvis = wrapAngle(chest + twist);
+      const turn = MathUtils.clamp(wrapAngle(pelvis - chest), -1.1, 1.1);
+      pelvis = wrapAngle(chest + turn);
 
       const fade = (key: keyof typeof w, on: boolean, rate: number) => { w[key] += ((on ? 1 : 0) - w[key]) * ease(rate); };
       fade('move', walking && !p.airborne, 14); fade('crouch', p.crouch && !p.airborne && !p.down, 13);
-      fade('air', p.airborne, 16); fade('down', p.down, 9); fade('pivot', pivoting, 14);
+      fade('climb', p.climbing === true && !p.down, 14); fade('air', p.airborne && !p.climbing, 16); fade('down', p.down, 9); fade('pivot', pivoting, 14); fade('prone', p.prone && !p.airborne && !p.down, 8);
+      /** On his feet. Lying down, the body is one straight line and only the limbs move. */
+      const up = 1 - w.prone;
+      const twist = turn * up;
 
       // Fast: the foot is on the ground for a short part of the cycle. Slow: more than half of it.
       const contact = MathUtils.clamp(0.64 - 0.047 * speed, 0.27, 0.6);
       const reachOut = MathUtils.clamp(0.24 + 0.034 * speed, 0.26, 0.5) * (legLength / 0.8);
       if (walking) cycle = (cycle + (dt * speed * contact) / (2 * reachOut)) % 1;
       else if (pivoting) cycle = (cycle + dt * 2.4) % 1;
+      const beat = Math.sin(root.position.y * 5.5); // hands and feet move with the height gained
       const kneel = w.crouch * (1 - w.move);
       const run = MathUtils.clamp((speed - 2.5) / 5, 0, 1) * w.move;
 
-      const bounce = Math.cos(cycle * Math.PI * 4) * 0.022 * w.move * (1 - w.crouch * 0.6);
+      const bounce = Math.cos(cycle * Math.PI * 4) * 0.022 * w.move * (1 - w.crouch * 0.6) * up;
       const low = MathUtils.lerp(0.05 * w.move, MathUtils.lerp(0.62, 0.4, w.move) * legLength, w.crouch) + 0.02 * w.pivot;
       const idle = 1 - Math.max(w.move, w.down);
-      hips.position.y = hipHeight - low * (1 - w.down) + bounce + Math.sin(p.time * 2.2) * 0.004 * idle;
+      hips.position.y = hipHeight - low * (1 - w.down) * up + bounce + Math.sin(p.time * 2.2) * 0.004 * idle;
       hips.rotation.y = twist;
 
       const dirX = Math.cos(travel - twist);
@@ -206,21 +228,33 @@ function makeSoldier(source: Group, build: Build, color: number): Actor {
         y = MathUtils.lerp(y, lift + f.heel * 0.07, w.move);
         toe = MathUtils.lerp(toe, (-f.heel * 0.65 + f.toe * 0.3) * (backwards ? -0.3 : Math.max(0.2, dirX)), w.move);
         x = MathUtils.lerp(x, right ? -0.22 : 0.26, w.air); y = MathUtils.lerp(y, right ? 0.2 : 0.34, w.air); toe = MathUtils.lerp(toe, right ? -0.7 : -0.2, w.air);
+        x = MathUtils.lerp(x, 0.24, w.climb); y = MathUtils.lerp(y, 0.26 + 0.17 * beat * (right ? -1 : 1), w.climb); toe = MathUtils.lerp(toe, 0.25, w.climb);
         x *= 1 - w.down; y *= 1 - w.down; toe *= 1 - w.down;
-        leg.place(x, y, z, toe, hips.position.y);
+        // Crawling: the legs trail behind and draw up in turns, with the knee out to the side.
+        const pull = (0.5 - 0.5 * Math.cos((cycle + (right ? 0.5 : 0)) * Math.PI * 2)) * w.move;
+        x = MathUtils.lerp(x, 0, w.prone); y = MathUtils.lerp(y, (0.04 + 0.34 * pull) * legLength, w.prone);
+        z = MathUtils.lerp(z, (right ? 1 : -1) * (0.1 + 0.1 * pull), w.prone); toe = MathUtils.lerp(toe, -1.35, w.prone);
+        leg.place(x, y, z, toe, hips.position.y, w.prone * (right ? 1 : -1));
       });
 
       pitch += (MathUtils.clamp(p.pitch ?? 0, -0.6, 0.6) * (1 - w.down) - pitch) * ease(18);
       const forwards = Math.cos(travel) * w.move;
       const lean = (-0.05 - 0.13 * run) * forwards - w.crouch * MathUtils.lerp(0.2, 0.34, w.move) + Math.sin(p.time * 2.2) * 0.012 * idle;
-      torso.rotation.set(bank, -twist + Math.sin(cycle * Math.PI * 2) * 0.07 * w.move, (lean + pitch * 0.65) * (1 - w.down));
-      hold(-lean * 0.9 * (1 - w.down)); // level, however much he leans
+      torso.rotation.set(bank, -twist + Math.sin(cycle * Math.PI * 2) * 0.07 * w.move, (lean * up + pitch * MathUtils.lerp(0.65, 0.3, w.prone) + PRONE_ARCH * w.prone) * (1 - w.down));
+      torso.rotation.x *= up;
+      if (w.prone > 0) torso.rotation.y = MathUtils.lerp(torso.rotation.y, 0, w.prone);
+      hold(MathUtils.lerp(-lean * 0.9 * (1 - w.down), Math.PI / 2 - PRONE_ARCH, w.prone), w.prone, w.climb < 0.01 ? 0 : w.climb, beat); // level, however much he leans
       // The eyes stay on the target, and get there before the body does.
-      head.rotation.set(-bank, MathUtils.clamp(ahead, -0.7, 0.7), -torso.rotation.z * 0.9 + pitch * 0.7);
+      head.rotation.set(-bank, MathUtils.clamp(ahead, -0.7, 0.7), MathUtils.lerp(-torso.rotation.z * 0.9, 0.85, w.prone) + pitch * 0.7);
 
       root.rotation.y = chest;
-      root.rotation.z = (Math.PI / 2) * w.down;
-      body.position.x = build.lying * w.down; // lies on the ground, not through it
+      root.rotation.z = (Math.PI / 2) * (w.down - w.prone);
+      // Lies on the ground, not through it; face down, his chest stays over the point he stood on.
+      const back = PRONE_BACK * hipHeight * w.prone;
+      const tilt = (Math.PI / 2) * w.prone;
+      const lift = back * Math.cos(tilt); // half way down, sliding back along the tilted body would push the feet underground
+      body.position.x = build.lying * w.down - PRONE_BELLY * w.prone - lift * Math.sin(tilt);
+      body.position.y = lift * Math.cos(tilt) - back;
     },
   };
 }
@@ -245,9 +279,10 @@ function makeLeg(thigh: Object3D, shin: Object3D, foot: Object3D, hips: Vector3)
   const axis = new Vector3(0, 0, 1);
   return {
     length: shin.position.length() + foot.position.length(),
-    /** Offsets from where the foot rests, in hip space; `toe`: tilt, negative = heel up. */
-    place(x: number, y: number, z: number, toe: number, hipHeight: number): void {
+    /** Offsets from where the foot rests, in hip space; `toe`: tilt, negative = heel up; `splay`: knee to the side (-1 left, 1 right) instead of forwards. */
+    place(x: number, y: number, z: number, toe: number, hipHeight: number, splay = 0): void {
       target.set(rest.x + x, ground + y - hipHeight, rest.z + z);
+      knee.set(1 - Math.abs(splay), 0, splay);
       reach(thigh, shin, foot, target, knee);
       foot.quaternion.copy(thigh.quaternion).multiply(shin.quaternion).invert().multiply(sole.setFromAxisAngle(axis, toe));
     },

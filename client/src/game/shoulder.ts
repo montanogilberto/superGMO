@@ -1,5 +1,5 @@
 import { Vector3, type PerspectiveCamera } from 'three';
-import { ENEMIES, MUZZLE_FORWARD, PLAYER, type Box, type EnemyKind, type Level } from '@sgmo/shared';
+import { ENEMIES, MUZZLE_FORWARD, type Box, type EnemyKind, type Level } from '@sgmo/shared';
 import type { Look } from './Input';
 
 const VIEW = {
@@ -11,6 +11,7 @@ const VIEW = {
   distance: 2.9, right: 0.6, up: 1.6,
   /** Goes down less than the character does (about 0.5), or he would look as tall as when standing. */
   upCrouch: 1.38,
+  upProne: 0.85,
   /** Free space kept between the camera and anything solid. */
   skin: 0.22,
   /** How far the camera may go past the edge of the path. */
@@ -89,9 +90,9 @@ export class ShoulderRig {
     return free;
   }
 
-  update(at: { x: number; y: number; z: number }, look: Look, o: { crouch: boolean; sprint: boolean }, dt: number, shake: number): void {
+  update(at: { x: number; y: number; z: number }, look: Look, o: { crouch: boolean; prone: boolean; sprint: boolean }, dt: number, shake: number): void {
     const ease = (speed: number) => 1 - Math.exp(-speed * dt);
-    this.height += ((o.crouch ? VIEW.upCrouch : VIEW.up) - this.height) * ease(12);
+    this.height += ((o.prone ? VIEW.upProne : o.crouch ? VIEW.upCrouch : VIEW.up) - this.height) * ease(12);
     const pivot = new Vector3(at.x, at.y + this.height, at.z);
     const right = new Vector3(-Math.sin(look.yaw), 0, Math.cos(look.yaw));
     pivot.addScaledVector(right, this.reach(pivot, right, VIEW.right));
@@ -109,8 +110,8 @@ export class ShoulderRig {
     this.cam.lookAt(this.cam.position.clone().sub(back));
   }
 
-  /** Yaw and pitch from the muzzle to whatever is under the crosshair. */
-  aim(at: { x: number; y: number; z: number }, crouch: boolean, look: Look, targets: Iterable<Target>): Look {
+  /** Yaw and pitch from the muzzle, `muzzleUp` above the feet, to whatever is under the crosshair. */
+  aim(at: { x: number; y: number; z: number }, muzzleUp: number, look: Look, targets: Iterable<Target>): Look {
     const d = direction(look);
     const from = this.distance; // what is between the camera and the player doesn't count
     let best = from + VIEW.far;
@@ -132,7 +133,7 @@ export class ShoulderRig {
     }
     point ??= this.eye.clone().addScaledVector(d, Math.max(best, from + 2));
     const flat = Math.hypot(point.x - at.x, point.z - at.z);
-    const muzzle = at.y + (crouch ? PLAYER.muzzleCrouch : PLAYER.muzzleStand);
+    const muzzle = at.y + muzzleUp;
     return { yaw: Math.atan2(point.z - at.z, point.x - at.x), pitch: Math.atan2(point.y - muzzle, Math.max(0.3, flat - MUZZLE_FORWARD)) };
   }
 }

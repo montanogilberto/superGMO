@@ -197,6 +197,8 @@ export function buildWorld(scene: Scene, level: Level, { shadowMap, sparse, anti
   const stone = surfaces.material(0x8d958c, { kind: 'stone', scale: 0.35, space: 'world', moss: 0.7 });
   const moss = surfaces.material(0x55803a, { kind: 'moss', scale: 0.5, space: 'world' });
   const bark = surfaces.material(0x6e4c30, { kind: 'bark', scale: 0.6, space: 'local', moss: 0.8, cutEnds: true });
+  const rope = surfaces.material(0xc9a866, { kind: 'bark', scale: 2, space: 'world', small: true });
+  const ropes: Item[] = [];
   for (const b of level.boxes) {
     contact.add(b.x, b.z, b.w / 2 - 0.05, b.d / 2 - 0.05, false, 0.45 + b.h * 0.35, 0.85);
     const g = new Group();
@@ -209,6 +211,19 @@ export function buildWorld(scene: Scene, level: Level, { shadowMap, sparse, anti
       if (along) trunk.scale(1, 1, b.d / b.h); else trunk.scale(b.w / b.h, 1, 1);
       const o = add(trunk, bark, 0, b.h / 2, 0);
       if (along) o.rotation.z = Math.PI / 2; else o.rotation.x = Math.PI / 2;
+    } else if (b.look === 'ropes' || b.look === 'net') {
+      add(new BoxGeometry(b.w - 0.06, b.h, b.d - 0.02), wood, 0, b.h / 2, 0);
+      add(wornBox(b.w + 0.1, 0.18, b.d), band, 0, b.h - 0.09, 0);
+      for (let z = -b.d / 2 + 0.1; z <= b.d / 2; z += (b.d - 0.2) / 5) add(wornBox(b.w + 0.08, b.h, 0.2), band, 0, b.h / 2, z);
+      const across = new Quaternion().setFromEuler(new Euler(Math.PI / 2, 0, 0));
+      const thick = b.look === 'net' ? 0.028 : 0.045;
+      const gap = b.look === 'net' ? 0.45 : 1.35;
+      for (const side of [-1, 1]) {
+        const x = b.x + side * (b.w / 2 + 0.07);
+        for (let z = b.z - b.d / 2 + gap / 2; z < b.z + b.d / 2; z += gap) ropes.push({ p: new Vector3(x, b.h / 2, z), s: new Vector3(thick, b.h, thick) });
+        if (b.look === 'net') for (let y = 0.3; y < b.h; y += gap) ropes.push({ p: new Vector3(x, y, b.z), s: new Vector3(thick, b.d, thick), q: across });
+        else for (let z = b.z - b.d / 2 + gap / 2; z < b.z + b.d / 2; z += gap) for (let y = 0.5; y < b.h; y += 0.55) ropes.push({ p: new Vector3(x, y, z), s: new Vector3(thick * 2, 0.12, thick * 2) }); // knots
+      }
     } else if (b.look === 'crate') {
       add(new BoxGeometry(b.w - 0.08, b.h - 0.04, b.d - 0.08), wood, 0, b.h / 2, 0);
       for (const s of [-1, 1]) { add(wornBox(b.w, 0.14, b.d), band, 0, b.h / 2 + s * (b.h / 2 - 0.07), 0); add(wornBox(0.16, b.h, b.d + 0.02), band, s * (b.w / 2 - 0.08), b.h / 2, 0); }
@@ -220,9 +235,23 @@ export function buildWorld(scene: Scene, level: Level, { shadowMap, sparse, anti
     scene.add(g);
   }
 
+  if (ropes.length > 0) scatter(new CylinderGeometry(1, 1, 1, 6), rope, ropes);
+
+  // Finish lines of the training stages: a banner between two posts, and a chequered strip.
+  for (const { finishX } of level.zones) {
+    if (finishX === undefined) continue;
+    const white = std(0xf2efe4);
+    const post = std(0x4b5a3c);
+    const cloth = std(0xf2b01e, { side: DoubleSide });
+    const put = (geo: BufferGeometry, m: Material, y: number, z: number, x = 0) => { const o = new Mesh(geo, m); o.position.set(finishX + x, y, z); o.castShadow = o.receiveShadow = true; scene.add(o); };
+    for (const z of [-hw - 0.2, hw + 0.2]) put(new CylinderGeometry(0.1, 0.12, 5.2, 8), post, 2.6, z);
+    put(new BoxGeometry(0.06, 0.8, hw * 2 + 0.4), cloth, 4.7, 0);
+    for (let i = 0; i < 28; i++) put(new BoxGeometry(0.4, 0.02, 0.5), i % 2 ? white : post, 0.012, -hw + 0.25 + i * 0.5, i % 2 ? 0.2 : -0.2);
+  }
+
   // Ruined columns around the boss arena.
   const boss = level.zones.at(-1)!;
-  for (let x = boss.triggerX - 2; x <= boss.gateX + 4; x += 6) {
+  if (boss.id === 'boss') for (let x = boss.triggerX - 2; x <= boss.gateX + 4; x += 6) {
     const h = 3 + rand() * 4;
     const c = new Mesh(new CylinderGeometry(0.6, 0.75, h, 8), stone);
     c.position.set(x, h / 2, -hw - 1.2);

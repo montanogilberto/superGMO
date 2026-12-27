@@ -79,6 +79,39 @@ describe('shoulder mode', () => {
     expect(drone().hp).toBeLessThan(full);
   });
 
+  it('crawls slowly, cannot jump or sprint from the ground, and gets up again', () => {
+    const { p, hold } = setup();
+    p.x = 5;
+    hold(6, { mx: 1, prone: true, sprint: true, crouch: true, jump: true });
+    expect(p.x - 5).toBeCloseTo(MOVE.shoulder.prone * 6 * DT, 3);
+    expect(p).toMatchObject({ prone: true, crouch: false, y: 0 });
+    hold(1);
+    expect(p.prone).toBe(false);
+  });
+
+  it('gunfire passes over whoever lies down, but shots from above still hit', () => {
+    const lost = (y: number, vy: number, o: Partial<PlayerInput>) => {
+      const { p, hold, sim } = setup();
+      p.x = 5; p.z = 0;
+      hold(1, o);
+      (sim as unknown as { enemyShot(...a: number[]): void }).enemyShot(11, y, 0, Math.PI, vy, 10, 12);
+      hold(30, o);
+      return 100 - p.hp;
+    };
+    expect(lost(0.45, 0, { crouch: true })).toBe(12);
+    expect(lost(0.45, 0, { prone: true })).toBe(0);
+    expect(lost(1.35, 0, { prone: true })).toBe(0);
+    expect(lost(2, -0.3, { prone: true })).toBe(12);
+  });
+
+  it('drones aim down at a player on the ground', () => {
+    const { p, hold, sim } = setup();
+    p.x = 5; p.z = 0;
+    sim.spawnEnemy('drone', 12, 0);
+    hold(8 * TICK_RATE, { prone: true });
+    expect(p.hp).toBeLessThan(100);
+  });
+
   it('fast shots do not go through cover', () => {
     const { p, hold, sim, state, events } = setup();
     p.x = 7; p.z = -3; // the crate at x = 11 is 1 m high; crouched, the muzzle is below its top

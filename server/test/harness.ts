@@ -17,6 +17,7 @@ export const env: GameEnv = {
   publicUrl: null, inviteTtlSeconds: 2, reconnectSeconds: 3, lobbyReconnectSeconds: 3, resumeSeconds: 0.3,
   lobbyMaxMinutes: 5, sessionMaxMinutes: 10, maxRooms: 50, maxRoomsPerIp: 50, createLimit: 1000, redeemLimit: 1000,
   ticketPublicKey: keys.publicKey.export({ type: 'spki', format: 'pem' }) as string, allowGuests: true, startZone: 0,
+  voiceStunUrls: ['stun:stun.test:3478'], voiceTurnUrls: ['turn:turn.test:3478'], voiceTurnSecret: 'only-for-tests',
 };
 const server = createApp({ env, trustProxy: 1 });
 beforeAll(async () => { await server.listen(PORT); });

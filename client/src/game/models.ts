@@ -17,7 +17,7 @@ function part(parent: Object3D, geo: BufferGeometry, material: Material, x = 0, 
   return m;
 }
 
-export interface Pose { moving: boolean; crouch: boolean; airborne: boolean; down: boolean; windup: boolean; attack: boolean; time: number; /** Aiming up (+) or down, in radians. */ pitch?: number }
+export interface Pose { moving: boolean; crouch: boolean; /** Lying face down. */ prone: boolean; airborne: boolean; down: boolean; windup: boolean; attack: boolean; time: number; /** Going up a wall. */ climbing?: boolean; /** Aiming up (+) or down, in radians. */ pitch?: number }
 export interface Actor { root: Group; animate(p: Pose): void; flash(): void; dispose(): void }
 
 export function disposeTree(root: Object3D): void {
@@ -104,15 +104,15 @@ export function humanoid(c: { suit: number; vest: number; skin: number; accent: 
     animate(p) {
       flash.tick();
       const swing = p.moving && !p.airborne ? Math.sin(p.time * 13) * 0.85 : 0;
-      legL.rotation.z = p.airborne ? 0.9 : p.crouch ? 1.35 : swing;
-      legR.rotation.z = p.airborne ? -0.5 : p.crouch ? -0.9 : -swing;
+      legL.rotation.z = p.airborne ? 0.9 : p.prone ? swing * 0.3 : p.crouch ? 1.35 : swing;
+      legR.rotation.z = p.airborne ? -0.5 : p.prone ? -swing * 0.3 : p.crouch ? -0.9 : -swing;
       const drop = p.crouch ? 0.42 : 0;
       body.position.y += (-drop + (p.moving ? Math.abs(Math.sin(p.time * 13)) * 0.05 : Math.sin(p.time * 2.5) * 0.012) - body.position.y) * 0.4;
-      const armBase = c.gun ? 1.25 : p.windup ? 2.7 : p.attack ? 1.2 : 0;
+      const armBase = p.prone ? 2.6 : c.gun ? 1.25 : p.windup ? 2.7 : p.attack ? 1.2 : 0;
       armL.rotation.z = c.gun ? armBase : armBase || -swing;
       armR.rotation.z = c.gun ? armBase : armBase || swing;
       torso.rotation.z = p.windup ? 0.15 : p.moving ? -0.12 : 0;
-      lean += ((p.down ? Math.PI / 2 : 0) - lean) * 0.2;
+      lean += ((p.down ? Math.PI / 2 : p.prone ? -Math.PI / 2 : 0) - lean) * 0.2;
       root.rotation.order = 'YZX';
       root.rotation.z = lean;
     },

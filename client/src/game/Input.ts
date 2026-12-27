@@ -1,4 +1,4 @@
-export interface Intent { mx: number; mz: number; jump: boolean; crouch: boolean; fire: boolean; mouseAim: boolean; sprint: boolean; reload: boolean; grenade: boolean }
+export interface Intent { mx: number; mz: number; jump: boolean; crouch: boolean; prone: boolean; fire: boolean; mouseAim: boolean; sprint: boolean; reload: boolean; grenade: boolean }
 /** Where the player looks, in radians. Yaw 0 = along the level (+X); up is positive. */
 export interface Look { yaw: number; pitch: number }
 
@@ -20,6 +20,8 @@ export class Input {
   onCapture: ((captured: boolean) => void) | null = null;
   private readonly keys = new Set<string>();
   private mouseDown = false;
+  /** Lying down stays on until the player gets up, unlike crouching. */
+  private prone = false;
   /** Upward kick of the weapon not yet undone, and seconds since the last one. */
   private kicked = 0;
   private sinceKick = 0;
@@ -36,6 +38,9 @@ export class Input {
       if (e.target instanceof HTMLInputElement) return;
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
       this.keys.add(e.code);
+      if (e.repeat) return;
+      if (e.code === 'KeyZ') this.toggleProne();
+      else if (['Space', 'KeyC', 'ShiftLeft', 'ShiftRight'].includes(e.code)) this.getUp();
     }, o);
     addEventListener('keyup', (e) => this.keys.delete(e.code), o);
     addEventListener('blur', () => { this.keys.clear(); this.mouseDown = false; }, o);
@@ -49,6 +54,15 @@ export class Input {
     addEventListener('pointerup', (e) => { if (e.pointerType === 'mouse') this.mouseDown = false; }, o);
     surface.addEventListener('contextmenu', (e) => e.preventDefault(), o);
     if (freeLook) this.listenLook(o);
+  }
+
+  toggleProne(): void { this.prone = !this.prone; }
+  getUp(): void { this.prone = false; }
+
+  /** A touch button pressed or released. */
+  press(key: 'jump' | 'crouch' | 'fire' | 'reload' | 'grenade', down: boolean): void {
+    this.touch[key] = down;
+    if (down && (key === 'jump' || key === 'crouch')) this.getUp();
   }
 
   private get captured(): boolean { return document.pointerLockElement === this.surface; }
@@ -111,7 +125,7 @@ export class Input {
     const len = Math.hypot(mx, mz);
     if (len > 1) { mx /= len; mz /= len; }
     return {
-      mx, mz, jump: k('Space') || this.touch.jump, crouch: k('KeyC') || (shift && !this.freeLook) || this.touch.crouch,
+      mx, mz, jump: k('Space') || this.touch.jump, crouch: k('KeyC') || (shift && !this.freeLook) || this.touch.crouch, prone: this.prone,
       fire: this.mouseDown || k('KeyJ', 'Enter') || this.touch.fire, mouseAim: this.mouseDown,
       sprint: this.freeLook && (shift || this.touch.sprint), reload: this.freeLook && (k('KeyR') || this.touch.reload),
       grenade: this.freeLook && (k('KeyG') || this.touch.grenade),

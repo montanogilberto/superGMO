@@ -23,12 +23,14 @@ const shot = (p: Page, name: string) => p.screenshot({ path: `${OUT}/shoulder-${
 
 async function open(phone: boolean): Promise<Page> {
   const ctx = await browser.newContext(phone ? { viewport: { width: 844, height: 390 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } : { viewport: { width: 1280, height: 720 } });
-  await ctx.addInitScript(() => localStorage.setItem('sgmo.debug', '1'));
+  await ctx.addInitScript(() => { localStorage.setItem('sgmo.debug', '1'); localStorage.setItem('sgmo.opening', 'seen'); });
   const p = await ctx.newPage();
   p.on('pageerror', (e) => errors.push(e.message));
   p.on('console', (m) => { if (m.type() === 'error' && !/Failed to load/.test(m.text())) errors.push(m.text()); });
   return p;
 }
+/** Waits until the server says the player lies down, or stands. False if it never happens. */
+const lying = (p: Page, want: boolean) => p.waitForFunction((w) => (window as any).sgmo().players[0].prone === w, want, { timeout: 4000 }).then(() => true, () => false);
 const playing = (p: Page) => p.waitForFunction(() => (window as any).sgmo?.()?.phase === 'playing', null, { timeout: 60_000 });
 
 async function enter(phone: boolean): Promise<Page> {
@@ -54,17 +56,8 @@ async function desktop(): Promise<void> {
   check((await dbg(p)).mag === 30, 'the first click captures the mouse without firing');
   await p.getByTestId('aim-hint').waitFor({ state: 'detached' });
 
-  // First, because the way straight ahead of the start is free of obstacles.
+  // First, at the start, where no enemy can interrupt.
   const speed = async () => { const x = (await dbg(p)); await sleep(500); const y = await dbg(p); return Math.hypot(y.me.x - x.me.x, y.me.z - x.me.z) / ((y.tick - x.tick) / 30); };
-  await p.keyboard.down('KeyW'); await sleep(100);
-  const walk = await speed();
-  await p.keyboard.down('ShiftLeft'); await sleep(100);
-  const run = await speed();
-  await p.keyboard.up('ShiftLeft');
-  check(run > walk * 1.3, `Shift sprints (${walk.toFixed(1)} -> ${run.toFixed(1)} m/s)`);
-  await p.keyboard.up('KeyW');
-
-  await sleep(400);
   const tall = (await dbg(p)).players[0].head;
   await p.keyboard.down('KeyC'); await sleep(700);
   const low = (await dbg(p)).players[0].head;
@@ -73,6 +66,27 @@ async function desktop(): Promise<void> {
   const again = (await dbg(p)).players[0].head;
   check(tall.height - low.height > 0.35 && tall.y - low.y > 0.1 && Math.abs(again.height - tall.height) < 0.05,
     `C crouches, also as seen on screen (head ${tall.height.toFixed(2)} -> ${low.height.toFixed(2)} m, screen ${tall.y.toFixed(2)} -> ${low.y.toFixed(2)})`);
+
+  await p.keyboard.press('KeyZ', { delay: 60 }); await lying(p, true); await sleep(900);
+  const flat = (await dbg(p)).players[0];
+  await shot(p, '1c-prone');
+  await p.keyboard.down('KeyW'); await sleep(200);
+  const crawl = await speed();
+  await shot(p, '1d-crawl');
+  await p.keyboard.up('KeyW');
+  await p.keyboard.press('KeyZ', { delay: 60 }); await lying(p, false); await sleep(900);
+  const up = (await dbg(p)).players[0];
+  check(flat.prone && flat.head.height < low.height - 0.2 && crawl > 0.5 && crawl < 2 && !up.prone && Math.abs(up.head.height - tall.height) < 0.05,
+    `Z lies down, crawls and gets up (head ${flat.head.height.toFixed(2)} m, ${crawl.toFixed(1)} m/s)`);
+
+  // The way straight ahead of the start is free of obstacles.
+  await p.keyboard.down('KeyW'); await sleep(100);
+  const walk = await speed();
+  await p.keyboard.down('ShiftLeft'); await sleep(100);
+  const run = await speed();
+  await p.keyboard.up('ShiftLeft');
+  check(run > walk * 1.3, `Shift sprints (${walk.toFixed(1)} -> ${run.toFixed(1)} m/s)`);
+  await p.keyboard.up('KeyW');
 
   const yaw0 = (await dbg(p)).look.yaw;
   await turn(300, 0); await sleep(100);
@@ -167,7 +181,13 @@ async function onPhone(): Promise<void> {
   const s = { x: stick.x + 64, y: stick.y + 64 };
   await touch('touchStart', [{ ...s, id: 1 }]); await touch('touchMove', [{ x: s.x, y: s.y - 90, id: 1 }]); await sleep(300);
   check((await dbg(f)).sprint, 'phone: pushing the stick all the way sprints');
-  await touch('touchEnd', []);
+  await touch('touchEnd', []); await sleep(300);
+  const tap = async (sel: string) => { const b = (await f.locator(sel).boundingBox())!; await touch('touchStart', [{ x: b.x + b.width / 2, y: b.y + b.height / 2, id: 1 }]); await sleep(80); await touch('touchEnd', []); };
+  await tap('.pad-prone');
+  const down = await lying(f, true);
+  await sleep(600); await shot(f, 'phone-2-prone');
+  await tap('.pad-prone');
+  check(down && await lying(f, false), 'phone: the prone button lies down and gets up');
 }
 
 async function together(): Promise<void> {

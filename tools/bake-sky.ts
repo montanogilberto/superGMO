@@ -14,7 +14,7 @@ try {
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') console.log(m.text()); });
   page.on('pageerror', (e) => console.log(e.message));
   await page.route(/sky.*\.bin/, (r) => r.abort()); // without the file, the game makes the reflections itself
-  await page.addInitScript(() => { localStorage.setItem('sgmo.debug', '1'); });
+  await page.addInitScript(() => { localStorage.setItem('sgmo.debug', '1'); localStorage.setItem('sgmo.opening', 'seen'); });
   await page.goto(`http://localhost:${PORT}`);
   await page.getByTestId('menu-solo').click();
   await page.waitForFunction(() => 'sgmoEngine' in window, null, { timeout: 60_000 });

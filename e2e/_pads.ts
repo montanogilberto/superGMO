@@ -1,0 +1,13 @@
+import { chromium } from 'playwright-core';
+const out = process.argv[2]!;
+const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const c = await b.newContext({ viewport: { width: 360, height: 640 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'es-MX' });
+await c.addInitScript(() => { localStorage.setItem('sgmo.debug', '1'); localStorage.setItem('sgmo.opening', 'seen'); });
+const p = await c.newPage();
+await p.goto('http://localhost:5174/');
+await p.getByTestId('mode-shoulder').click();
+await p.getByTestId('menu-solo').click();
+await p.waitForFunction(() => (window as any).sgmo?.()?.phase === 'playing', null, { timeout: 40000 });
+await p.waitForTimeout(700);
+await p.screenshot({ path: `${out}/port2.png` });
+await b.close();

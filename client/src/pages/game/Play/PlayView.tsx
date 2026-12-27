@@ -4,8 +4,10 @@ import { PLAYER } from '@sgmo/shared';
 import { BusyButton } from '../../../components/BusyButton';
 import { ConnectionBadge } from '../../../components/ConnectionBadge';
 import { Loader } from '../../../components/Loader';
+import { VoiceControl, VoiceMark } from '../../../components/VoiceControl';
 import type { StringKey } from '../../../i18n/strings';
 import type { PlayerView } from '../../../net/view';
+import { clockText } from '../../../utils/trainingRecord';
 import { usePlay, type PlayVM } from './PlayLogic';
 import { TouchControls } from './TouchControls';
 
@@ -17,7 +19,7 @@ function PlayerCard({ p, vm }: { p: PlayerView; vm: PlayVM }) {
   const { t } = vm;
   return (
     <section className={`card card-${p.slot}`} data-testid={`hud-${p.slot}`} data-hp={p.hp} data-lives={p.lives} data-weapon={p.weapon}>
-      <div className="card-top"><strong>{p.name}</strong><span className="hearts" aria-label={`${t('lives')}: ${p.lives}`}><IonIcon icon={heart} aria-hidden="true" />{p.lives}</span></div>
+      <div className="card-top"><strong>{p.name} <VoiceMark p={p} /></strong><span className="hearts" aria-label={`${t('lives')}: ${p.lives}`}><IonIcon icon={heart} aria-hidden="true" />{p.lives}</span></div>
       <Bar value={p.hp / PLAYER.maxHp} className={p.hp < 30 ? 'hp low' : 'hp'} />
       <div className="card-bottom"><span>{t(`weapon_${p.weapon}`)} <b data-testid={`ammo-${p.slot}`}>{vm.shoulder && `${p.mag} / `}{p.ammo < 0 ? '∞' : p.ammo}</b>{vm.shoulder && <> · {t('grenades')} <b data-testid={`grenades-${p.slot}`}>{p.grenades}</b></>}</span>{!vm.view!.solo && <ConnectionBadge value={p.connection} latency={p.latency} />}</div>
     </section>
@@ -58,7 +60,8 @@ function Result({ vm }: { vm: PlayVM }) {
   return (
     <div className="result" data-testid={`result-${view.phase}`}>
       <div className="panel">
-        <h1>{t(view.phase)}</h1>
+        <h1>{t(vm.training && view.phase === 'victory' ? 'trainingDone' : view.phase)}</h1>
+        {vm.best !== null && <p className="final num" data-testid="training-time">{clockText(view.seconds, true)} <small>{t('bestToday')}: {clockText(vm.best, true)}</small></p>}
         <p className="final num">{view.score.toLocaleString('es-MX')} <small>{t('score')}</small></p>
         <ul>{view.players.map((p) => <li key={p.slot} className={`name-${p.slot}`}><span>{p.name}</span><b>{p.kills} {t('kills')}</b></li>)}</ul>
         <BusyButton expand="block" size="large" disabled={vm.leaving} onClick={vm.again} testId="again">{view.solo ? t('again') : t('toLobby')}</BusyButton>
@@ -83,8 +86,9 @@ export function PlayView() {
               {view.players.map((p) => <PlayerCard key={p.slot} p={p} vm={vm} />)}
               <div className="mission">
                 <p className="score num" data-testid="score">{view.score.toLocaleString('es-MX')}</p>
-                <p data-testid="objective">{view.zoneActive && view.zoneId ? t(`zone_${view.zoneId}` as StringKey) : view.phase === 'victory' ? t('victory') : t('advance')}{view.zoneActive && view.zoneId !== 'boss' && <b className="num"> {view.zoneKills}/{view.zoneTotal}</b>}</p>
-                <div className="zones" aria-hidden="true">{[0, 1, 2, 3].map((i) => <i key={i} className={i < view.zone ? 'done' : i === view.zone ? 'now' : ''} />)}</div>
+                {vm.training && <p className="num" data-testid="clock">{clockText(view.seconds)}</p>}
+                <p data-testid="objective">{view.zoneActive && view.zoneId ? t(`zone_${view.zoneId}` as StringKey) : view.phase === 'victory' ? t('victory') : t(vm.training ? 'advance_bootcamp' : 'advance')}{view.zoneActive && view.zoneId !== 'boss' && view.zoneTotal > 0 && <b className="num"> {view.zoneKills}/{view.zoneTotal}</b>}</p>
+                <div className="zones" aria-hidden="true">{Array.from({ length: view.zoneCount }, (_, i) => <i key={i} className={i < view.zone ? 'done' : i === view.zone ? 'now' : ''} />)}</div>
               </div>
             </header>
             {view.bossHp !== null && <div className="boss-bar" data-testid="boss"><span>{t('boss')}</span><Bar value={view.bossHp} className="boss" /></div>}
@@ -95,6 +99,7 @@ export function PlayView() {
             <p className="rotate">{t('rotate')}</p>
             <TouchControls vm={vm} />
             <Result vm={vm} />
+            {!view.solo && <VoiceControl mate={vm.mate} compact active={vm.visible} disabled={vm.connection !== 'CONNECTED'} />}
           </div>
         )}
       </IonContent>

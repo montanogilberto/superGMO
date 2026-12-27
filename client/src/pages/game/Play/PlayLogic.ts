@@ -6,6 +6,7 @@ import { useT } from '../../../i18n/useT';
 import { session } from '../../../net/GameSession';
 import { settings } from '../../../utils/settings';
 import { useStore } from '../../../utils/store';
+import { recordTraining } from '../../../utils/trainingRecord';
 import { useNotify } from '../../../utils/useNotify';
 
 export interface Bonus { id: number; key: Extract<Fx, { t: 'bonus' }>['key']; points: number }
@@ -78,13 +79,18 @@ export function usePlay() {
     return () => stop();
   }, [visible, hasState]);
 
-  const press = useCallback((key: 'jump' | 'crouch' | 'fire' | 'reload' | 'grenade', down: boolean) => { if (engine.current) engine.current.input.touch[key] = down; }, []);
+  const [best, setBest] = useState<number | null>(null);
+  const finished = view?.level === 'bootcamp' && view.phase === 'victory' ? view.seconds : null;
+  useEffect(() => { setBest(finished === null ? null : recordTraining(finished)); }, [finished]);
+
+  const press = useCallback((key: 'jump' | 'crouch' | 'fire' | 'reload' | 'grenade', down: boolean) => engine.current?.input.press(key, down), []);
+  const toggleProne = useCallback(() => engine.current?.input.toggleProne(), []);
   const steer = useCallback((mx: number, mz: number, sprint: boolean) => { const touch = engine.current?.input.touch; if (touch) { touch.mx = mx; touch.mz = mz; touch.sprint = sprint; } }, []);
   const drag = useCallback((dx: number, dy: number) => engine.current?.input.drag(dx, dy), []);
   const leave = () => { setLeaving(true); void session.leave(); };
 
   return {
-    t, view, connection, stage, failed, loaded, bonuses, leaving, press, steer, drag, captured, hit, shoulder: view?.mode === 'shoulder',
+    t, view, connection, visible, stage, failed, loaded, bonuses, leaving, press, toggleProne, steer, drag, captured, hit, best, training: view?.level === 'bootcamp', shoulder: view?.mode === 'shoulder',
     me: view?.players.find((p) => p.me), mate: view?.players.find((p) => !p.me),
     again: () => session.send('rematch'), leave, askLeave: () => notify.confirm('confirmLeave', leave),
   };

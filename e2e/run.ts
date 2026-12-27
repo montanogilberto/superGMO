@@ -31,7 +31,7 @@ const browser: Browser = await chromium.launch({ channel: 'chrome', headless: tr
 const errors: string[] = [];
 async function open(name: string, o: BrowserContextOptions = {}): Promise<Page> {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, ...o });
-  await ctx.addInitScript(() => localStorage.setItem('sgmo.debug', '1'));
+  await ctx.addInitScript(() => { localStorage.setItem('sgmo.debug', '1'); localStorage.setItem('sgmo.opening', 'seen'); });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(`${name}: ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error' && !/ERR_INTERNET|WebSocket|Failed to load/.test(m.text())) errors.push(`${name}: ${m.text()}`); });

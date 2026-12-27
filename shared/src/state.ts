@@ -4,6 +4,8 @@ import type { EnemyKind, PickupKind, WeaponId } from './config.ts';
 export type Phase = 'lobby' | 'playing' | 'suspended' | 'resuming' | 'gameover' | 'victory';
 export type PlayerStatus = 'alive' | 'downed' | 'respawning' | 'out';
 export type Connection = 'CONNECTING' | 'CONNECTED' | 'RECONNECTING' | 'DISCONNECTED';
+/** Voice chat: '' = not using it. */
+export type VoiceState = '' | 'on' | 'muted';
 export type EnemyAnim = 'idle' | 'move' | 'windup' | 'attack';
 export type { EnemyKind, PickupKind, WeaponId };
 
@@ -18,6 +20,8 @@ export const PlayerState = schema({
   ready: t.boolean().default(false),
   connection: t.string().default('CONNECTED'),
   latency: t.uint16().default(0),
+  /** VoiceState. The audio itself never passes through the server. */
+  voice: t.string().default(''),
   status: t.string().default('alive'),
   x: t.float32().default(0),
   y: t.float32().default(0),
@@ -25,7 +29,11 @@ export const PlayerState = schema({
   vy: t.float32().default(0),
   facing: t.float32().default(0),
   crouch: t.boolean().default(false),
+  /** Lying face down (pecho tierra). Never together with `crouch`. */
+  prone: t.boolean().default(false),
   grounded: t.boolean().default(true),
+  /** Going up a wall. */
+  climbing: t.boolean().default(false),
   moving: t.boolean().default(false),
   invulnerable: t.boolean().default(false),
   hp: t.uint8().default(100),
@@ -83,5 +91,9 @@ export const GameState = schema({
   players: t.map(PlayerState),
   enemies: t.map(EnemyState),
   pickups: t.map(PickupState),
+  /** LevelId. Fixed when the room is created. */
+  level: t.string().default('jungle'),
+  /** Ticks played since the match started; pauses don't count. */
+  played: t.uint32().default(0),
 }, 'GameState');
 export type GameState = SchemaType<typeof GameState>;

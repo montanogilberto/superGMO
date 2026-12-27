@@ -1,4 +1,4 @@
-import {
+import { bodyHeight, muzzleHeight,
   CAMERA, DT, ENEMIES, EnemyState, GameState, GRENADE, HEADS, HEADSHOT, MOVE, MUZZLE_FORWARD, NET, PickupState, PLAYER, PlayerState, RESPAWN, SCORE, SOLO_HP_FACTOR,
   decodeInput, groundHeight, moveHorizontal, stepGrenade, stepMovement, weaponFor, wrapAngle,
   type EnemyKind, type Flying, type Fx, type GameMode, type Level, type PickupKind, type PlayerInput, type WeaponId,
@@ -59,8 +59,9 @@ export class GameSim {
   }
 
   /** Resets everything and puts the current players at the start of the level. */
-  start(zone = 0): void {
+  start(startZone = 0): void {
     const s = this.state;
+    const zone = Math.min(startZone, this.level.zones.length - 1);
     const spawnX = zone > 0 ? this.level.zones[zone]!.triggerX - 8 : this.level.spawnX;
     s.enemies.clear();
     s.pickups.clear();
@@ -70,6 +71,7 @@ export class GameSim {
     this.grenades = [];
     this.waves = [];
     s.score = 0;
+    s.played = 0;
     s.zone = zone;
     s.zoneActive = false;
     s.zoneKills = 0;
@@ -77,7 +79,7 @@ export class GameSim {
     s.players.forEach((p, key) => {
       this.players.set(key, { queue: [], budget: 0, starved: 0, lastQueuedSeq: p.lastSeq, cooldown: 0, invulnerable: 0, jumpHeld: false, grenadeHeld: false, grenadeCooldown: 0 });
       Object.assign(p, {
-        x: spawnX, y: 0, z: p.slot === 0 ? -1.5 : 1.5, vy: 0, facing: 0, crouch: false, grounded: true, moving: false,
+        x: spawnX, y: 0, z: p.slot === 0 ? -1.5 : 1.5, vy: 0, facing: 0, crouch: false, prone: false, grounded: true, climbing: false, moving: false,
         hp: PLAYER.maxHp, lives: PLAYER.lives, status: 'alive', timer: 0, revive: 0, kills: 0, invulnerable: false,
       });
       this.equip(p, 'rifle');
@@ -110,6 +112,7 @@ export class GameSim {
 
   /** Advances the game one fixed step. Only call while the phase is 'playing'. */
   tick(): void {
+    this.state.played += 1;
     this.updateBounds();
     this.state.players.forEach((p, key) => this.updatePlayer(p, key));
     this.updateZone();
@@ -180,6 +183,7 @@ export class GameSim {
     stepMovement(p, input, this.state, this.level, MOVE[this.mode]);
     p.lastSeq = input.seq;
     p.moving = Math.hypot(input.mx, input.mz) > 0.1;
+    if (p.climbing) { meta.grenadeHeld = input.grenade === true; return; } // both hands on the wall
     if (this.mode === 'shoulder') {
       if (input.reload) this.startReload(p);
       if (input.grenade && !meta.grenadeHeld) this.throwGrenade(p, key, meta, input.pitch ?? 0);
@@ -218,7 +222,7 @@ export class GameSim {
     const free = this.mode === 'shoulder';
     if (free && (p.reload > 0 || p.mag === 0)) { this.startReload(p); return; }
     meta.cooldown = weapon.cooldown;
-    const y = p.y + (p.crouch ? PLAYER.muzzleCrouch : PLAYER.muzzleStand);
+    const y = p.y + muzzleHeight(p);
     const target = free ? null : this.aimAssist(p, y);
     const yaw = target ? target.yaw : p.facing;
     const flat = free ? Math.cos(pitch) : 1;
@@ -264,6 +268,8 @@ export class GameSim {
     this.emit({ t: 'hurt', slot: p.slot });
     if (p.hp > 0) return;
     p.crouch = false;
+    p.prone = false;
+    p.climbing = false;
     p.vy = 0;
     p.reload = 0;
     p.revive = 0;
@@ -327,7 +333,7 @@ export class GameSim {
     this.state.phase = 'gameover';
   }
 
-  private bonus(key: 'teamwork' | 'revive' | 'fullSquad' | 'zone', points: number): void {
+  private bonus(key: 'teamwork' | 'revive' | 'fullSquad' | 'zone' | 'stage', points: number): void {
     this.state.score += points;
     this.emit({ t: 'bonus', key, points });
   }
@@ -346,9 +352,10 @@ export class GameSim {
       s.zoneKills = 0;
       s.zoneTotal = zone.waves.flat().length;
       this.waveIndex = 0;
-      this.spawnWave();
+      if (zone.finishX === undefined) this.spawnWave();
       return;
     }
+    if (zone.finishX !== undefined) { if (this.allPast(zone.finishX)) this.clearZone(); return; }
     const alive = s.enemies.size;
     if (this.waveIndex < zone.waves.length) { if (alive <= 1) this.spawnWave(); return; }
     const targets = [...s.enemies.values()].some((e) => zone.id !== 'boss' || e.kind === 'boss');
@@ -356,9 +363,14 @@ export class GameSim {
     this.clearZone();
   }
 
+  private allPast(x: number): boolean {
+    const active = [...this.state.players.values()].filter((p) => p.status !== 'out');
+    return active.length > 0 && active.every((p) => p.status === 'alive' && p.x >= x);
+  }
+
   private clearZone(): void {
     const s = this.state;
-    this.bonus('zone', 500);
+    this.bonus(this.level.zones[s.zone]!.finishX === undefined ? 'zone' : 'stage', 500);
     s.players.forEach((p) => this.refillGrenades(p));
     if (!s.solo && s.players.size > 1 && [...s.players.values()].every((p) => p.status === 'alive')) this.bonus('fullSquad', SCORE.fullSquad);
     this.projectiles = this.projectiles.filter((b) => b.owner >= 0);
@@ -461,7 +473,7 @@ export class GameSim {
         this.enemyShot(e.x + Math.cos(e.facing) * 0.7, y, e.z + Math.sin(e.facing) * 0.7, e.facing, 0, 10, 12);
         meta.cooldown = 1.7 + this.rng() * 0.8;
       } else {
-        this.enemyShot(e.x, e.y, e.z, e.facing, (p.y + 0.8 - e.y) / Math.max(1, dist), 9, 9);
+        this.enemyShot(e.x, e.y, e.z, e.facing, (p.y + aimedHeight(p) - e.y) / Math.max(1, dist), 9, 9);
         meta.cooldown = 1.8 + this.rng() * 0.8;
       }
       return;
@@ -529,7 +541,7 @@ export class GameSim {
   private bossVolley(e: EnemyState, meta: EnemyMeta, p: PlayerState): void {
     const y = 3;
     const dist = Math.hypot(p.x - e.x, p.z - e.z);
-    for (const off of [-0.16, 0, 0.16]) this.enemyShot(e.x, y, e.z, e.facing + off, (p.y + 0.8 - y) / Math.max(2, dist), 12, 12);
+    for (const off of [-0.16, 0, 0.16]) this.enemyShot(e.x, y, e.z, e.facing + off, (p.y + aimedHeight(p) - y) / Math.max(2, dist), 12, 12);
     meta.shots -= 1;
     meta.cooldown = meta.shots > 0 ? 0.35 : e.hp < e.maxHp / 2 ? 1.3 : 2;
   }
@@ -582,7 +594,7 @@ export class GameSim {
       }
     } else {
       for (const [key, p] of this.state.players.entries()) {
-        if (p.status !== 'alive' || !sweepHits(x0, y0, z0, b, p, PLAYER.radius, p.crouch ? PLAYER.crouchHeight : PLAYER.standHeight)) continue;
+        if (p.status !== 'alive' || !sweepHits(x0, y0, z0, b, p, PLAYER.radius, bodyHeight(p))) continue;
         this.hurtPlayer(key, b.damage);
         return end('player');
       }
@@ -598,7 +610,7 @@ export class GameSim {
     const flat = Math.cos(pitch) * GRENADE.speed;
     // Rounded first, so the server flies exactly what the browsers were told.
     const path: Flying = {
-      x: r(p.x), y: r(p.y + (p.crouch ? PLAYER.muzzleCrouch : GRENADE.height)), z: r(p.z),
+      x: r(p.x), y: r(p.y + (p.crouch || p.prone ? muzzleHeight(p) : GRENADE.height)), z: r(p.z),
       vx: r(Math.cos(p.facing) * flat), vy: r(Math.sin(pitch) * GRENADE.speed + GRENADE.lift), vz: r(Math.sin(p.facing) * flat),
     };
     const id = this.nextId++;
@@ -701,6 +713,9 @@ export class GameSim {
     }
   }
 }
+
+/** Where drones and the boss aim on a player's body: they shoot from above, so lying down is no shelter from them. */
+const aimedHeight = (p: PlayerState): number => p.prone ? PLAYER.proneHeight / 2 : 0.8;
 
 /** Segment (previous position -> current) against an upright cylinder, so fast bullets never tunnel. */
 function sweepHits(x0: number, y0: number, z0: number, b: { x: number; y: number; z: number }, t: { x: number; y: number; z: number }, r: number, h: number): boolean {

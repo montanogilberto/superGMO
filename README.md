@@ -4,7 +4,9 @@ Videojuego 3D cooperativo para 2 jugadores en línea. Corre en el navegador, en 
 Es un producto independiente de GMO POS y de GMO Préstamos.
 
 **Estado: primer hito.** Crear sala → QR → el segundo jugador entra → ambos juegan el nivel de selva → vencen juntos al jefe.
-También hay modo de un jugador. Falta el resto de la campaña y las cuentas (ver [integración con el backend](docs/backend-integration.md)).
+También hay modo de un jugador. **Entrenamiento** es un nivel corto con tres pruebas (correr, trepar, pelear), cronómetro y mejor tiempo del día, para uno o dos jugadores. Falta el resto de la campaña y las cuentas (ver [integración con el backend](docs/backend-integration.md)).
+
+La primera vez que se abre el juego en un dispositivo se ve la cinemática inicial, que se puede omitir y volver a ver desde el menú (**Ver la historia**). Quien entra con una invitación no la ve, para no gastar el tiempo del código.
 
 ## Desarrollo
 
@@ -25,6 +27,9 @@ Abre `http://localhost:5174`. Para probar con un teléfono en la misma red, abre
 | `npm run build` | Compila cliente y servidor |
 | `npm start` | Sirve lo compilado en `:2567` |
 | `npx tsx e2e/shoulder.ts` | Lo mismo para el modo en tercera persona (prueba) |
+| `npx tsx e2e/training.ts` | Chrome completa el entrenamiento militar: correr, trepar y pelear |
+| `npx tsx e2e/opening.ts` | Cinemática inicial: empezar, omitir, volver a verla y no estorbar a los invitados |
+| `npx tsx e2e/voice.ts` | Dos ventanas de Chrome conectan el chat de voz con micrófonos simulados. Requiere `npm run build` |
 | `npm run e2e -- play` | Dos ventanas de Chrome juegan de verdad. Escenarios: `play`, `network`, `boss`, `invites`. Requiere `npm run build` y Google Chrome |
 
 ## Cómo está hecho
@@ -42,6 +47,15 @@ Abre `http://localhost:5174`. Para probar con un teléfono en la misma red, abre
 - El movimiento propio se predice con la misma función que usa el servidor y se corrige con cada estado recibido. Lo demás se interpola 100 ms atrás.
 - Si alguien se desconecta, la partida se pausa y su lugar se guarda `RECONNECT_SECONDS`. Funciona también al recargar la página.
 - La cámara, la reaparición, las vidas, las armas y los enemigos se ajustan en `shared/src/config.ts`.
+
+### Chat de voz
+
+En partidas de dos, cada jugador activa la voz en la sala o durante el juego (tecla **V** para silenciar). El micrófono solo se abre cuando el jugador lo pide.
+
+- El audio va **directo entre los dos navegadores** (WebRTC, cifrado). El servidor solo pasa los mensajes para conectarlos y no escucha ni guarda audio.
+- Por ser conexión directa, cada navegador conoce la dirección de red del otro. Por eso no se intercambia nada hasta que **ambos** la activan.
+- Los navegadores exigen **HTTPS** para el micrófono; `http://localhost` sirve, `http://192.168.x.x` no.
+- `VOICE_STUN_URLS` usa por omisión un servidor público de Google. En algunas redes (datos móviles, oficinas) no hay ruta directa y hace falta un servidor **TURN** propio: `VOICE_TURN_URLS` y `VOICE_TURN_SECRET`.
 
 ### Invitaciones
 

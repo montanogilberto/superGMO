@@ -56,11 +56,13 @@ export function TouchControls({ vm }: { vm: PlayVM }) {
     <div className="touch">
       <div className="stick" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}><div className="knob" ref={knob} /></div>
       <div className="pads" ref={pads}>
-        {vm.shoulder && <IonButton className="pad" fill="outline" {...hold('reload')}>{t('reload')}</IonButton>}
+        {vm.shoulder && <IonButton className="pad pad-reload" fill="outline" {...hold('reload')}>{t('reload')}</IonButton>}
         {vm.shoulder && <IonButton className="pad pad-grenade" fill="outline" disabled={!vm.me?.grenades} {...hold('grenade')}>{t('grenade')}</IonButton>}
-        <IonButton className="pad" fill="outline" {...hold('crouch')}>{t('crouch')}</IonButton>
-        <IonButton className="pad" fill="outline" {...hold('jump')}>{t('jump')}</IonButton>
-        <IonButton className="pad pad-fire" color="danger" {...hold('fire')}
+        <IonButton className="pad pad-prone" fill={vm.me?.prone ? 'solid' : 'outline'} color={vm.me?.prone ? 'warning' : undefined} aria-pressed={vm.me?.prone ?? false} data-testid="prone"
+          onPointerDown={(e: PointerEvent) => { e.preventDefault(); vm.toggleProne(); }}>{t('prone')}</IonButton>
+        <IonButton className="pad pad-crouch" fill="outline" {...hold('crouch')}>{t('crouch')}</IonButton>
+        <IonButton className="pad pad-jump" fill="outline" {...hold('jump')}>{t('jump')}</IonButton>
+        <IonButton className="pad pad-fire" fill="outline" {...hold('fire')}
           onPointerDown={(e: PointerEvent) => { hold('fire').onPointerDown(e); aiming.current = { id: e.pointerId, x: e.clientX, y: e.clientY }; }} onPointerMove={aimWhileFiring}>{t('fire')}</IonButton>
       </div>
     </div>

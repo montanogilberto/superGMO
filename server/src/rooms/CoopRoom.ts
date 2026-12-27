@@ -1,13 +1,14 @@
 import { CloseCode, Room, ServerError, type Client } from '@colyseus/core';
 import {
-  CLOSE, GameState, JUNGLE, MAX_PLAYERS, PlayerState, TICK_RATE, DT, characterOf,
-  type Fx, type GameMode, type InviteMessage, type Phase,
+  CLOSE, GameState, LEVELS, MAX_PLAYERS, PlayerState, TICK_RATE, DT, characterOf,
+  type Fx, type GameMode, type LevelId, type InviteMessage, type Phase,
 } from '@sgmo/shared';
 import type { GameEnv } from '../env.ts';
 import type { Account } from '../identity.ts';
 import type { InviteService } from '../InviteService.ts';
 import type { RoomQuota } from '../RoomQuota.ts';
 import { GameSim } from '../sim/GameSim.ts';
+import { voiceServers, voiceSignalOf, voiceStateOf } from '../voice.ts';
 
 const TICK_MS = 1000 / TICK_RATE;
 /** After a server hitch, simulate at most this much; the rest is dropped. */
@@ -15,7 +16,7 @@ const MAX_CATCHUP_TICKS = 5;
 
 export interface RoomDeps { env: GameEnv; invites: InviteService; quota: RoomQuota }
 /** Seat options are always written by app.ts, never by the browser: the public join routes are closed. */
-interface CreateOptions { solo?: boolean; mode?: GameMode }
+interface CreateOptions { solo?: boolean; mode?: GameMode; level?: LevelId }
 interface JoinOptions { grant?: string; name?: string; character?: unknown; account?: Account | null }
 
 export function cleanName(raw: unknown, fallback: string): string {
@@ -49,8 +50,9 @@ export class CoopRoom extends Room<{ state: GameState }> {
     void this.setPrivate(true);
     this.state.solo = options.solo === true;
     if (options.mode) this.state.mode = options.mode;
+    if (options.level) this.state.level = options.level;
     if (this.state.solo) this.maxClients = 1;
-    this.sim = new GameSim(this.state, JUNGLE, (fx) => this.fx.push(fx));
+    this.sim = new GameSim(this.state, LEVELS[this.state.level as LevelId], (fx) => this.fx.push(fx));
 
     this.onMessage('in', (client, raw) => { if (this.state.phase === 'playing') this.sim.pushInput(client.sessionId, raw); });
     this.onMessage('ready', (client, value) => {
@@ -70,6 +72,20 @@ export class CoopRoom extends Room<{ state: GameState }> {
     this.onMessage('invite:new', (client) => { if (this.isHost(client) && this.canInvite()) this.issueInvite(); });
     this.onMessage('invite:cancel', (client) => { if (this.isHost(client) && this.state.phase === 'lobby') this.cancelInvite('cancelled'); });
     this.onMessage('cancel', (client) => { if (this.isHost(client)) this.close(CLOSE.hostCancelled); });
+    this.onMessage('voice', (client, value) => {
+      const p = this.player(client);
+      if (!p || this.state.solo) return;
+      const next = voiceStateOf(value);
+      // Before the state says so, because the browser needs them to open the connection.
+      if (next && !p.voice) client.send('voice:servers', voiceServers(this.deps.env));
+      p.voice = next;
+    });
+    this.onMessage('voice:signal', (client, raw) => {
+      const signal = voiceSignalOf(raw);
+      if (!signal || !this.player(client)?.voice) return;
+      // Reveals network addresses, so it only reaches someone who also turned voice on.
+      for (const other of this.clients) if (other !== client && this.player(other)?.voice) other.send('voice:signal', signal);
+    });
     this.onMessage('*', () => { /* unknown messages are ignored */ });
 
     // Own accumulator over a monotonic clock: Colyseus' fixed timestep reads `room.clock`, which
@@ -111,6 +127,7 @@ export class CoopRoom extends Room<{ state: GameState }> {
     p.connection = 'RECONNECTING';
     p.ready = false;
     p.moving = false;
+    p.voice = ''; // a reloaded page has no microphone; one that kept it says so when it returns
     const inMatch = this.inMatch();
     const seconds = inMatch ? this.deps.env.reconnectSeconds : this.deps.env.lobbyReconnectSeconds;
     this.dropped.set(client.sessionId, this.state.tick + seconds * TICK_RATE);

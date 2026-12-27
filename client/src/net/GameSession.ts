@@ -1,5 +1,5 @@
 import { Client, CloseCode, type Room, type SeatReservation } from '@colyseus/sdk';
-import { CLOSE, type CharacterId, type Connection, type Fx, type GameState, type InputWire, type InviteMessage } from '@sgmo/shared';
+import { CLOSE, type CharacterId, type Connection, type Fx, type GameState, type InputWire, type InviteMessage, type VoiceServer, type VoiceSignal, type VoiceState } from '@sgmo/shared';
 import { GAME_SERVER_URL } from '../utils/appEnv';
 import { Store } from '../utils/store';
 import { toView, type GameView, type PlayerView } from './view';
@@ -27,6 +27,8 @@ class GameSession {
 
   onState: ((state: GameState) => void) | null = null;
   onFx: ((events: Fx[]) => void) | null = null;
+  onVoiceServers: ((servers: VoiceServer[]) => void) | null = null;
+  onVoiceSignal: ((signal: VoiceSignal) => void) | null = null;
 
   private room: GameRoom | null = null;
   private viewKey = '';
@@ -90,6 +92,8 @@ class GameSession {
         : { status: m.status });
     });
     room.onMessage('fx', (events: Fx[]) => this.onFx?.(events));
+    room.onMessage('voice:servers', (servers: VoiceServer[]) => this.onVoiceServers?.(servers));
+    room.onMessage('voice:signal', (signal: VoiceSignal) => this.onVoiceSignal?.(signal));
     room.onDrop(() => { this.connection.set('RECONNECTING'); this.refreshView(); });
     room.onReconnect(() => {
       this.lastMessage = performance.now();
@@ -130,7 +134,7 @@ class GameSession {
     if (view.phase === 'lobby') this.lastPlayers = view.players;
     else {
       // Someone who left mid-match stays on the HUD as DISCONNECTED.
-      for (const old of this.lastPlayers) if (!view.players.some((p) => p.slot === old.slot)) view.players.push({ ...old, connection: 'DISCONNECTED', status: 'out', hp: 0 });
+      for (const old of this.lastPlayers) if (!view.players.some((p) => p.slot === old.slot)) view.players.push({ ...old, connection: 'DISCONNECTED', status: 'out', hp: 0, voice: '' });
       view.players.sort((a, b) => a.slot - b.slot);
       this.lastPlayers = view.players;
     }
@@ -178,6 +182,8 @@ class GameSession {
 
   send(type: 'ready', value: boolean): void;
   send(type: 'character', value: CharacterId): void;
+  send(type: 'voice', value: VoiceState): void;
+  send(type: 'voice:signal', value: VoiceSignal): void;
   send(type: 'start' | 'rematch' | 'invite:new' | 'invite:cancel' | 'cancel'): void;
   send(type: string, value: unknown = null): void { this.room?.send(type, value); }
 

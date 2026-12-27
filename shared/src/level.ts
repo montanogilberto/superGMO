@@ -1,20 +1,25 @@
 import type { EnemyKind, PickupKind } from './config.ts';
 
 /** Solid box standing on the ground: centre (x, z), size (w, d) and height h. */
-export interface Box { x: number; z: number; w: number; d: number; h: number; look: 'crate' | 'ruin' | 'log' }
+export interface Box { x: number; z: number; w: number; d: number; h: number; look: 'crate' | 'ruin' | 'log' | 'ropes' | 'net';
+  /** Players go up its sides by pushing against them. Too high to jump. */
+  climb?: boolean }
 
 export interface Zone {
-  id: 'patrol' | 'generator' | 'ambush' | 'boss';
+  id: 'patrol' | 'generator' | 'ambush' | 'boss' | 'run' | 'climb' | 'fight';
   /** The zone starts when any player crosses this X. */
   triggerX: number;
   /** Nobody passes this X until the zone is cleared. */
   gateX: number;
   /** Each wave spawns when the previous one is nearly finished. */
   waves: EnemyKind[][];
+  /** Without enemies: the zone is cleared when every player still in the game has passed this X. */
+  finishX?: number;
   pickups: { kind: PickupKind; x: number; z: number }[];
 }
 
-export interface Level { id: string; length: number; halfWidth: number; spawnX: number; boxes: Box[]; zones: Zone[] }
+export type LevelId = 'jungle' | 'bootcamp';
+export interface Level { id: LevelId; length: number; halfWidth: number; spawnX: number; boxes: Box[]; zones: Zone[] }
 
 export const JUNGLE: Level = {
   id: 'jungle',
@@ -62,3 +67,41 @@ export const JUNGLE: Level = {
     },
   ],
 };
+
+const ACROSS = 14;
+/** Army training: run over the hurdles, climb the walls, then fight. */
+export const BOOTCAMP: Level = {
+  id: 'bootcamp',
+  length: 112,
+  halfWidth: 7,
+  spawnX: 3,
+  boxes: [
+    // Run: hurdles to jump, and walls to go around.
+    { x: 13, z: 0, w: 0.8, d: ACROSS, h: 0.8, look: 'log' },
+    { x: 18, z: 0, w: 0.8, d: ACROSS, h: 0.8, look: 'log' },
+    { x: 24, z: -2.5, w: 1, d: 9, h: 2.4, look: 'ruin' },
+    { x: 29, z: 2.5, w: 1, d: 9, h: 2.4, look: 'ruin' },
+    { x: 35, z: 0, w: 0.8, d: ACROSS, h: 0.8, look: 'log' },
+    // Climb: each one higher than the last.
+    { x: 50, z: 0, w: 1.2, d: ACROSS, h: 2.6, look: 'ropes', climb: true },
+    { x: 58, z: 0, w: 3, d: ACROSS, h: 3.2, look: 'net', climb: true },
+    { x: 67, z: 0, w: 1.2, d: ACROSS, h: 3.8, look: 'ropes', climb: true },
+    // Fight: cover.
+    { x: 84, z: -3, w: 2, d: 2, h: 1, look: 'crate' },
+    { x: 87, z: 3, w: 2, d: 2, h: 1, look: 'crate' },
+    { x: 94, z: 0, w: 1, d: 5, h: 0.8, look: 'log' },
+  ],
+  zones: [
+    { id: 'run', triggerX: 7, gateX: 42, finishX: 40, waves: [], pickups: [] },
+    { id: 'climb', triggerX: 44, gateX: 75, finishX: 73, waves: [], pickups: [] },
+    {
+      id: 'fight', triggerX: 80, gateX: 109,
+      waves: [['grunt', 'grunt'], ['grunt', 'gunner', 'grunt'], ['gunner', 'gunner', 'grunt', 'grunt']],
+      pickups: [{ kind: 'health', x: 78, z: 4 }],
+    },
+  ],
+};
+
+export const LEVELS: Record<LevelId, Level> = { jungle: JUNGLE, bootcamp: BOOTCAMP };
+/** Checks a choice coming from the network. */
+export function levelIdOf(raw: unknown): LevelId { return raw === 'bootcamp' ? 'bootcamp' : 'jungle'; }

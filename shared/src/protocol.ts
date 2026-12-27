@@ -1,6 +1,7 @@
 import type { InputWire } from './movement.ts';
 import type { CharacterId } from './characters.ts';
 import type { WeaponId } from './config.ts';
+import type { VoiceState } from './state.ts';
 
 /** One-off things that happened in a tick; state that persists lives in GameState. */
 export type Fx =
@@ -16,7 +17,7 @@ export type Fx =
   | { t: 'wave'; x: number; z: number; speed: number; max: number }
   | { t: 'hurt'; slot: number }
   | { t: 'pickup'; slot: number; kind: string }
-  | { t: 'bonus'; key: 'teamwork' | 'revive' | 'fullSquad' | 'zone'; points: number };
+  | { t: 'bonus'; key: 'teamwork' | 'revive' | 'fullSquad' | 'zone' | 'stage'; points: number };
 
 export interface ClientMessages {
   in: InputWire;
@@ -28,7 +29,20 @@ export interface ClientMessages {
   'invite:new': null;
   'invite:cancel': null;
   cancel: null;
+  voice: VoiceState;
+  'voice:signal': VoiceSignal;
 }
+
+/**
+ * What two browsers tell each other to open a direct audio connection (WebRTC). The server only passes it on.
+ * `call` identifies one attempt, so leftovers of an earlier one are ignored.
+ */
+export type VoiceSignal =
+  | { t: 'offer' | 'answer'; call: string; sdp: string }
+  | { t: 'ice'; call: string; candidate: string; mid: string | null; line: number | null };
+
+/** Sent as `voice:servers` to a player who turns voice on: helpers for finding a route to the other browser. */
+export interface VoiceServer { urls: string[]; username?: string; credential?: string }
 
 /** Sent to the host only. `ttlMs` is relative, so client clock skew doesn't matter. */
 export type InviteMessage =

@@ -11,12 +11,17 @@ export const PLAYER = {
   radius: 0.45,
   standHeight: 1.7,
   crouchHeight: 0.95,
+  /** Below the low shots of the gunners (0.45), so gunfire passes over whoever crawls. */
+  proneHeight: 0.4,
   muzzleStand: 1.15,
   muzzleCrouch: 0.6,
+  muzzleProne: 0.3,
   speed: 7,
   crouchSpeed: 3,
+  proneSpeed: 1.6,
   gravity: 28,
   jumpVelocity: 11,
+  climbSpeed: 2.6,
   maxHp: 100,
   lives: 3,
 } as const;
@@ -79,10 +84,10 @@ export const WEAPONS: Record<WeaponId, {
 export type GameMode = 'side' | 'shoulder';
 
 /** Ground speeds per mode. In `side` nobody sprints. */
-export interface MoveRules { walk: number; crouch: number; sprint: number }
+export interface MoveRules { walk: number; crouch: number; prone: number; sprint: number }
 export const MOVE: Record<GameMode, MoveRules> = {
-  side: { walk: PLAYER.speed, crouch: PLAYER.crouchSpeed, sprint: PLAYER.speed },
-  shoulder: { walk: 4.8, crouch: 2.4, sprint: 7.8 },
+  side: { walk: PLAYER.speed, crouch: PLAYER.crouchSpeed, prone: PLAYER.proneSpeed, sprint: PLAYER.speed },
+  shoulder: { walk: 4.8, crouch: 2.4, prone: 1.3, sprint: 7.8 },
 };
 
 /** Distance from the player's axis to the muzzle, and the steepest shot allowed (radians). */
