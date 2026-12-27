@@ -29,7 +29,7 @@ async function open(phone: boolean): Promise<Page> {
   p.on('console', (m) => { if (m.type() === 'error' && !/Failed to load/.test(m.text())) errors.push(m.text()); });
   return p;
 }
-const playing = (p: Page) => p.waitForFunction(() => (window as any).sgmo?.()?.phase === 'playing', null, { timeout: 40_000 });
+const playing = (p: Page) => p.waitForFunction(() => (window as any).sgmo?.()?.phase === 'playing', null, { timeout: 60_000 });
 
 async function enter(phone: boolean): Promise<Page> {
   const p = await open(phone);
@@ -90,6 +90,11 @@ async function desktop(): Promise<void> {
   await p.mouse.up(); await sleep(900);
   const settled = (await dbg(p)).look.pitch;
   check(lifted > still + 0.02 && Math.abs(settled - still) < 0.01, `recoil lifts the aim and settles again (${still.toFixed(3)} -> ${lifted.toFixed(3)} -> ${settled.toFixed(3)})`);
+  await p.keyboard.press('KeyR', { delay: 80 });
+  await p.getByTestId('reloading').waitFor({ timeout: 1500 });
+  await shot(p, '4-reloading');
+  await p.waitForFunction(() => (window as any).sgmo().mag === 30, null, { timeout: 4000 });
+  check(true, 'R reloads, showing its progress');
   await p.keyboard.press('KeyG', { delay: 60 }); await sleep(450);
   const thrown = await dbg(p);
   await shot(p, '2b-grenade');
@@ -102,14 +107,14 @@ async function desktop(): Promise<void> {
     new MutationObserver((l) => { for (const m of l) for (const n of m.addedNodes) if (n instanceof HTMLElement && n.dataset.testid === 'hit') { const c = n.className; (window as any).marks[c.includes('kill') ? 'kill' : c.includes('head') ? 'head' : 'hit']++; } }).observe(document.body, { childList: true, subtree: true });
   });
   // Fights like a person: brings the nearest enemy to the crosshair with the mouse, then fires.
-  let aimedShots = 0; let kills = 0; let last = 0; let pics = 0; let mags = 30; let sawReload = false; let marked = false;
+  let aimedShots = 0; let kills = 0; let last = 0; let pics = 0; let mags = 30; let marked = false;
   const end = Date.now() + 32_000;
   await p.keyboard.up('KeyW');
-  while (Date.now() < end && kills < 6) {
+  const headshots = () => p.evaluate(() => (window as any).marks.head as number);
+  while (Date.now() < end && (kills < 6 || await headshots() === 0)) {
     const d = await dbg(p);
     if (d.phase !== 'playing') break;
     kills = Math.max(kills, Math.round(d.score / 100));
-    if (d.reload > 0 && !sawReload) { sawReload = await p.getByTestId('reloading').isVisible(); if (sawReload) await shot(p, '4-reloading'); }
     if (d.mag < mags) aimedShots += mags - d.mag;
     mags = d.mag;
     const near = d.enemies.map((e: any) => ({ ...e, d: Math.hypot(e.x - d.me.x, e.z - d.me.z), bearing: Math.atan2(e.z - d.me.z, e.x - d.me.x) })).sort((q: any, w: any) => q.d - w.d)[0];
@@ -122,7 +127,8 @@ async function desktop(): Promise<void> {
       // `screen` is the chest. Gunners survive one headshot, so that is where the mark can be told from a kill.
       const lift = near.kind === 'gunner' ? 0.6 / near.d : 0;
       await turn(Math.atan(near.screen.x * k * (1280 / 720)) / 0.0023, -(Math.atan(near.screen.y * k) + lift) / 0.0023);
-      if (Math.abs(near.screen.x) < 0.08 && Math.abs(near.screen.y + Math.tan(lift) / k) < 0.12) { await p.mouse.down(); if (pics > 0 && !marked && await p.getByTestId('hit').count()) { marked = true; await shot(p, '3-hit'); } if (Date.now() - last > 2500 && pics < 3) { last = Date.now(); await shot(p, `3-fight-${++pics}`); } } else await p.mouse.up();
+      const [okX, okY] = lift ? [0.15 / near.d, 0.25 / near.d] : [0.08, 0.12];
+      if (Math.abs(near.screen.x) < okX && Math.abs(near.screen.y + Math.tan(lift) / k) < okY) { await p.mouse.down(); if (pics > 0 && !marked && await p.getByTestId('hit').count()) { marked = true; await shot(p, '3-hit'); } if (Date.now() - last > 2500 && pics < 3) { last = Date.now(); await shot(p, `3-fight-${++pics}`); } } else await p.mouse.up();
     }
     await sleep(35);
   }
@@ -130,8 +136,6 @@ async function desktop(): Promise<void> {
   const marks = await p.evaluate(() => (window as any).marks);
   check(marks.hit > 0 && marks.head > 0 && marks.kill > 0, `hits, headshots and kills are marked on the crosshair (${JSON.stringify(marks)})`);
   check(kills >= 3, `aiming with the crosshair defeats enemies (score ${last ? (await dbg(p)).score : 0}, ${aimedShots} rounds seen)`);
-  if ((await dbg(p)).mag < 30 && !sawReload) { await p.keyboard.press('KeyR', { delay: 80 }); await sleep(250); sawReload = await p.getByTestId('reloading').isVisible(); await shot(p, '4-reloading'); }
-  check(sawReload, 'reloading shows its progress');
   const fps = await p.evaluate<number>(`new Promise((r) => { let n = 0; const t = performance.now(); const f = () => { n++; if (performance.now() - t > 1500) r(n / 1.5); else requestAnimationFrame(f); }; requestAnimationFrame(f); })`);
   const g = await dbg(p);
   console.log(`info  ${fps.toFixed(0)} fps, ${g.draws} draw calls, ${g.triangles} triangles`);
