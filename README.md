@@ -24,6 +24,7 @@ Abre `http://localhost:5174`. Para probar con un teléfono en la misma red, abre
 | `npm test` | Reglas del juego, invitaciones, identidad y red con clientes reales de Colyseus (~80 s) |
 | `npm run build` | Compila cliente y servidor |
 | `npm start` | Sirve lo compilado en `:2567` |
+| `npx tsx e2e/shoulder.ts` | Lo mismo para el modo en tercera persona (prueba) |
 | `npm run e2e -- play` | Dos ventanas de Chrome juegan de verdad. Escenarios: `play`, `network`, `boss`, `invites`. Requiere `npm run build` y Google Chrome |
 
 ## Cómo está hecho

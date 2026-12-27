@@ -21,17 +21,23 @@ const errors: string[] = [];
 const dbg = (p: Page) => p.evaluate(() => (window as any).sgmo?.()) as Promise<any>;
 const shot = (p: Page, name: string) => p.screenshot({ path: `${OUT}/shoulder-${name}.png` });
 
-async function enter(phone: boolean): Promise<Page> {
+async function open(phone: boolean): Promise<Page> {
   const ctx = await browser.newContext(phone ? { viewport: { width: 844, height: 390 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } : { viewport: { width: 1280, height: 720 } });
   await ctx.addInitScript(() => localStorage.setItem('sgmo.debug', '1'));
   const p = await ctx.newPage();
   p.on('pageerror', (e) => errors.push(e.message));
   p.on('console', (m) => { if (m.type() === 'error' && !/Failed to load/.test(m.text())) errors.push(m.text()); });
+  return p;
+}
+const playing = (p: Page) => p.waitForFunction(() => (window as any).sgmo?.()?.phase === 'playing', null, { timeout: 40_000 });
+
+async function enter(phone: boolean): Promise<Page> {
+  const p = await open(phone);
   await p.goto(URL_);
   await p.getByTestId('mode-shoulder').click();
   await shot(p, phone ? 'phone-0-menu' : '0-menu');
   await p.getByTestId('menu-solo').click();
-  await p.waitForFunction(() => (window as any).sgmo?.()?.phase === 'playing', null, { timeout: 40_000 });
+  await playing(p);
   return p;
 }
 
@@ -127,8 +133,31 @@ async function onPhone(): Promise<void> {
   await touch('touchEnd', []);
 }
 
+async function together(): Promise<void> {
+  const on = (p: Page, t: string) => p.locator(`.ion-page:not(.ion-page-hidden) [data-testid="${t}"]`);
+  const [host, guest] = [await open(false), await open(false)];
+  await host.goto(URL_);
+  await host.getByTestId('mode-shoulder').click();
+  await host.getByTestId('menu-online').click();
+  const code = await host.getByTestId('invite-code').innerText();
+  await guest.goto(`${URL_}/join`);
+  await guest.locator('[data-testid="code-input"] input').fill(code);
+  await on(guest, 'join').click();
+  await on(guest, 'lobby-mode').waitFor();
+  await on(guest, 'ready').click(); await on(host, 'ready').click();
+  await host.waitForFunction(() => document.querySelectorAll('[data-ready="true"]').length === 2);
+  await on(host, 'start').click();
+  await Promise.all([playing(host), playing(guest)]);
+  await guest.keyboard.down('KeyW'); await sleep(1200); await guest.keyboard.up('KeyW'); await sleep(400);
+  const [h, g] = await Promise.all([dbg(host), dbg(guest)]);
+  check(h.mode === 'shoulder' && g.mode === 'shoulder', 'two players: the guest gets the mode the host chose');
+  const mate = h.players.find((q: any) => q.slot === 1);
+  check(mate.x > h.me.x + 4 && Math.abs(mate.x - g.me.x) < 0.5, 'two players: each moves alone and both agree on where');
+  await shot(host, 'coop-host');
+}
+
 try {
-  await Promise.all([desktop(), onPhone()]);
+  await Promise.all([desktop(), onPhone(), together()]);
 } catch (e) {
   check(false, `crashed: ${(e as Error).message.split('\n').slice(0, 3).join(' ')}`);
   for (const c of browser.contexts()) for (const p of c.pages()) await shot(p, 'crash').catch(() => undefined);

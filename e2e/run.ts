@@ -66,7 +66,7 @@ async function start(p1: Page, p2: Page) {
   await visible(p2, 'ready').click();
   await p1.waitForFunction(() => document.querySelectorAll('[data-ready="true"]').length === 2);
 }
-const inGame = async (...ps: Page[]) => { for (const p of ps) await p.waitForFunction(() => (window as any).sgmo?.()?.phase === 'playing', null, { timeout: 15000 }); };
+const inGame = async (...ps: Page[]) => { for (const p of ps) await p.waitForFunction(() => (window as any).sgmo?.()?.phase === 'playing', null, { timeout: 40_000 }); }; // the game itself may prepare its shaders for up to 30 s
 
 try {
   if (scenario === 'play') {
@@ -121,8 +121,10 @@ try {
     const ids = (d: any) => d.enemies.map((e: any) => e.key).sort().join();
     let [d1, d2] = await Promise.all([dbg(p1), dbg(p2)]);
     const comparable = () => d1.tick === d2.tick && d1.enemies.length + d2.enemies.length > 0;
-    for (const end = Date.now() + 10_000; !comparable() && Date.now() < end;) {
-      if (d1.enemies.length + d2.enemies.length === 0) await Promise.all([p1, p2].map((p) => p.keyboard.press('KeyD', { delay: 400 }))); // walk on to the next ones, together: they can't get far apart
+    for (const end = Date.now() + 15_000; !comparable() && Date.now() < end;) {
+      if (d1.enemies.length + d2.enemies.length === 0) await Promise.all([p1, p2].map(async (p) => { // walk on to the next ones, over the log in the way
+        await p.keyboard.down('KeyD'); await p.keyboard.press('Space', { delay: 80 }); await sleep(500); await p.keyboard.up('KeyD');
+      }));
       else await sleep(40);
       [d1, d2] = await Promise.all([dbg(p1), dbg(p2)]);
     }
