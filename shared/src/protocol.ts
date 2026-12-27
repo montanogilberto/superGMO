@@ -1,5 +1,7 @@
 import type { InputWire } from './movement.ts';
 import type { WeaponId } from './config.ts';
+import type { Mission } from './level.ts';
+import type { Reward } from './progress.ts';
 
 /** One-off things that happened in a tick; state that persists lives in GameState. */
 export type Fx =
@@ -8,6 +10,8 @@ export type Fx =
   | { t: 'end'; id: number; x: number; y: number; z: number; hit: 'enemy' | 'player' | 'wall' }
   | { t: 'boom'; x: number; y: number; z: number; size: number }
   | { t: 'wave'; x: number; z: number; speed: number; max: number }
+  /** The ground is marked now and blows up after `delay` seconds. */
+  | { t: 'blast'; x: number; z: number; r: number; delay: number; look: string }
   | { t: 'hurt'; slot: number }
   | { t: 'pickup'; slot: number; kind: string }
   | { t: 'bonus'; key: 'teamwork' | 'revive' | 'fullSquad' | 'zone'; points: number };
@@ -17,6 +21,12 @@ export interface ClientMessages {
   ready: boolean;
   start: null;
   rematch: null;
+  /** Host, in the lobby: which level to play. */
+  mission: Mission;
+  /** Host, after a victory: play the level that follows. */
+  next: null;
+  /** The level (`Level.id`) is on this player's screen. */
+  loaded: string;
   latency: number;
   'invite:new': null;
   'invite:cancel': null;
@@ -28,7 +38,10 @@ export type InviteMessage =
   | { status: 'open'; token: string; code: string; ttlMs: number; baseUrl: string | null }
   | { status: 'cancelled' | 'expired' | 'used' };
 
+/** Sent to each player after a victory. `token` is the signed progress to keep and present next time. */
+export interface ProgressMessage { token: string; reward: Reward }
+
 /** WebSocket close codes used by the game (application range). */
 export const CLOSE = { hostCancelled: 4300, sessionExpired: 4301, hostLeft: 4302 } as const;
 
-export type ApiErrorCode = 'INVITE_INVALID' | 'INVITE_EXPIRED' | 'INVITE_USED' | 'INVITE_CANCELLED' | 'ROOM_FULL' | 'ROOM_GONE' | 'RATE_LIMITED' | 'SERVER_BUSY' | 'TOO_MANY_ROOMS' | 'AUTH_REQUIRED' | 'AUTH_INVALID' | 'BAD_REQUEST' | 'SERVER_ERROR';
+export type ApiErrorCode = 'INVITE_INVALID' | 'INVITE_EXPIRED' | 'INVITE_USED' | 'INVITE_CANCELLED' | 'ROOM_FULL' | 'ROOM_GONE' | 'RATE_LIMITED' | 'SERVER_BUSY' | 'TOO_MANY_ROOMS' | 'LEVEL_LOCKED' | 'PROGRESS_INVALID' | 'AUTH_REQUIRED' | 'AUTH_INVALID' | 'BAD_REQUEST' | 'SERVER_ERROR';

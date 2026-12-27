@@ -75,14 +75,8 @@ export const WEAPONS: Record<WeaponId, {
   laser: { damage: 24, cooldown: 0.24, speed: 42, ttl: 0.6, pellets: 1, arc: 0, pierce: true, ammo: 60 },
 };
 
-export type EnemyKind = 'grunt' | 'gunner' | 'drone' | 'generator' | 'boss';
-export const ENEMIES: Record<EnemyKind, { hp: number; radius: number; height: number; speed: number; score: number }> = {
-  grunt: { hp: 30, radius: 0.5, height: 1.7, speed: 3.8, score: 100 },
-  gunner: { hp: 45, radius: 0.5, height: 1.7, speed: 2.6, score: 150 },
-  drone: { hp: 30, radius: 0.6, height: 0.8, speed: 3.2, score: 150 },
-  generator: { hp: 420, radius: 1.3, height: 3, speed: 0, score: 500 },
-  boss: { hp: 4800, radius: 2, height: 4.6, speed: 2.2, score: 5000 },
-};
+/** Key of ENEMIES (see worlds/). */
+export type EnemyKind = string;
 /** Enemy health multiplier when only one player is in the fight. */
 export const SOLO_HP_FACTOR = 0.6;
 

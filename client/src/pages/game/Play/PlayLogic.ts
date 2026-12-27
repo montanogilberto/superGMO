@@ -1,9 +1,10 @@
 import { useIonRouter, useIonViewDidEnter, useIonViewWillLeave } from '@ionic/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Fx } from '@sgmo/shared';
+import { levelUnlocked, nextMission, type Fx } from '@sgmo/shared';
 import type { GameEngine } from '../../../game/GameEngine';
-import { useT } from '../../../i18n/useT';
+import { useT, useWorldText } from '../../../i18n/useT';
 import { session } from '../../../net/GameSession';
+import { campaign } from '../../../utils/progress';
 import { settings } from '../../../utils/settings';
 import { useStore } from '../../../utils/store';
 import { useNotify } from '../../../utils/useNotify';
@@ -20,7 +21,12 @@ export function usePlay() {
   const stage = useRef<HTMLDivElement>(null);
   const engine = useRef<GameEngine | null>(null);
   const [visible, setVisible] = useState(false);
-  const [loaded, setLoaded] = useState(false);
+  /** Id of the level on screen. */
+  const [loaded, setLoaded] = useState<string | null>(null);
+  const [asked, setAsked] = useState<'next' | 'again' | null>(null);
+  const reward = useStore(session.reward);
+  const { progress } = useStore(campaign);
+  const worldText = useWorldText();
   const [failed, setFailed] = useState(false);
   const [bonuses, setBonuses] = useState<Bonus[]>([]);
   const [leaving, setLeaving] = useState(false);
@@ -33,24 +39,27 @@ export function usePlay() {
   useIonViewWillLeave(() => setVisible(false));
 
   // Ionic keeps pages mounted: the engine (GPU, loop, listeners) lives only while the page is on screen.
-  const hasState = view !== null;
+  // It is built again for every level: each one is another scene, maybe from another world.
+  const world = view?.world; const level = view?.level; const phase = view?.phase;
+  const missionId = world && level ? `${world}-${level}` : null;
   useEffect(() => {
-    if (!visible || !hasState || !stage.current) return;
+    if (!visible || !world || !level || !stage.current) return;
+    const mission = { world, level };
     const host = stage.current;
     let cancelled = false;
     let stop = () => { cancelled = true; };
     // The 3D engine is most of the download, so the menu and the invitation page don't wait for it.
     void import('../../../game/GameEngine').then(async ({ GameEngine }) => {
-      await GameEngine.load(settings.get().quality);
+      const module = await GameEngine.load(settings.get().quality, mission);
       if (cancelled) return;
       const game = new GameEngine(host, {
         get state() { return session.state; }, get sessionId() { return session.sessionId; },
         online: () => session.connection.get() === 'CONNECTED', sendInput: (i) => session.sendInput(i),
-      }, settings.get().quality);
+      }, settings.get().quality, mission, module);
       engine.current = game;
       void game.ready.then(() => {
         if (cancelled) return;
-        setLoaded(true);
+        setLoaded(`${world}-${level}`);
         if (new URLSearchParams(location.search).has('debug') || localStorage.getItem('sgmo.debug')) Object.assign(window, { sgmo: () => game.debug(), sgmoEngine: game });
       });
       session.onState = (s) => game.onState(s);
@@ -65,19 +74,31 @@ export function usePlay() {
       };
       let closePanel = () => {};
       if (new URLSearchParams(location.search).has('debug')) void import('../../../game/debugPanel').then((m) => { if (!cancelled) closePanel = m.openDebugPanel(game); });
-      stop = () => { cancelled = true; closePanel(); session.onState = null; session.onFx = null; engine.current = null; setLoaded(false); game.dispose(); };
+      stop = () => { cancelled = true; closePanel(); session.onState = null; session.onFx = null; engine.current = null; setLoaded(null); game.dispose(); };
     }).catch((e: unknown) => { console.error('[game] could not start', e); setFailed(true); });
     return () => stop();
-  }, [visible, hasState]);
+  }, [visible, world, level]);
+
+  // Nobody moves until both screens show the level.
+  const ready = loaded !== null && loaded === missionId;
+  useEffect(() => { if (loaded && ready && phase === 'loading' && connection === 'CONNECTED') session.send('loaded', loaded); }, [ready, phase, connection, loaded]);
+  useEffect(() => { if (phase !== 'victory' && phase !== 'gameover') setAsked(null); }, [phase]);
 
   const press = useCallback((key: 'jump' | 'crouch' | 'fire', down: boolean) => { if (engine.current) engine.current.input.touch[key] = down; }, []);
   const steer = useCallback((mx: number, mz: number) => { const touch = engine.current?.input.touch; if (touch) { touch.mx = mx; touch.mz = mz; } }, []);
   const leave = () => { setLeaving(true); void session.leave(); };
 
+  const me = view?.players.find((p) => p.me);
+  const following = world && level ? nextMission({ world, level }) : null;
+  const ask = (what: 'next' | 'again') => { setAsked(what); session.send(what === 'next' ? 'next' : 'rematch'); };
   return {
-    t, view, connection, stage, failed, loaded, bonuses, leaving, press, steer,
-    me: view?.players.find((p) => p.me), mate: view?.players.find((p) => !p.me),
-    again: () => session.send('rematch'), leave, askLeave: () => notify.confirm('confirmLeave', leave),
+    t, view, connection, stage, failed, loaded: ready, bonuses, reward, progress, asked, worldText,
+    text: world ? worldText(world) : null,
+    /** The level that comes next, when this player may start it. */
+    following: following && me?.host && levelUnlocked(progress, following) ? following : null,
+    lastLevel: following === null, leaving, press, steer,
+    me, mate: view?.players.find((p) => !p.me),
+    again: () => ask('again'), next: () => ask('next'), leave, askLeave: () => notify.confirm('confirmLeave', leave),
   };
 }
 export type PlayVM = ReturnType<typeof usePlay>;

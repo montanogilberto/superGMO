@@ -5,7 +5,7 @@ import { ShaderChunk, type Vector3 } from 'three';
  * backs away (upright phones). Thicker near the ground, warmer towards the sun.
  * It reuses the standard `Fog` object: `near` = where it starts behind z = 0, `far` = depth at which it has covered 63%.
  */
-export function installDepthFog(sun: Vector3): void {
+export function installDepthFog(sun: Vector3, warmth: readonly [number, number, number]): void {
   ShaderChunk.fog_pars_vertex = /* glsl */`
 #ifdef USE_FOG
   varying vec3 vFogWorld;
@@ -28,6 +28,6 @@ export function installDepthFog(sun: Vector3): void {
   float fogRise = max(0.0, vFogWorld.y - fogBehind * 0.12);
   float fogAmount = 1.0 - exp(-fogBehind / fogFar * mix(0.6, 1.25, exp(-fogRise * 0.35)));
   float fogSun = pow(max(0.0, dot(normalize(vFogWorld - cameraPosition), vec3(${sun.toArray().map((v) => v.toFixed(4)).join(', ')}))), 3.0);
-  gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor + vec3(0.55, 0.38, 0.14) * fogSun, fogAmount);
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor + vec3(${warmth.map((v) => v.toFixed(3)).join(', ')}) * fogSun, fogAmount);
 #endif`;
 }

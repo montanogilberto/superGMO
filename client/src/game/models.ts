@@ -2,7 +2,7 @@ import {
   BoxGeometry, CapsuleGeometry, CircleGeometry, ConeGeometry, CylinderGeometry, DodecahedronGeometry, Group, IcosahedronGeometry, Mesh, MeshBasicMaterial,
   MeshStandardMaterial, OctahedronGeometry, RingGeometry, SphereGeometry, TorusGeometry, type BufferGeometry, type Material, type Object3D,
 } from 'three';
-import type { EnemyKind, PickupKind } from '@sgmo/shared';
+import type { PickupKind } from '@sgmo/shared';
 
 export const SLOT_COLORS = [0x3b8cff, 0xff4d4d] as const;
 
@@ -53,8 +53,8 @@ export function makeRifle(accent: number): Group {
   return gun;
 }
 
-/** Two-legged fighter facing +X, feet at y = 0. Used by grunts, gunners and the second player. */
-export function humanoid(c: { suit: number; vest: number; skin: number; accent: number; gun: boolean; bulk?: number }): Actor {
+/** Two-legged fighter facing +X, feet at y = 0. Every world dresses it in its own way. */
+export function humanoid(c: { suit: number; vest: number; skin: number; accent: number; gun: boolean; bulk?: number; /** Adds hats, tanks, armour... to the moving parts. */ dress?: (on: { torso: Group; head: Mesh; armR: Group }) => void }): Actor {
   const root = new Group();
   const body = new Group();
   root.add(body);
@@ -95,6 +95,8 @@ export function humanoid(c: { suit: number; vest: number; skin: number; accent: 
     torso.add(gun);
   }
 
+  c.dress?.({ torso, head, armR });
+
   const flash = flasher(root);
   let lean = 0;
   return {
@@ -119,7 +121,7 @@ export function humanoid(c: { suit: number; vest: number; skin: number; accent: 
   };
 }
 
-function drone(): Actor {
+export function drone(): Actor {
   const root = new Group();
   const shell = mat(0x4a5560, { metal: 0.6, rough: 0.4 });
   part(root, new SphereGeometry(0.42, 10, 8), shell, 0, 0.4, 0).scale.y = 0.65;
@@ -136,7 +138,7 @@ function drone(): Actor {
   };
 }
 
-function generator(): Actor {
+export function generator(): Actor {
   const root = new Group();
   const steel = mat(0x59636b, { metal: 0.6, rough: 0.45 });
   part(root, new CylinderGeometry(1.3, 1.5, 0.5, 8), steel, 0, 0.25, 0);
@@ -149,7 +151,7 @@ function generator(): Actor {
 }
 
 /** Warm pulse for something so big, and hit so often, that `flasher` would keep it white. Its lamps keep their own colour. */
-function softFlasher(root: Object3D) {
+export function softFlasher(root: Object3D) {
   const mats = new Set<MeshStandardMaterial>();
   root.traverse((o) => { if (o instanceof Mesh && o.material instanceof MeshStandardMaterial && o.material.emissiveIntensity <= 1) mats.add(o.material); });
   for (const m of mats) m.emissive.setHex(0xffb890);
@@ -162,7 +164,7 @@ function softFlasher(root: Object3D) {
 }
 
 /** The Iron Colossus: an ape-shaped machine. */
-function boss(): Actor {
+export function colossus(): Actor {
   const root = new Group();
   const body = new Group();
   root.add(body);
@@ -213,15 +215,6 @@ function boss(): Actor {
   };
 }
 
-export function makeEnemy(kind: EnemyKind): Actor {
-  switch (kind) {
-    case 'grunt': return humanoid({ suit: 0x5a2f2a, vest: 0x8a3b2a, skin: 0x8b7d62, accent: 0xffb020, gun: false, bulk: 1.1 });
-    case 'gunner': return humanoid({ suit: 0x3a3550, vest: 0x5d4f8f, skin: 0x8b7d62, accent: 0xd070ff, gun: true });
-    case 'drone': return drone();
-    case 'generator': return generator();
-    case 'boss': return boss();
-  }
-}
 
 const PICKUP_COLORS: Record<PickupKind, number> = { health: 0x4dff88, spread: 0xffb020, laser: 0x4de1ff, life: 0xff6fb5 };
 export function makePickup(kind: PickupKind): Group {

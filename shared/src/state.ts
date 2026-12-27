@@ -1,7 +1,7 @@
 import { schema, t, type SchemaType } from '@colyseus/schema';
 import type { EnemyKind, PickupKind, WeaponId } from './config.ts';
 
-export type Phase = 'lobby' | 'playing' | 'suspended' | 'resuming' | 'gameover' | 'victory';
+export type Phase = 'lobby' | 'loading' | 'playing' | 'suspended' | 'resuming' | 'gameover' | 'victory';
 export type PlayerStatus = 'alive' | 'downed' | 'respawning' | 'out';
 export type Connection = 'CONNECTING' | 'CONNECTED' | 'RECONNECTING' | 'DISCONNECTED';
 export type EnemyAnim = 'idle' | 'move' | 'windup' | 'attack';
@@ -59,6 +59,9 @@ export type PickupState = SchemaType<typeof PickupState>;
 export const GameState = schema({
   phase: t.string().default('lobby'),
   solo: t.boolean().default(false),
+  /** The level both players are in, or that the host has chosen in the lobby. */
+  world: t.string().default('jungle'),
+  level: t.uint8().default(1),
   /** Advances every server tick in every phase: it is the clock for interpolation. */
   tick: t.uint32().default(0),
   score: t.uint32().default(0),
@@ -70,7 +73,8 @@ export const GameState = schema({
   zoneTotal: t.uint16().default(0),
   minX: t.float32().default(0),
   maxX: t.float32().default(0),
-  /** Seconds left to reconnect (suspended) or until play resumes (resuming). */
+  /** Seconds left to reconnect (suspended) or until play resumes (resuming).
+   *  Loading: longest wait for a slow player. */
   countdown: t.float32().default(0),
   players: t.map(PlayerState),
   enemies: t.map(EnemyState),

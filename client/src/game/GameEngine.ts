@@ -1,53 +1,50 @@
 import { Group, HalfFloatType, PCFShadowMap, PerspectiveCamera, Plane, Raycaster, Scene, SRGBColorSpace, Vector2, Vector3, UnsignedByteType, WebGLRenderer, WebGLRenderTarget, ACESFilmicToneMapping } from 'three';
 import {
-  DT, ENEMIES, JUNGLE, NET, PLAYER, TICK_RATE, WEAPONS, decodeInput, encodeInput,
-  type EnemyKind, type Fx, type GameState, type PickupKind, type PlayerState, type WeaponId,
+  DT, NET, PLAYER, TICK_RATE, WEAPONS, decodeInput, encodeInput,
+  enemyDef, levelOf, type Fx, type Level, type Mission, type GameState, type PickupKind, type PlayerState, type WeaponId,
 } from '@sgmo/shared';
 import type { settings as Settings } from '../utils/settings';
 import { CameraRig } from './camera';
-import { ContactSpots } from './contact';
 import { Effects } from './effects';
 import { Glow, installGlowMask } from './Glow';
 import { GpuTimer } from './GpuTimer';
 import { graphicsFor, textureSizeFor, type Graphics } from './graphics';
 import { Input } from './Input';
 import { ServerClock, Track } from './interpolation';
-import { buildLighting, type Lighting } from './lighting';
-import { hitFlash as enemyFlash, makeEnemy, makeMarker, makePickup, type Actor } from './models';
+import { hitFlash as enemyFlash, makeMarker, makePickup, type Actor } from './models';
 import { loadPlayers, makePlayer } from './players';
 import { Predictor } from './Predictor';
 import { Sound } from './Sound';
-import { loadSurfaces, Surfaces } from './surfaces';
-import { buildWorld, type World } from './world';
+import { WorldManager } from './WorldManager';
+import type { WorldModule } from './worldModule';
 
-/** What the engine needs from the network layer. */
 /** Tangent of half the horizontal view angle, at least. */
 const MIN_HALF_WIDTH = 0.37;
 
 installGlowMask();
 
+/** What the engine needs from the network layer. */
 export interface Link { readonly state: GameState | null; readonly sessionId: string; readonly online: () => boolean; sendInput(i: ReturnType<typeof encodeInput>): void }
 
 interface PlayerNode { actor: Actor; marker: ReturnType<typeof makeMarker>; track: Track; slot: number }
-interface EnemyNode { actor: Actor; track: Track; hp: number }
+interface EnemyNode { actor: Actor; track: Track; hp: number; boss: boolean; radius: number }
 
 /** Draws the synchronized state and turns the player's input into messages. Decides nothing about the rules. */
 export class GameEngine {
   readonly input: Input;
-  readonly sound = new Sound();
+  readonly sound: Sound;
+  /** The level on screen. */
+  readonly level: Level;
   readonly graphics: Graphics;
   readonly gpu: GpuTimer;
   private readonly renderer: WebGLRenderer;
   private readonly scene = new Scene();
   private readonly camera = new PerspectiveCamera(45, 1, 0.1, 260);
   private readonly rig = new CameraRig(this.camera);
-  private readonly lighting: Lighting;
-  private readonly surfaces: Surfaces;
-  private readonly world: World;
-  private readonly spots: ContactSpots;
+  private readonly world: WorldManager;
   private readonly fx: Effects;
   private readonly glow = new Glow();
-  private readonly predictor = new Predictor(JUNGLE);
+  private readonly predictor: Predictor;
   private readonly clock = new ServerClock();
   private readonly players = new Map<string, PlayerNode>();
   private readonly enemies = new Map<string, EnemyNode>();
@@ -66,9 +63,12 @@ export class GameEngine {
   private readonly host: HTMLElement;
   private readonly link: Link;
 
-  constructor(host: HTMLElement, link: Link, quality: ReturnType<typeof Settings.get>['quality']) {
+  constructor(host: HTMLElement, link: Link, quality: ReturnType<typeof Settings.get>['quality'], mission: Mission, module: WorldModule) {
     this.host = host;
     this.link = link;
+    this.level = levelOf(mission);
+    this.predictor = new Predictor(this.level);
+    this.sound = new Sound(module.music);
     const g = this.graphics = graphicsFor(quality);
     // With a float buffer the renderer tone-maps once, after everything is drawn.
     this.renderer = new WebGLRenderer({ antialias: g.antialias, powerPreference: 'high-performance', outputBufferType: g.hdr ? HalfFloatType : UnsignedByteType });
@@ -80,11 +80,11 @@ export class GameEngine {
     this.renderer.toneMapping = ACESFilmicToneMapping;
     host.append(this.renderer.domElement);
     this.gpu = new GpuTimer(this.renderer.getContext() as WebGL2RenderingContext);
-    this.lighting = buildLighting(this.scene, this.renderer, g);
-    this.spots = new ContactSpots(this.scene, JUNGLE.boxes);
-    this.surfaces = new Surfaces(g.textureSize, Math.min(8, this.renderer.capabilities.getMaxAnisotropy()));
-    this.world = buildWorld(this.scene, JUNGLE, g, this.surfaces);
     this.fx = new Effects(this.scene, g.lamps);
+    this.world = new WorldManager(this.scene, this.renderer, this.level, mission.world, module, g, {
+      pulse: (h) => { if (Math.abs(h.x - this.predictor.now.x) < 16) this.sound.play('vent'); },
+      land: (x, z, r) => { this.fx.explode(x, 0.3, z, r * 0.8); this.sound.play('boom'); },
+    });
     this.applyGraphics();
     this.input = new Input(this.renderer.domElement);
     this.resize = new ResizeObserver(() => this.fit());
@@ -102,6 +102,11 @@ export class GameEngine {
   /** The graphics driver takes seconds to build the shaders the first time. Done in the background, or the page would freeze on the first frame. */
   private async compileShaders(): Promise<void> {
     const { hdr, antialias } = this.graphics;
+    // Every enemy of this world once, unseen, so the first one of each kind does not freeze the game.
+    const cast = new Group();
+    cast.visible = false;
+    for (const kind of Object.keys(this.world.module.enemies)) cast.add(this.world.makeEnemy(kind).root);
+    this.scene.add(cast);
     // Shaders differ depending on where they draw, so stand in for the renderer's own HDR buffer.
     const target = hdr ? new WebGLRenderTarget(1, 1, { type: HalfFloatType, samples: antialias ? 4 : 0 }) : null;
     this.renderer.setRenderTarget(target);
@@ -112,7 +117,10 @@ export class GameEngine {
   }
 
   /** Downloads what must be ready before the first frame. */
-  static async load(quality: ReturnType<typeof Settings.get>['quality']): Promise<void> { await Promise.all([loadPlayers(), loadSurfaces(textureSizeFor(quality))]); }
+  static async load(quality: ReturnType<typeof Settings.get>['quality'], { world }: Mission): Promise<WorldModule> {
+    const [module] = await Promise.all([WorldManager.load(world, textureSizeFor(quality)), loadPlayers()]);
+    return module;
+  }
 
   dispose(): void {
     cancelAnimationFrame(this.frame);
@@ -121,8 +129,7 @@ export class GameEngine {
     this.sound.dispose();
     removeEventListener('pointerdown', this.sound.unlock);
     removeEventListener('keydown', this.sound.unlock);
-    this.lighting.dispose();
-    this.surfaces.dispose();
+    this.world.dispose();
     this.glow.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
@@ -131,13 +138,11 @@ export class GameEngine {
 
   /** Call after changing `graphics`. */
   applyGraphics(): void {
-    this.lighting.apply(this.graphics); this.surfaces.apply(this.graphics); this.world.apply(this.graphics); this.fx.apply(this.graphics);
-    const { contact, shadowMap, shadows, glow, hitFlash, hdr } = this.graphics;
+    this.world.apply(this.graphics); this.fx.apply(this.graphics);
+    const { glow, hitFlash, hdr } = this.graphics;
     enemyFlash.strength = hitFlash.on ? hitFlash.intensity : 0;
     this.glow.strength = glow.intensity;
     if (hdr) this.renderer.setEffects(glow.on && glow.intensity > 0 ? [this.glow] : []);
-    // Without sun shadows the spot is the only thing that ties a character to the ground.
-    this.spots.strength = contact.on ? contact.intensity * (shadowMap > 0 && shadows.on ? 0.75 : 0.9) : 0;
   }
 
   private fit(): void {
@@ -174,7 +179,8 @@ export class GameEngine {
     s.enemies.forEach((e, key) => {
       let node = this.enemies.get(key);
       if (!node) {
-        node = { actor: makeEnemy(e.kind as EnemyKind), track: new Track(), hp: e.hp };
+        const { brain, radius } = enemyDef(e.kind);
+        node = { actor: this.world.makeEnemy(e.kind), track: new Track(), hp: e.hp, boss: brain === 'boss', radius };
         this.scene.add(node.actor.root);
         this.enemies.set(key, node);
       }
@@ -193,7 +199,9 @@ export class GameEngine {
     });
     for (const [key, g] of this.pickups) if (!s.pickups.has(key)) { this.scene.remove(g); this.pickups.delete(key); }
 
-    this.world.setGate(s.zoneActive && s.zone < JUNGLE.zones.length - 1 ? JUNGLE.zones[s.zone]!.gateX : null);
+    const { zones } = this.level;
+    this.world.setGate(s.zoneActive && s.zone < zones.length - 1 ? zones[s.zone]!.gateX : null);
+    this.sound.tension = !s.zoneActive || s.phase !== 'playing' ? 0 : zones[s.zone]?.id === 'boss' ? 2 : 1;
   }
 
   onFx(events: Fx[]): void {
@@ -212,6 +220,7 @@ export class GameEngine {
       case 'end': this.fx.endShot(e.id, e.x, e.y, e.z, e.hit); break;
       case 'boom': this.fx.explode(e.x, e.y, e.z, e.size); this.sound.play(e.size > 3 ? 'bigBoom' : 'boom'); break;
       case 'wave': this.fx.shockwave(e.x, e.z, e.speed, e.max); this.sound.play('wave'); break;
+      case 'blast': this.world.strike(e); this.sound.play('falling'); break;
       case 'hurt': {
         for (const n of this.players.values()) if (n.slot === e.slot) n.actor.flash();
         if (e.slot === this.me()?.slot) { this.fx.shake = Math.min(1, this.fx.shake + 0.35); this.sound.play('hurt'); }
@@ -285,7 +294,7 @@ export class GameEngine {
     let best: number | null = null;
     let min = 22;
     s.enemies.forEach((e) => {
-      const d = Math.hypot(e.x - x, e.z - z) - ENEMIES[e.kind as EnemyKind].radius;
+      const d = Math.hypot(e.x - x, e.z - z) - enemyDef(e.kind).radius;
       if (d < min) { min = d; best = Math.atan2(e.z - z, e.x - x); }
     });
     return best;
@@ -297,7 +306,7 @@ export class GameEngine {
     const tick = this.clock.tickAt(now) - (NET.interpolationMs / 1000) * TICK_RATE;
     const framed: { x: number; z: number }[] = [];
 
-    this.spots.begin();
+    this.world.spots.begin();
     s.players.forEach((p, key) => {
       const node = this.players.get(key);
       if (!node) return;
@@ -309,7 +318,7 @@ export class GameEngine {
       const { root } = node.actor;
       root.visible = !gone && !(p.invulnerable && Math.floor(time * 12) % 2 === 0);
       node.marker.root.visible = !gone;
-      if (!gone) this.spots.put(pose.x, pose.y, pose.z, p.status === 'downed' ? 1.1 : 0.72);
+      if (!gone) this.world.spots.put(pose.x, pose.y, pose.z, p.status === 'downed' ? 1.1 : 0.72);
       root.position.set(pose.x, pose.y, pose.z);
       root.rotation.y = -pose.facing;
       const airborne = mine ? !pred.grounded : !p.grounded;
@@ -329,19 +338,18 @@ export class GameEngine {
       if (!node || !pose) return;
       node.actor.root.position.set(pose.x, pose.y, pose.z);
       node.actor.root.rotation.y = -pose.facing;
-      this.spots.put(pose.x, pose.y, pose.z, ENEMIES[e.kind as EnemyKind].radius * 1.5);
-      if (e.kind === 'boss') boss = pose;
+      this.world.spots.put(pose.x, pose.y, pose.z, node.radius * 1.5);
+      if (node.boss) boss = pose;
       node.actor.animate({ moving: e.anim === 'move' && !paused, crouch: false, airborne: false, down: false, windup: e.anim === 'windup', attack: e.anim === 'attack', time });
     });
 
-    this.spots.end();
+    this.world.spots.end();
 
     for (const g of this.pickups.values()) { g.children[0]!.rotation.y = time * 2; g.children[0]!.position.y = 0.75 + Math.sin(time * 3 + g.position.x) * 0.1; }
 
     this.fx.update(dt, paused);
-    this.rig.update(framed, boss, JUNGLE.length, dt, this.fx.shake);
-    this.lighting.follow(this.rig.centerX);
-    this.world.update(time);
+    this.rig.update(framed, boss, this.level.length, dt, this.fx.shake);
+    this.world.update(tick, time, paused ? 0 : dt, this.rig.centerX);
     if (!this.canDraw) return;
     this.renderer.info.reset();
     this.gpu.begin();
@@ -354,10 +362,11 @@ export class GameEngine {
     const s = this.link.state!;
     const screen = (x: number, y: number, z: number) => { const v = new Vector3(x, y, z).project(this.camera); return { x: v.x, y: v.y }; };
     return {
-      tick: s.tick, phase: s.phase, me: { x: this.predictor.now.x, z: this.predictor.now.z, y: this.predictor.now.y, pending: this.predictor.unacknowledged },
+      tick: s.tick, phase: s.phase, mission: this.level.id, me: { x: this.predictor.now.x, z: this.predictor.now.z, y: this.predictor.now.y, pending: this.predictor.unacknowledged },
       players: [...s.players.entries()].map(([key, p]) => ({ key, slot: p.slot, x: p.x, y: p.y, z: p.z, hp: p.hp, status: p.status, crouch: p.crouch, screen: screen(p.x, p.y + 1, p.z) })),
       enemies: [...s.enemies.entries()].map(([key, e]) => ({ key, kind: e.kind, x: e.x, z: e.z, hp: e.hp, anim: e.anim })), score: s.score, zone: s.zone,
-      bossScreen: [...s.enemies.values()].filter((e) => e.kind === 'boss').map((e) => screen(e.x, 2, e.z))[0],
+      bossScreen: [...s.enemies.values()]
+        .filter((e) => enemyDef(e.kind).brain === 'boss').map((e) => screen(e.x, 2, e.z))[0],
       draws: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles, gpuMs: this.gpu.ms,
     };
   }

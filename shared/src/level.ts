@@ -1,7 +1,14 @@
 import type { EnemyKind, PickupKind } from './config.ts';
 
-/** Solid box standing on the ground: centre (x, z), size (w, d) and height h. */
-export interface Box { x: number; z: number; w: number; d: number; h: number; look: 'crate' | 'ruin' | 'log' }
+export type WorldId = 'jungle' | 'beach' | 'city' | 'desert' | 'snow' | 'volcano' | 'factory' | 'ocean' | 'alien' | 'space';
+/** What both players are playing. `level` counts from 1. */
+export interface Mission { world: WorldId; level: number }
+
+/** Rectangle on the ground: centre and full size. */
+export interface Area { x: number; z: number; w: number; d: number }
+
+/** Solid box standing on the ground, `h` high. `look` is a shape; each world dresses it in its own way. */
+export interface Box extends Area { h: number; look: 'crate' | 'ruin' | 'log' }
 
 export interface Zone {
   id: 'patrol' | 'generator' | 'ambush' | 'boss';
@@ -14,51 +21,30 @@ export interface Zone {
   pickups: { kind: PickupKind; x: number; z: number }[];
 }
 
-export interface Level { id: string; length: number; halfWidth: number; spawnX: number; boxes: Box[]; zones: Zone[] }
+/** Dangerous ground. Everything here is fixed or follows the synchronized tick, so nothing needs to be sent. */
+export type Hazard =
+  /** Always there: slows whoever walks in it and may burn. Jumping over it is safe. */
+  | Area & { type: 'pool'; look: string; /** Per second. */ damage: number; /** Speed factor, 0..1. */ slow: number }
+  /** Moves whoever is inside. `air`: also while jumping. */
+  | Area & { type: 'push'; look: string; vx: number; vz: number; air: boolean }
+  /** Fires every `period` seconds, after `warn` seconds of warning, during `active` seconds. */
+  | Area & { type: 'pulse'; look: string; damage: number; period: number; warn: number; active: number; /** Seconds. */ phase: number };
 
-export const JUNGLE: Level = {
-  id: 'jungle',
-  length: 150,
-  halfWidth: 7,
-  spawnX: 3,
-  boxes: [
-    { x: 11, z: -3, w: 2, d: 2, h: 1, look: 'crate' },
-    { x: 13, z: 3.5, w: 5, d: 1, h: 0.8, look: 'log' },
-    { x: 25, z: 0, w: 2, d: 2, h: 1, look: 'crate' },
-    { x: 27, z: -4.5, w: 4, d: 2.4, h: 1.8, look: 'ruin' },
-    { x: 30, z: 4, w: 2, d: 2, h: 1, look: 'crate' },
-    { x: 42, z: -1, w: 1, d: 5, h: 0.8, look: 'log' },
-    { x: 46, z: 4.5, w: 4, d: 2.4, h: 1.8, look: 'ruin' },
-    { x: 56, z: -3.5, w: 2, d: 2, h: 1, look: 'crate' },
-    { x: 58, z: 3.5, w: 2, d: 2, h: 1, look: 'crate' },
-    { x: 74, z: 1, w: 5, d: 1, h: 0.8, look: 'log' },
-    { x: 78, z: -4.5, w: 4, d: 2.4, h: 1.8, look: 'ruin' },
-    { x: 90, z: 2.5, w: 2, d: 2, h: 1, look: 'crate' },
-    { x: 95, z: -2.5, w: 3, d: 2, h: 1, look: 'ruin' },
-    { x: 109, z: 0, w: 1, d: 6, h: 0.8, look: 'log' },
-    { x: 124, z: -4.5, w: 2, d: 2, h: 1, look: 'ruin' },
-    { x: 124, z: 4.5, w: 2, d: 2, h: 1, look: 'ruin' },
-  ],
-  zones: [
-    {
-      id: 'patrol', triggerX: 16, gateX: 36,
-      waves: [['grunt', 'grunt', 'grunt'], ['grunt', 'gunner', 'grunt', 'gunner']],
-      pickups: [{ kind: 'spread', x: 27, z: -4.5 }],
-    },
-    {
-      id: 'generator', triggerX: 50, gateX: 68,
-      waves: [['generator', 'gunner', 'grunt', 'grunt'], ['gunner', 'gunner', 'drone'], ['grunt', 'grunt', 'grunt', 'drone']],
-      pickups: [{ kind: 'health', x: 46, z: 4.5 }],
-    },
-    {
-      id: 'ambush', triggerX: 84, gateX: 102,
-      waves: [['drone', 'drone', 'grunt', 'grunt'], ['gunner', 'gunner', 'drone', 'drone'], ['grunt', 'grunt', 'grunt', 'gunner', 'gunner']],
-      pickups: [{ kind: 'laser', x: 78, z: -4.5 }, { kind: 'health', x: 93, z: 4 }],
-    },
-    {
-      id: 'boss', triggerX: 120, gateX: 147,
-      waves: [['boss']],
-      pickups: [{ kind: 'health', x: 112, z: -4 }, { kind: 'spread', x: 112, z: 4 }, { kind: 'life', x: 115, z: 0 }],
-    },
-  ],
-};
+/** Things that fall near the players while a zone is active. The ground is marked for `delay` seconds first. */
+export interface Strike { look: string; damage: number; radius: number; every: number; delay: number }
+
+export interface Level {
+  /** `world-number`, for example `jungle-1`. */
+  id: string;
+  length: number;
+  halfWidth: number;
+  spawnX: number;
+  /** Multiplies the pull downwards: below 1, jumps are higher and longer. */
+  gravity: number;
+  /** Multiplies enemy health; damage grows more slowly. */
+  threat: number;
+  boxes: Box[];
+  zones: Zone[];
+  hazards: Hazard[];
+  strike: Strike | null;
+}

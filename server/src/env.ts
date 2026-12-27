@@ -15,6 +15,8 @@ export interface GameEnv {
   /** Longer in the lobby: sharing the link sends mobile browsers to the background. */
   lobbyReconnectSeconds: number;
   resumeSeconds: number;
+  /** Longest wait for both screens to show the level. */
+  loadSeconds: number;
   lobbyMaxMinutes: number;
   sessionMaxMinutes: number;
   maxRooms: number;
@@ -25,7 +27,9 @@ export interface GameEnv {
   redeemLimit: number;
   /** Ed25519 public key (PEM) of the tickets issued by smartloans_backend. null = accounts disabled. */
   ticketPublicKey: string | null;
-  /** Testing aid: index of the zone where matches begin (3 = boss). */
+  /** Signs campaign progress. null = a new one on every start, which discards everybody's progress. */
+  progressSecret: string | null;
+  /** Testing aid: index of the zone where matches begin (past the last one = the last one). */
   startZone: number;
   /** When false, every player needs a valid ticket. */
   allowGuests: boolean;
@@ -36,12 +40,15 @@ export function loadEnv(): GameEnv {
   const ticketPublicKey = process.env.GAME_TICKET_PUBLIC_KEY?.trim() || null;
   const allowGuests = process.env.ALLOW_GUESTS !== 'false';
   if (!allowGuests && !ticketPublicKey) throw new Error('ALLOW_GUESTS=false needs GAME_TICKET_PUBLIC_KEY');
+  const progressSecret = process.env.PROGRESS_SECRET?.trim() || null;
+  if (progressSecret && progressSecret.length < 16) throw new Error('PROGRESS_SECRET needs at least 16 characters');
   return {
     publicUrl: url ? new URL(url).origin : null,
     inviteTtlSeconds: num('INVITE_TTL_SECONDS', 600),
     reconnectSeconds: num('RECONNECT_SECONDS', 60),
     lobbyReconnectSeconds: num('LOBBY_RECONNECT_SECONDS', 180),
     resumeSeconds: num('RESUME_SECONDS', 3),
+    loadSeconds: num('LOAD_SECONDS', 40),
     lobbyMaxMinutes: num('LOBBY_MAX_MINUTES', 30),
     sessionMaxMinutes: num('SESSION_MAX_MINUTES', 120),
     maxRooms: num('MAX_ROOMS', 200),
@@ -49,7 +56,8 @@ export function loadEnv(): GameEnv {
     createLimit: num('CREATE_LIMIT_PER_MINUTE', 10),
     redeemLimit: num('REDEEM_LIMIT_PER_MINUTE', 15),
     ticketPublicKey,
-    startZone: Math.min(3, Math.floor(num('DEBUG_START_ZONE', 0))),
+    progressSecret,
+    startZone: Math.floor(num('DEBUG_START_ZONE', 0)),
     allowGuests,
   };
 }

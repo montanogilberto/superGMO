@@ -10,7 +10,7 @@ export function useMenu() {
   const t = useT();
   const router = useIonRouter();
   const notify = useNotify();
-  const [busy, setBusy] = useState<'solo' | 'online' | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const [restoring, setRestoring] = useState(session.canRestore);
 
@@ -20,11 +20,11 @@ export function useMenu() {
     if (!session.active) void session.restore().finally(() => setRestoring(false));
   });
 
-  const create = async (solo: boolean) => {
+  const playOnline = async () => {
     if (busy || restoring) return;
-    setBusy(solo ? 'solo' : 'online');
-    try { await session.join(await createRoom(settings.get().name, solo)); } catch (e) { notify.error(e); } finally { setBusy(null); }
+    setBusy(true);
+    try { await session.join(await createRoom(settings.get().name, false)); } catch (e) { notify.error(e); } finally { setBusy(false); }
   };
-  return { t, busy, restoring, playSolo: () => create(true), playOnline: () => create(false), go: (path: string) => router.push(path) };
+  return { t, busy, restoring, playOnline, go: (path: string) => router.push(path) };
 }
 export type MenuVM = ReturnType<typeof useMenu>;
