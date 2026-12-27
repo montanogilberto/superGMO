@@ -1,0 +1,62 @@
+import { useIonRouter, useIonViewDidEnter } from '@ionic/react';
+import { toDataURL } from 'qrcode';
+import { useEffect, useState } from 'react';
+import { useT } from '../../../i18n/useT';
+import { session } from '../../../net/GameSession';
+import { useStore } from '../../../utils/store';
+import { useNotify } from '../../../utils/useNotify';
+
+export function useLobby() {
+  const t = useT();
+  const router = useIonRouter();
+  const notify = useNotify();
+  const view = useStore(session.view);
+  const invite = useStore(session.invite);
+  const connection = useStore(session.connection);
+  const [qr, setQr] = useState<string | null>(null);
+  const [now, setNow] = useState(Date.now());
+  const [leaving, setLeaving] = useState(false);
+  const url = invite?.status === 'open' ? invite.url : null;
+
+  useIonViewDidEnter(() => {
+    void import('../../../game/GameEngine').catch(() => undefined); // preload while waiting
+    setLeaving(false);
+    void session.restore().then((ok) => { if (!ok) router.push('/', 'root', 'replace'); });
+  });
+  useEffect(() => {
+    setQr(null);
+    if (!url) return;
+    let current = true;
+    void toDataURL(url, { width: 480, margin: 2, errorCorrectionLevel: 'M' }).then((d) => { if (current) setQr(d); });
+    return () => { current = false; };
+  }, [url]);
+  useEffect(() => {
+    if (!url) return;
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [url]);
+
+  const players = view?.phase === 'lobby' ? view.players : [];
+  const me = players.find((p) => p.me);
+  const seconds = invite?.status === 'open' ? Math.max(0, Math.ceil((invite.expiresAt - now) / 1000)) : 0;
+
+  return {
+    t, players, me, invite, qr, connection,
+    loading: !me,
+    expires: `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`,
+    localOnly: url !== null && ['localhost', '127.0.0.1'].includes(new URL(url).hostname),
+    canStart: players.length === 2 && players.every((p) => p.ready && p.connection === 'CONNECTED'),
+    online: connection === 'CONNECTED', leaving,
+    toggleReady: () => session.send('ready', !me?.ready),
+    start: () => session.send('start'),
+    newInvite: () => session.send('invite:new'),
+    cancelInvite: () => session.send('invite:cancel'),
+    copy: async () => { try { await navigator.clipboard.writeText(url!); notify.say('copied'); } catch { notify.say('copyFailed', 'danger'); } },
+    whatsapp: () => { window.open(`https://wa.me/?text=${encodeURIComponent(`${t('shareText')} ${url}`)}`, '_blank', 'noopener'); },
+    exit: () => notify.confirm(me?.host ? 'confirmCancel' : 'confirmLeave', () => {
+      setLeaving(true);
+      if (me?.host) session.send('cancel'); else void session.leave();
+    }),
+  };
+}
+export type LobbyVM = ReturnType<typeof useLobby>;

@@ -1,0 +1,5 @@
+ion-toast { --border-radius: var(--app-radius-md, 12px); --border-style: solid; --border-width: 0 0 0 5px; --box-shadow: 0 10px 30px rgb(0 0 0 / 45%); --max-width: 460px; --button-color: currentcolor; }
+ion-toast.ion-color-danger { --background: #3b1414; --color: #ffd9d6; --border-color: var(--ion-color-danger); --ion-color-base: #3b1414; --ion-color-contrast: #ffd9d6; }
+ion-toast.ion-color-success { --border-color: var(--ion-color-success); --ion-color-base: #10331f; --ion-color-contrast: #d3ffe2; }
+ion-toast.ion-color-light { --border-color: var(--ion-color-warning); --ion-color-base: #f4f1e4; --ion-color-contrast: #1c2a20; }
+ion-toast::part(button) { font-weight: 700; text-transform: none; }

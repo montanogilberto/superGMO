@@ -1,0 +1,79 @@
+import { schema, t, type SchemaType } from '@colyseus/schema';
+import type { EnemyKind, PickupKind, WeaponId } from './config.ts';
+
+export type Phase = 'lobby' | 'playing' | 'suspended' | 'resuming' | 'gameover' | 'victory';
+export type PlayerStatus = 'alive' | 'downed' | 'respawning' | 'out';
+export type Connection = 'CONNECTING' | 'CONNECTED' | 'RECONNECTING' | 'DISCONNECTED';
+export type EnemyAnim = 'idle' | 'move' | 'windup' | 'attack';
+export type { EnemyKind, PickupKind, WeaponId };
+
+/** Synchronized room state. Only the server writes it. Never put invitation secrets here. */
+export const PlayerState = schema({
+  /** 0 = Player 1 (blue), 1 = Player 2 (red). */
+  slot: t.uint8(),
+  name: t.string(),
+  host: t.boolean().default(false),
+  ready: t.boolean().default(false),
+  connection: t.string().default('CONNECTED'),
+  latency: t.uint16().default(0),
+  status: t.string().default('alive'),
+  x: t.float32().default(0),
+  y: t.float32().default(0),
+  z: t.float32().default(0),
+  vy: t.float32().default(0),
+  facing: t.float32().default(0),
+  crouch: t.boolean().default(false),
+  grounded: t.boolean().default(true),
+  moving: t.boolean().default(false),
+  invulnerable: t.boolean().default(false),
+  hp: t.uint8().default(100),
+  lives: t.uint8().default(3),
+  weapon: t.string().default('rifle'),
+  /** -1 = unlimited. */
+  ammo: t.int16().default(-1),
+  /** Seconds left for the current downed / respawning status. */
+  timer: t.float32().default(0),
+  /** 0..1 */
+  revive: t.float32().default(0),
+  kills: t.uint16().default(0),
+  /** Last input applied, for client reconciliation. */
+  lastSeq: t.uint32().default(0),
+}, 'PlayerState');
+export type PlayerState = SchemaType<typeof PlayerState>;
+
+export const EnemyState = schema({
+  kind: t.string(),
+  x: t.float32().default(0),
+  y: t.float32().default(0),
+  z: t.float32().default(0),
+  facing: t.float32().default(Math.PI),
+  hp: t.uint16().default(1),
+  maxHp: t.uint16().default(1),
+  anim: t.string().default('idle'),
+}, 'EnemyState');
+export type EnemyState = SchemaType<typeof EnemyState>;
+
+export const PickupState = schema({ kind: t.string(), x: t.float32(), y: t.float32(), z: t.float32() }, 'PickupState');
+export type PickupState = SchemaType<typeof PickupState>;
+
+export const GameState = schema({
+  phase: t.string().default('lobby'),
+  solo: t.boolean().default(false),
+  /** Advances every server tick in every phase: it is the clock for interpolation. */
+  tick: t.uint32().default(0),
+  score: t.uint32().default(0),
+  /** Index into level.zones; equals zones.length once the mission is complete. */
+  zone: t.uint8().default(0),
+  zoneActive: t.boolean().default(false),
+  /** Enemies destroyed / total in the active zone. */
+  zoneKills: t.uint16().default(0),
+  zoneTotal: t.uint16().default(0),
+  minX: t.float32().default(0),
+  maxX: t.float32().default(0),
+  /** Seconds left to reconnect (suspended) or until play resumes (resuming). */
+  countdown: t.float32().default(0),
+  players: t.map(PlayerState),
+  enemies: t.map(EnemyState),
+  pickups: t.map(PickupState),
+}, 'GameState');
+export type GameState = SchemaType<typeof GameState>;

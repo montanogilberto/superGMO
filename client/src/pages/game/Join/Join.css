@@ -1,0 +1,2 @@
+.join-form { display: grid; gap: 16px; }
+.code-input { font: 700 26px ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0.14em; }

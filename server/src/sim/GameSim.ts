@@ -1,0 +1,613 @@
+import {
+  CAMERA, DT, ENEMIES, EnemyState, GameState, NET, PickupState, PLAYER, PlayerState, RESPAWN, SCORE, SOLO_HP_FACTOR, WEAPONS,
+  decodeInput, groundHeight, moveHorizontal, stepMovement, wrapAngle,
+  type EnemyKind, type Fx, type Level, type PickupKind, type PlayerInput, type WeaponId,
+} from '@sgmo/shared';
+
+interface Projectile {
+  id: number; owner: number; ownerKey: string | null;
+  x: number; y: number; z: number; vx: number; vy: number; vz: number;
+  ttl: number; damage: number; pierce: boolean; hit: Set<string>;
+}
+
+/** Server-only player data: never synchronized. */
+interface PlayerMeta {
+  queue: PlayerInput[]; budget: number; starved: number; lastQueuedSeq: number;
+  cooldown: number; invulnerable: number; jumpHeld: boolean;
+}
+
+type BossMove = 'volley' | 'sweep' | 'slam' | 'summon';
+interface EnemyMeta {
+  cooldown: number; windup: number; /** Player keys that damaged it, for the teamwork bonus. */ damagedBy: Set<string>;
+  strafe: number; low: boolean; move: BossMove; moveIndex: number; shots: number;
+}
+
+interface Shockwave { x: number; z: number; r: number; speed: number; max: number; hit: Set<string> }
+
+const IDLE = (seq: number): PlayerInput => ({ seq, mx: 0, mz: 0, jump: false, crouch: false, fire: false, aim: null });
+const BOSS_MOVES: BossMove[] = ['volley', 'slam', 'sweep', 'summon'];
+
+/**
+ * The authoritative game. Knows nothing about sockets: it takes raw player inputs,
+ * advances one fixed tick at a time, writes GameState and reports one-off events.
+ */
+export class GameSim {
+  readonly state: GameState;
+  private readonly level: Level;
+  private readonly emit: (fx: Fx) => void;
+  private readonly rng: () => number;
+  private readonly players = new Map<string, PlayerMeta>();
+  private readonly enemies = new Map<string, EnemyMeta>();
+  private readonly pickupTtl = new Map<string, number>();
+  private projectiles: Projectile[] = [];
+  private waves: Shockwave[] = [];
+  private nextId = 1;
+  private waveIndex = 0;
+
+  constructor(state: GameState, level: Level, emit: (fx: Fx) => void, rng: () => number = Math.random) {
+    this.state = state;
+    this.level = level;
+    this.emit = emit;
+    this.rng = rng;
+  }
+
+  /** Resets everything and puts the current players at the start of the level. */
+  start(zone = 0): void {
+    const s = this.state;
+    const spawnX = zone > 0 ? this.level.zones[zone]!.triggerX - 8 : this.level.spawnX;
+    s.enemies.clear();
+    s.pickups.clear();
+    this.enemies.clear();
+    this.pickupTtl.clear();
+    this.projectiles = [];
+    this.waves = [];
+    s.score = 0;
+    s.zone = zone;
+    s.zoneActive = false;
+    s.zoneKills = 0;
+    s.zoneTotal = 0;
+    s.players.forEach((p, key) => {
+      this.players.set(key, { queue: [], budget: 0, starved: 0, lastQueuedSeq: p.lastSeq, cooldown: 0, invulnerable: 0, jumpHeld: false });
+      Object.assign(p, {
+        x: spawnX, y: 0, z: p.slot === 0 ? -1.5 : 1.5, vy: 0, facing: 0, crouch: false, grounded: true, moving: false,
+        hp: PLAYER.maxHp, lives: PLAYER.lives, weapon: 'rifle', ammo: -1, status: 'alive', timer: 0, revive: 0, kills: 0, invulnerable: false,
+      });
+    });
+    for (const zone of this.level.zones) for (const p of zone.pickups) this.addPickup(p.kind, p.x, p.z, Infinity);
+    this.updateBounds();
+  }
+
+  removePlayer(key: string): void {
+    this.players.delete(key);
+  }
+
+  /** Drops queued inputs; called when play stops or a connection is lost. */
+  clearInputs(): void {
+    for (const m of this.players.values()) { m.queue = []; m.budget = 0; m.starved = 0; m.jumpHeld = false; }
+  }
+
+  /** Accepts one untrusted input message. Returns false if it was rejected. */
+  pushInput(key: string, raw: unknown): boolean {
+    const meta = this.players.get(key);
+    const input = decodeInput(raw);
+    if (!meta || !input || input.seq <= meta.lastQueuedSeq) return false;
+    meta.lastQueuedSeq = input.seq;
+    meta.queue.push(input);
+    // Old inputs are dropped, not played late: the client is corrected by reconciliation.
+    if (meta.queue.length > NET.maxQueuedInputs) meta.queue.shift();
+    return true;
+  }
+
+  /** Advances the game one fixed step. Only call while the phase is 'playing'. */
+  tick(): void {
+    this.updateBounds();
+    this.state.players.forEach((p, key) => this.updatePlayer(p, key));
+    this.updateZone();
+    this.state.enemies.forEach((e, key) => this.updateEnemy(e, key));
+    this.updateProjectiles();
+    this.updateShockwaves();
+    this.updatePickups();
+    this.updateRescues();
+    this.checkGameOver();
+  }
+
+  // ---------------------------------------------------------------- players
+
+  private updateBounds(): void {
+    const zone = this.level.zones[this.state.zone];
+    let min = 0;
+    let max = zone ? zone.gateX : this.level.length;
+    // Leash: nobody walks out of the frame the camera can show.
+    this.state.players.forEach((p) => {
+      if (p.status !== 'alive' && p.status !== 'downed') return;
+      min = Math.max(min, p.x - CAMERA.leash);
+      max = Math.min(max, p.x + CAMERA.leash);
+    });
+    this.state.minX = min;
+    this.state.maxX = max;
+  }
+
+  private updatePlayer(p: PlayerState, key: string): void {
+    const meta = this.players.get(key);
+    if (!meta) return;
+    meta.cooldown = Math.max(0, meta.cooldown - DT);
+    if (meta.invulnerable > 0) meta.invulnerable = Math.max(0, meta.invulnerable - DT);
+    p.invulnerable = meta.invulnerable > 0;
+
+    // One simulated step earned per tick, so sending inputs faster never moves anyone faster.
+    meta.budget = Math.min(NET.maxQueuedInputs, meta.budget + 1);
+    if (p.status === 'alive') {
+      if (meta.queue.length === 0) {
+        if (++meta.starved >= NET.idleAfterTicks) { this.applyInput(p, key, meta, IDLE(p.lastSeq)); meta.budget = Math.max(0, meta.budget - 1); }
+      } else {
+        meta.starved = 0;
+        while (meta.budget >= 1 && meta.queue.length > 0 && p.status === 'alive') {
+          meta.budget -= 1;
+          this.applyInput(p, key, meta, meta.queue.shift()!);
+        }
+      }
+      return;
+    }
+
+    const last = meta.queue.at(-1);
+    if (last) { p.lastSeq = last.seq; meta.queue = []; }
+    p.moving = false;
+    if (p.status === 'out') return;
+    p.timer = Math.max(0, p.timer - DT);
+    if (p.status === 'downed') {
+      const floor = groundHeight(p.x, p.z, p.y, PLAYER.radius, this.level);
+      p.y = Math.max(floor, p.y - 9 * DT);
+      if (p.timer === 0 || !this.hasStanding()) this.loseLife(p);
+    } else if (p.timer === 0) {
+      this.respawn(p, meta);
+    }
+  }
+
+  private applyInput(p: PlayerState, key: string, meta: PlayerMeta, input: PlayerInput): void {
+    stepMovement(p, input, this.state, this.level);
+    p.lastSeq = input.seq;
+    p.moving = Math.hypot(input.mx, input.mz) > 0.1;
+    if (input.fire && meta.cooldown <= 0) this.fire(p, key, meta);
+  }
+
+  private fire(p: PlayerState, key: string, meta: PlayerMeta): void {
+    const weapon = WEAPONS[p.weapon as WeaponId];
+    meta.cooldown = weapon.cooldown;
+    const y = p.y + (p.crouch ? PLAYER.muzzleCrouch : PLAYER.muzzleStand);
+    const target = this.aimAssist(p, y);
+    const yaw = target ? target.yaw : p.facing;
+    for (let i = 0; i < weapon.pellets; i++) {
+      const a = yaw + (weapon.pellets > 1 ? (i / (weapon.pellets - 1) - 0.5) * weapon.arc : 0);
+      const x = p.x + Math.cos(a) * 0.7;
+      const z = p.z + Math.sin(a) * 0.7;
+      this.shoot(p.slot, key, p.weapon as WeaponId, x, y, z, Math.cos(a) * weapon.speed, (target?.slope ?? 0) * weapon.speed, Math.sin(a) * weapon.speed,
+        weapon.ttl, weapon.damage, weapon.pierce);
+    }
+    if (p.ammo > 0 && --p.ammo === 0) { p.weapon = 'rifle'; p.ammo = -1; }
+  }
+
+  /** Bends shots slightly towards an enemy near the line of fire: touch screens can't aim finely. */
+  private aimAssist(p: PlayerState, y: number): { yaw: number; slope: number } | null {
+    let best: { yaw: number; slope: number } | null = null;
+    let bestScore = Infinity;
+    this.state.enemies.forEach((e) => {
+      const def = ENEMIES[e.kind as EnemyKind];
+      const dist = Math.hypot(e.x - p.x, e.z - p.z);
+      if (dist > 26) return;
+      const yaw = Math.atan2(e.z - p.z, e.x - p.x);
+      const off = Math.abs(wrapAngle(yaw - p.facing));
+      if (off > 0.35 + def.radius / Math.max(1, dist)) return;
+      const score = off * 10 + dist * 0.2;
+      if (score >= bestScore) return;
+      bestScore = score;
+      const targetY = Math.max(e.y + 0.2, Math.min(e.y + def.height * 0.8, y));
+      best = { yaw, slope: (targetY - y) / Math.max(1, dist - def.radius) };
+    });
+    return best;
+  }
+
+  private hurtPlayer(key: string, damage: number): void {
+    const p = this.state.players.get(key);
+    const meta = this.players.get(key);
+    if (!p || !meta || p.status !== 'alive' || meta.invulnerable > 0) return;
+    p.hp = Math.max(0, p.hp - damage);
+    this.emit({ t: 'hurt', slot: p.slot });
+    if (p.hp > 0) return;
+    p.crouch = false;
+    p.vy = 0;
+    p.revive = 0;
+    p.status = 'downed';
+    p.timer = RESPAWN.downedSeconds;
+    // Nobody left to help: no point in waiting on the ground.
+    if (!this.hasStanding()) this.loseLife(p);
+  }
+
+  /** Someone is up, or about to be, and could rescue a downed player. */
+  private hasStanding(): boolean {
+    for (const p of this.state.players.values()) if (p.status === 'alive' || p.status === 'respawning') return true;
+    return false;
+  }
+
+  private loseLife(p: PlayerState): void {
+    p.revive = 0;
+    p.lives = Math.max(0, p.lives - 1);
+    p.status = p.lives > 0 ? 'respawning' : 'out';
+    p.timer = p.lives > 0 ? RESPAWN.respawnSeconds : 0;
+  }
+
+  private respawn(p: PlayerState, meta: PlayerMeta): void {
+    let mate: PlayerState | undefined;
+    this.state.players.forEach((q) => { if (q !== p && (q.status === 'alive' || q.status === 'downed')) mate = q; });
+    const zone = this.level.zones[this.state.zone];
+    const x = mate ? mate.x - 1.5 : this.state.zoneActive && zone ? zone.triggerX - 3 : p.x;
+    p.x = Math.min(this.state.maxX, Math.max(this.state.minX, x));
+    p.z = p.slot === 0 ? -1.5 : 1.5;
+    p.y = 4; // drops in from above, clear of any box
+    p.vy = 0;
+    p.grounded = false;
+    p.hp = PLAYER.maxHp;
+    p.weapon = 'rifle';
+    p.ammo = -1;
+    p.timer = 0;
+    p.status = 'alive';
+    meta.invulnerable = RESPAWN.invulnerableSeconds;
+    p.invulnerable = true;
+  }
+
+  private updateRescues(): void {
+    this.state.players.forEach((p) => {
+      if (p.status !== 'downed') return;
+      let helped = false;
+      this.state.players.forEach((q) => { if (q.status === 'alive' && Math.hypot(q.x - p.x, q.z - p.z) < RESPAWN.reviveRadius) helped = true; });
+      p.revive = Math.max(0, Math.min(1, p.revive + (helped ? DT : -DT) / RESPAWN.reviveSeconds));
+      if (p.revive < 1) return;
+      p.status = 'alive';
+      p.hp = Math.round(PLAYER.maxHp * RESPAWN.reviveHp);
+      p.timer = 0;
+      p.revive = 0;
+      p.grounded = false;
+      this.state.players.forEach((q, key) => { if (q === p) this.players.get(key)!.invulnerable = RESPAWN.invulnerableSeconds; });
+      this.bonus('revive', SCORE.revive);
+    });
+  }
+
+  private checkGameOver(): void {
+    for (const p of this.state.players.values()) if (p.status !== 'out') return;
+    this.state.phase = 'gameover';
+  }
+
+  private bonus(key: 'teamwork' | 'revive' | 'fullSquad' | 'zone', points: number): void {
+    this.state.score += points;
+    this.emit({ t: 'bonus', key, points });
+  }
+
+  // ---------------------------------------------------------------- mission
+
+  private updateZone(): void {
+    const s = this.state;
+    const zone = this.level.zones[s.zone];
+    if (!zone) return;
+    if (!s.zoneActive) {
+      let reached = false;
+      s.players.forEach((p) => { if (p.status === 'alive' && p.x >= zone.triggerX) reached = true; });
+      if (!reached) return;
+      s.zoneActive = true;
+      s.zoneKills = 0;
+      s.zoneTotal = zone.waves.flat().length;
+      this.waveIndex = 0;
+      this.spawnWave();
+      return;
+    }
+    const alive = s.enemies.size;
+    if (this.waveIndex < zone.waves.length) { if (alive <= 1) this.spawnWave(); return; }
+    const targets = [...s.enemies.values()].some((e) => zone.id !== 'boss' || e.kind === 'boss');
+    if (targets) return;
+    this.clearZone();
+  }
+
+  private clearZone(): void {
+    const s = this.state;
+    this.bonus('zone', 500);
+    if (!s.solo && s.players.size > 1 && [...s.players.values()].every((p) => p.status === 'alive')) this.bonus('fullSquad', SCORE.fullSquad);
+    this.projectiles = this.projectiles.filter((b) => b.owner >= 0);
+    s.zoneActive = false;
+    s.zone += 1;
+    if (s.zone < this.level.zones.length) return;
+    s.enemies.clear();
+    this.enemies.clear();
+    s.phase = 'victory';
+  }
+
+  private spawnWave(): void {
+    const zone = this.level.zones[this.state.zone]!;
+    const kinds = zone.waves[this.waveIndex++]!;
+    kinds.forEach((kind, i) => {
+      const side = i % 2 === 0 ? -1 : 1;
+      const x = kind === 'boss' ? zone.gateX - 7 : kind === 'generator' ? zone.gateX - 5
+        : zone.gateX - 1 - this.rng() * (zone.gateX - zone.triggerX) * 0.55;
+      const z = kind === 'boss' || kind === 'generator' ? 0 : side * (this.level.halfWidth + 1 + this.rng() * 2);
+      this.spawnEnemy(kind, x, z);
+    });
+  }
+
+  spawnEnemy(kind: EnemyKind, x: number, z: number): string {
+    const def = ENEMIES[kind];
+    const active = [...this.state.players.values()].filter((p) => p.status !== 'out').length;
+    const hp = Math.round(def.hp * (active > 1 ? 1 : SOLO_HP_FACTOR));
+    const key = String(this.nextId++);
+    this.state.enemies.set(key, new EnemyState({ kind, x, y: kind === 'drone' ? 3 : 0, z, facing: Math.PI, hp, maxHp: hp, anim: 'idle' }));
+    this.enemies.set(key, {
+      cooldown: 1 + this.rng(), windup: 0, damagedBy: new Set(), strafe: this.rng() < 0.5 ? -1 : 1, low: false, move: 'volley', moveIndex: 0, shots: 0,
+    });
+    return key;
+  }
+
+  // ---------------------------------------------------------------- enemies
+
+  private nearestPlayer(e: EnemyState): { p: PlayerState; key: string; dist: number } | null {
+    let best: { p: PlayerState; key: string; dist: number } | null = null;
+    this.state.players.forEach((p, key) => {
+      if (p.status !== 'alive') return;
+      const dist = Math.hypot(p.x - e.x, p.z - e.z);
+      if (!best || dist < best.dist) best = { p, key, dist };
+    });
+    return best;
+  }
+
+  private walk(e: EnemyState, meta: EnemyMeta, dx: number, dz: number, speed: number): void {
+    const len = Math.hypot(dx, dz);
+    if (len < 0.05) return;
+    const r = ENEMIES[e.kind as EnemyKind].radius;
+    // Keep some distance from other enemies.
+    let sx = 0;
+    let sz = 0;
+    this.state.enemies.forEach((o) => {
+      if (o === e || o.kind === 'drone' !== (e.kind === 'drone')) return;
+      const d = Math.hypot(e.x - o.x, e.z - o.z);
+      if (d > 0.01 && d < 1.4) { sx += (e.x - o.x) / d; sz += (e.z - o.z) / d; }
+    });
+    const vx = (dx / len + sx * 0.6) * speed * DT;
+    const vz = (dz / len + sz * 0.6) * speed * DT;
+    if (e.kind === 'drone') { e.x += vx; e.z += vz; } else {
+      const x0 = e.x;
+      const z0 = e.z;
+      const blocked = moveHorizontal(e, vx, vz, r, this.level);
+      // Pushing straight into a box: go around it.
+      if (blocked && Math.hypot(e.x - x0, e.z - z0) < speed * DT * 0.4) {
+        if (Math.abs(dx) > Math.abs(dz)) moveHorizontal(e, 0, meta.strafe * speed * DT, r, this.level);
+        else moveHorizontal(e, meta.strafe * speed * DT, 0, r, this.level);
+        if (Math.abs(e.z) > this.level.halfWidth - 1) meta.strafe = -Math.sign(e.z) || 1;
+      }
+    }
+    e.anim = 'move';
+  }
+
+  private updateEnemy(e: EnemyState, key: string): void {
+    const meta = this.enemies.get(key);
+    if (!meta || e.kind === 'generator') return;
+    const target = this.nearestPlayer(e);
+    e.anim = 'idle';
+    if (!target) return;
+    const { p, dist } = target;
+    const dx = p.x - e.x;
+    const dz = p.z - e.z;
+    if (meta.windup <= 0) e.facing = Math.atan2(dz, dx);
+    meta.cooldown -= DT;
+    if (e.kind === 'boss') { this.updateBoss(e, meta, p, dx, dz, dist); return; }
+
+    if (meta.windup > 0) {
+      meta.windup -= DT;
+      e.anim = 'windup';
+      if (meta.windup > 0) return;
+      e.anim = 'attack';
+      if (e.kind === 'grunt') {
+        if (dist < 2 && p.y - e.y < 1.2) this.hurtPlayer(target.key, 12);
+        meta.cooldown = 1.1;
+      } else if (e.kind === 'gunner') {
+        const y = meta.low ? 0.45 : 1.35;
+        meta.low = !meta.low;
+        this.enemyShot(e.x + Math.cos(e.facing) * 0.7, y, e.z + Math.sin(e.facing) * 0.7, e.facing, 0, 10, 12);
+        meta.cooldown = 1.7 + this.rng() * 0.8;
+      } else {
+        this.enemyShot(e.x, e.y, e.z, e.facing, (p.y + 0.8 - e.y) / Math.max(1, dist), 9, 9);
+        meta.cooldown = 1.8 + this.rng() * 0.8;
+      }
+      return;
+    }
+
+    const speed = ENEMIES[e.kind as EnemyKind].speed;
+    if (e.kind === 'grunt') {
+      if (dist < 1.6) { if (meta.cooldown <= 0) meta.windup = 0.45; } else this.walk(e, meta, dx, dz, speed);
+      return;
+    }
+    const near = e.kind === 'gunner' ? 7 : 5;
+    const far = e.kind === 'gunner' ? 12 : 8;
+    const inside = Math.abs(e.z) < this.level.halfWidth - 0.6;
+    if (meta.cooldown <= 0 && inside && dist < far + 3) { meta.windup = 0.5; return; }
+    if (!inside) this.walk(e, meta, dx * 0.2, -e.z, speed);
+    else if (dist > far) this.walk(e, meta, dx, dz, speed);
+    else if (dist < near) this.walk(e, meta, -dx, Math.abs(e.z) > this.level.halfWidth - 1.2 ? 0 : -dz, speed);
+    else if (e.kind === 'drone') this.walk(e, meta, 0, meta.strafe, speed * 0.6);
+    if (e.kind === 'drone' && Math.abs(e.z) > this.level.halfWidth - 1.2) meta.strafe = -Math.sign(e.z);
+  }
+
+  private updateBoss(e: EnemyState, meta: EnemyMeta, p: PlayerState, dx: number, dz: number, dist: number): void {
+    const angry = e.hp < e.maxHp / 2;
+    if (meta.windup > 0) {
+      meta.windup -= DT;
+      e.anim = 'windup';
+      if (meta.windup > 0) return;
+      this.bossAttack(e, meta, angry);
+      return;
+    }
+    if (meta.shots > 0) { // remaining bursts of a volley
+      e.anim = 'attack';
+      if (meta.cooldown <= 0) this.bossVolley(e, meta, p);
+      return;
+    }
+    if (meta.cooldown <= 0) {
+      meta.move = BOSS_MOVES[meta.moveIndex++ % BOSS_MOVES.length]!;
+      meta.windup = angry ? 0.65 : 0.95;
+      return;
+    }
+    if (dist > 7) this.walk(e, meta, dx, dz, ENEMIES.boss.speed * (angry ? 1.4 : 1));
+    const zone = this.level.zones[this.state.zone]!;
+    e.x = Math.min(zone.gateX - 3, Math.max(zone.triggerX + 6, e.x));
+    e.z = Math.max(-3.5, Math.min(3.5, e.z));
+  }
+
+  private bossAttack(e: EnemyState, meta: EnemyMeta, angry: boolean): void {
+    e.anim = 'attack';
+    meta.cooldown = angry ? 1.3 : 2;
+    if (meta.move === 'volley') {
+      meta.shots = angry ? 5 : 3;
+      meta.cooldown = 0;
+    } else if (meta.move === 'sweep') { // chest-high fan: crouch
+      const n = angry ? 13 : 9;
+      for (let i = 0; i < n; i++) this.enemyShot(e.x, 1.4, e.z, e.facing + (i / (n - 1) - 0.5) * 2, 0, 9, 15);
+    } else if (meta.move === 'slam') { // ground ring: jump
+      this.waves.push({ x: e.x, z: e.z, r: 1.5, speed: 9, max: 22, hit: new Set() });
+      this.emit({ t: 'wave', x: e.x, z: e.z, speed: 9, max: 22 });
+    } else if (this.state.enemies.size < 5) {
+      this.spawnEnemy('grunt', e.x, this.level.halfWidth + 1.5);
+      this.spawnEnemy(angry ? 'drone' : 'grunt', e.x, -this.level.halfWidth - 1.5);
+    }
+  }
+
+  private bossVolley(e: EnemyState, meta: EnemyMeta, p: PlayerState): void {
+    const y = 3;
+    const dist = Math.hypot(p.x - e.x, p.z - e.z);
+    for (const off of [-0.16, 0, 0.16]) this.enemyShot(e.x, y, e.z, e.facing + off, (p.y + 0.8 - y) / Math.max(2, dist), 12, 12);
+    meta.shots -= 1;
+    meta.cooldown = meta.shots > 0 ? 0.35 : e.hp < e.maxHp / 2 ? 1.3 : 2;
+  }
+
+  // ---------------------------------------------------------------- projectiles
+
+  private enemyShot(x: number, y: number, z: number, yaw: number, slope: number, speed: number, damage: number): void {
+    this.shoot(-1, null, 'enemy', x, y, z, Math.cos(yaw) * speed, slope * speed, Math.sin(yaw) * speed, 2.6, damage, false);
+  }
+
+  private shoot(owner: number, ownerKey: string | null, w: WeaponId | 'enemy', x: number, y: number, z: number,
+    vx: number, vy: number, vz: number, ttl: number, damage: number, pierce: boolean): void {
+    const id = this.nextId++;
+    this.projectiles.push({ id, owner, ownerKey, x, y, z, vx, vy, vz, ttl, damage, pierce, hit: new Set() });
+    const r = (n: number) => Math.round(n * 100) / 100;
+    this.emit({ t: 'shot', id, owner, w, x: r(x), y: r(y), z: r(z), vx: r(vx), vy: r(vy), vz: r(vz), ttl });
+  }
+
+  private updateProjectiles(): void {
+    this.projectiles = this.projectiles.filter((b) => {
+      const x0 = b.x;
+      const y0 = b.y;
+      const z0 = b.z;
+      b.x += b.vx * DT;
+      b.y += b.vy * DT;
+      b.z += b.vz * DT;
+      b.ttl -= DT;
+      const end = (hit: 'enemy' | 'player' | 'wall') => { this.emit({ t: 'end', id: b.id, x: b.x, y: b.y, z: b.z, hit }); return false; };
+
+      if (b.y < 0 || this.level.boxes.some((k) => b.y < k.h && Math.abs(b.x - k.x) < k.w / 2 && Math.abs(b.z - k.z) < k.d / 2)) return end('wall');
+
+      if (b.owner >= 0) {
+        for (const [key, e] of [...this.state.enemies.entries()]) {
+          const def = ENEMIES[e.kind as EnemyKind];
+          if (b.hit.has(key) || !sweepHits(x0, y0, z0, b, e, def.radius, def.height)) continue;
+          b.hit.add(key);
+          this.hurtEnemy(key, e, b.damage, b.ownerKey!);
+          if (!b.pierce) return end('enemy');
+        }
+      } else {
+        for (const [key, p] of this.state.players.entries()) {
+          if (p.status !== 'alive' || !sweepHits(x0, y0, z0, b, p, PLAYER.radius, p.crouch ? PLAYER.crouchHeight : PLAYER.standHeight)) continue;
+          this.hurtPlayer(key, b.damage);
+          return end('player');
+        }
+      }
+      return b.ttl > 0;
+    });
+  }
+
+  private hurtEnemy(key: string, e: EnemyState, damage: number, by: string): void {
+    const meta = this.enemies.get(key);
+    if (!meta) return;
+    meta.damagedBy.add(by);
+    e.hp = Math.max(0, e.hp - damage);
+    if (e.hp > 0) return;
+
+    const kind = e.kind as EnemyKind;
+    const def = ENEMIES[kind];
+    this.state.enemies.delete(key);
+    this.enemies.delete(key);
+    this.state.score += def.score;
+    if (meta.damagedBy.size > 1) this.bonus('teamwork', Math.round(def.score * (SCORE.teamworkMultiplier - 1)));
+    const killer = this.state.players.get(by);
+    if (killer) killer.kills += 1;
+    // Boss reinforcements don't count towards the objective.
+    if (this.level.zones[this.state.zone]?.id !== 'boss' || kind === 'boss') this.state.zoneKills += 1;
+    this.emit({ t: 'boom', x: e.x, y: e.y + def.height / 2, z: e.z, size: kind === 'boss' ? 6 : kind === 'generator' ? 3.5 : 1.2 });
+    if (kind !== 'boss' && kind !== 'generator' && this.rng() < 0.22) {
+      const roll = this.rng();
+      const z = Math.max(-this.level.halfWidth + 1, Math.min(this.level.halfWidth - 1, e.z));
+      this.addPickup(roll < 0.5 ? 'health' : roll < 0.78 ? 'spread' : 'laser', e.x, z, 18);
+    }
+  }
+
+  private updateShockwaves(): void {
+    this.waves = this.waves.filter((w) => {
+      const prev = w.r;
+      w.r += w.speed * DT;
+      this.state.players.forEach((p, key) => {
+        const d = Math.hypot(p.x - w.x, p.z - w.z);
+        if (w.hit.has(key) || d < prev - 0.4 || d > w.r + 0.2) return;
+        if (p.y > 0.5) return;
+        w.hit.add(key);
+        this.hurtPlayer(key, 20);
+      });
+      return w.r < w.max;
+    });
+  }
+
+  // ---------------------------------------------------------------- pickups
+
+  private addPickup(kind: PickupKind, x: number, z: number, ttl: number): void {
+    const key = String(this.nextId++);
+    this.state.pickups.set(key, new PickupState({ kind, x, y: groundHeight(x, z, 99, 0.3, this.level), z }));
+    this.pickupTtl.set(key, ttl);
+  }
+
+  private updatePickups(): void {
+    for (const [key, item] of [...this.state.pickups.entries()]) {
+      const ttl = this.pickupTtl.get(key)! - DT;
+      this.pickupTtl.set(key, ttl);
+      let taken = ttl <= 0;
+      for (const p of this.state.players.values()) {
+        if (taken || p.status !== 'alive' || Math.hypot(p.x - item.x, p.z - item.z) > 1.1 || Math.abs(p.y - item.y) > 1.2) continue;
+        if (item.kind === 'health') {
+          if (p.hp >= PLAYER.maxHp) continue;
+          p.hp = Math.min(PLAYER.maxHp, p.hp + 40);
+        } else if (item.kind === 'life') {
+          p.lives = Math.min(9, p.lives + 1);
+        } else {
+          const ammo = WEAPONS[item.kind as WeaponId].ammo;
+          p.ammo = p.weapon === item.kind ? Math.min(ammo * 2, p.ammo + ammo) : ammo;
+          p.weapon = item.kind;
+        }
+        taken = true;
+        this.emit({ t: 'pickup', slot: p.slot, kind: item.kind });
+      }
+      if (taken) { this.state.pickups.delete(key); this.pickupTtl.delete(key); }
+    }
+  }
+}
+
+/** Segment (previous position -> current) against an upright cylinder, so fast bullets never tunnel. */
+function sweepHits(x0: number, y0: number, z0: number, b: { x: number; y: number; z: number }, t: { x: number; y: number; z: number }, r: number, h: number): boolean {
+  const dx = b.x - x0;
+  const dz = b.z - z0;
+  const len2 = dx * dx + dz * dz;
+  const k = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((t.x - x0) * dx + (t.z - z0) * dz) / len2));
+  if (Math.hypot(x0 + dx * k - t.x, z0 + dz * k - t.z) > r + 0.12) return false;
+  const y = y0 + (b.y - y0) * k;
+  return y >= t.y && y <= t.y + h;
+}

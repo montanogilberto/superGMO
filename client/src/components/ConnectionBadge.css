@@ -1,0 +1,7 @@
+.conn { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--ion-color-warning); white-space: nowrap; }
+.conn i { width: 8px; height: 8px; border-radius: 50%; background: currentcolor; }
+.conn small { font-weight: 500; font-variant-numeric: tabular-nums; color: var(--app-muted); }
+.conn-connected { color: var(--ion-color-success); }
+.conn-disconnected { color: var(--ion-color-danger); }
+.conn-connecting i, .conn-reconnecting i { animation: conn-pulse 0.9s infinite alternate; }
+@keyframes conn-pulse { to { opacity: 0.2; } }
