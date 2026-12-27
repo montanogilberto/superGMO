@@ -1,7 +1,7 @@
 import { CloseCode, Room, ServerError, type Client } from '@colyseus/core';
 import {
-  CLOSE, GameState, JUNGLE, MAX_PLAYERS, PlayerState, TICK_RATE, DT,
-  type Fx, type InviteMessage, type Phase,
+  CLOSE, GameState, JUNGLE, MAX_PLAYERS, PlayerState, TICK_RATE, DT, characterOf,
+  type Fx, type GameMode, type InviteMessage, type Phase,
 } from '@sgmo/shared';
 import type { GameEnv } from '../env.ts';
 import type { Account } from '../identity.ts';
@@ -15,8 +15,8 @@ const MAX_CATCHUP_TICKS = 5;
 
 export interface RoomDeps { env: GameEnv; invites: InviteService; quota: RoomQuota }
 /** Seat options are always written by app.ts, never by the browser: the public join routes are closed. */
-interface CreateOptions { solo?: boolean }
-interface JoinOptions { grant?: string; name?: string; account?: Account | null }
+interface CreateOptions { solo?: boolean; mode?: GameMode }
+interface JoinOptions { grant?: string; name?: string; character?: unknown; account?: Account | null }
 
 export function cleanName(raw: unknown, fallback: string): string {
   if (typeof raw !== 'string') return fallback;
@@ -48,6 +48,7 @@ export class CoopRoom extends Room<{ state: GameState }> {
   override onCreate(options: CreateOptions): void {
     void this.setPrivate(true);
     this.state.solo = options.solo === true;
+    if (options.mode) this.state.mode = options.mode;
     if (this.state.solo) this.maxClients = 1;
     this.sim = new GameSim(this.state, JUNGLE, (fx) => this.fx.push(fx));
 
@@ -55,6 +56,10 @@ export class CoopRoom extends Room<{ state: GameState }> {
     this.onMessage('ready', (client, value) => {
       const p = this.player(client);
       if (p && this.state.phase === 'lobby') p.ready = value === true;
+    });
+    this.onMessage('character', (client, value) => {
+      const p = this.player(client);
+      if (p && this.state.phase === 'lobby') p.character = characterOf(value, p.slot);
     });
     this.onMessage('start', (client) => { if (this.isHost(client)) this.startMatch(); });
     this.onMessage('rematch', () => this.backToLobby());
@@ -92,7 +97,7 @@ export class CoopRoom extends Room<{ state: GameState }> {
     }
     const slot = [...players.values()].some((p) => p.slot === 0) ? 1 : 0;
     if (options.account) this.accounts.set(client.sessionId, options.account);
-    players.set(client.sessionId, new PlayerState({ slot, name: cleanName(options.account?.name || options.name, `Jugador ${slot + 1}`), host: first }));
+    players.set(client.sessionId, new PlayerState({ slot, character: characterOf(options.character, slot), name: cleanName(options.account?.name || options.name, `Jugador ${slot + 1}`), host: first }));
 
     if (this.state.solo) { this.sim.start(this.deps.env.startZone); this.setPhase('playing'); return; }
     if (first) this.issueInvite();

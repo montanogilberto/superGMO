@@ -73,7 +73,8 @@ export function buildWorld(scene: Scene, level: Level, { shadowMap, sparse, anti
     const up = new Vector3(0, 1, 0);
     items.forEach((it, i) => {
       mesh.setMatrixAt(i, m.compose(it.p, it.q ?? q.setFromAxisAngle(up, it.ry ?? 0), it.s));
-      if (it.tint !== undefined) mesh.setColorAt(i, it.tint instanceof Color ? it.tint : new Color(1, 1, 1).multiplyScalar(it.tint));
+      // Always a colour, even plain white: meshes without one would need a shader of their own.
+      mesh.setColorAt(i, it.tint instanceof Color ? it.tint : new Color(1, 1, 1).multiplyScalar(it.tint ?? 1));
     });
     mesh.castShadow = shadow && shadowMap > 0;
     mesh.receiveShadow = true;
@@ -107,7 +108,7 @@ export function buildWorld(scene: Scene, level: Level, { shadowMap, sparse, anti
     crowns.push({ p: top.clone().add(new Vector3(rand() * 2.4 - 1.2, s * 0.5, rand() * 1.6 - 0.8)), s: new Vector3(s * 0.7, s * 0.6, s * 0.7), ry: rand() * 6, tint: tint.clone().multiplyScalar(1.15) });
   }
   scatter(trunkGeometry(), surfaces.material(0x6b4a2f, { kind: 'bark', scale: 0.5, space: 'world' }), trunks);
-  scatter(new IcosahedronGeometry(1, 0), std(0x1c3a1c), cores, false); // dark heart, so the sky does not show through
+  scatter(new IcosahedronGeometry(1, 0), surfaces.material(0x1c3a1c, { kind: 'moss', scale: 1, space: 'world', plain: true }), cores, false); // dark heart, so the sky does not show through
   const treetops = scatter(leafBall(34, 1.05, false, rand), leafy, crowns);
   plants.push(treetops);
   // The shadow map gets a third of the leaves: the light on the ground looks the same and costs far less.

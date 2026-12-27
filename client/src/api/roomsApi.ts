@@ -1,5 +1,5 @@
 import type { SeatReservation } from '@colyseus/sdk';
-import type { ApiErrorCode } from '@sgmo/shared';
+import type { ApiErrorCode, CharacterId, GameMode } from '@sgmo/shared';
 import { GAME_SERVER_URL } from '../utils/appEnv';
 
 export type ErrorCode = ApiErrorCode | 'NETWORK';
@@ -20,6 +20,6 @@ async function post<T>(path: string, body: object): Promise<T> {
   return data;
 }
 
-export const createRoom = (name: string, solo: boolean) => post<SeatReservation>('/api/rooms', { name, solo });
+export const createRoom = (name: string, solo: boolean, mode: GameMode, character: CharacterId) => post<SeatReservation>('/api/rooms', { name, solo, mode, character });
 /** `invite` is the token of a link/QR or the typed code. */
-export const redeemInvite = (invite: string, name: string) => post<SeatReservation>('/api/invites/redeem', { invite, name });
+export const redeemInvite = (invite: string, name: string, character: CharacterId) => post<SeatReservation>('/api/invites/redeem', { invite, name, character });

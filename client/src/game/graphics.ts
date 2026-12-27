@@ -52,11 +52,11 @@ export interface Graphics {
 }
 
 const effect = (on = true, intensity = 1): Effect => ({ on, intensity });
-const base = () => ({ exposure: 1, sun: effect(), sky: effect(), reflections: effect(), grain: effect(), normals: effect(), roughness: effect(), fog: effect(), shadows: effect(), shadowSoftness: 4, contact: effect(), foliage: effect(), props: effect(), glow: effect(), explosions: effect(), flashLights: effect(), lamps: 2, hitFlash: effect() });
+const base = () => ({ exposure: 1, sun: effect(), sky: effect(), reflections: effect(), grain: effect(), normals: effect(), roughness: effect(), fog: effect(), shadows: effect(), shadowSoftness: 4, contact: effect(), foliage: effect(), props: effect(), glow: effect(), explosions: effect(), flashLights: effect(), lamps: 1, hitFlash: effect() });
 
 const PRESETS: Record<Settings['quality'], () => Graphics> = {
   low: () => ({ ...base(), hdr: false, antialias: false, pixelRatio: 1.25, shadowMap: 0, sparse: true, textureSize: 256, normals: effect(false), roughness: effect(false), foliage: effect(true, 0.55), props: effect(true, 0.3), explosions: effect(true, 0.6), lamps: 0 }),
-  medium: () => ({ ...base(), hdr: true, antialias: true, pixelRatio: 1.5, shadowMap: 1024, shadowSoftness: 2, foliage: effect(true, 0.8), props: effect(true, 0.65), lamps: 1, sparse: false, textureSize: 512 }),
+  medium: () => ({ ...base(), hdr: true, antialias: true, pixelRatio: 1.5, shadowMap: 1024, shadowSoftness: 2, foliage: effect(true, 0.8), props: effect(true, 0.65), sparse: false, textureSize: 512 }),
   high: () => ({ ...base(), hdr: true, antialias: true, pixelRatio: 2, shadowMap: 2048, sparse: false, textureSize: 512 }),
 };
 

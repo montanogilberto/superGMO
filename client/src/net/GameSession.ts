@@ -1,5 +1,5 @@
 import { Client, CloseCode, type Room, type SeatReservation } from '@colyseus/sdk';
-import { CLOSE, type Connection, type Fx, type GameState, type InputWire, type InviteMessage } from '@sgmo/shared';
+import { CLOSE, type CharacterId, type Connection, type Fx, type GameState, type InputWire, type InviteMessage } from '@sgmo/shared';
 import { GAME_SERVER_URL } from '../utils/appEnv';
 import { Store } from '../utils/store';
 import { toView, type GameView, type PlayerView } from './view';
@@ -177,6 +177,7 @@ class GameSession {
   }
 
   send(type: 'ready', value: boolean): void;
+  send(type: 'character', value: CharacterId): void;
   send(type: 'start' | 'rematch' | 'invite:new' | 'invite:cancel' | 'cancel'): void;
   send(type: string, value: unknown = null): void { this.room?.send(type, value); }
 

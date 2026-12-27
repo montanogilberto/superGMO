@@ -24,6 +24,8 @@ export function usePlay() {
   const [failed, setFailed] = useState(false);
   const [bonuses, setBonuses] = useState<Bonus[]>([]);
   const [leaving, setLeaving] = useState(false);
+  /** Third-person mode: the mouse is captured. */
+  const [captured, setCaptured] = useState(false);
 
   useIonViewDidEnter(() => {
     setVisible(true);
@@ -48,6 +50,7 @@ export function usePlay() {
         online: () => session.connection.get() === 'CONNECTED', sendInput: (i) => session.sendInput(i),
       }, settings.get().quality);
       engine.current = game;
+      game.input.onCapture = setCaptured;
       void game.ready.then(() => {
         if (cancelled) return;
         setLoaded(true);
@@ -65,17 +68,18 @@ export function usePlay() {
       };
       let closePanel = () => {};
       if (new URLSearchParams(location.search).has('debug')) void import('../../../game/debugPanel').then((m) => { if (!cancelled) closePanel = m.openDebugPanel(game); });
-      stop = () => { cancelled = true; closePanel(); session.onState = null; session.onFx = null; engine.current = null; setLoaded(false); game.dispose(); };
+      stop = () => { cancelled = true; closePanel(); session.onState = null; session.onFx = null; engine.current = null; setLoaded(false); setCaptured(false); game.dispose(); };
     }).catch((e: unknown) => { console.error('[game] could not start', e); setFailed(true); });
     return () => stop();
   }, [visible, hasState]);
 
-  const press = useCallback((key: 'jump' | 'crouch' | 'fire', down: boolean) => { if (engine.current) engine.current.input.touch[key] = down; }, []);
-  const steer = useCallback((mx: number, mz: number) => { const touch = engine.current?.input.touch; if (touch) { touch.mx = mx; touch.mz = mz; } }, []);
+  const press = useCallback((key: 'jump' | 'crouch' | 'fire' | 'reload', down: boolean) => { if (engine.current) engine.current.input.touch[key] = down; }, []);
+  const steer = useCallback((mx: number, mz: number, sprint: boolean) => { const touch = engine.current?.input.touch; if (touch) { touch.mx = mx; touch.mz = mz; touch.sprint = sprint; } }, []);
+  const drag = useCallback((dx: number, dy: number) => engine.current?.input.drag(dx, dy), []);
   const leave = () => { setLeaving(true); void session.leave(); };
 
   return {
-    t, view, connection, stage, failed, loaded, bonuses, leaving, press, steer,
+    t, view, connection, stage, failed, loaded, bonuses, leaving, press, steer, drag, captured, shoulder: view?.mode === 'shoulder',
     me: view?.players.find((p) => p.me), mate: view?.players.find((p) => !p.me),
     again: () => session.send('rematch'), leave, askLeave: () => notify.confirm('confirmLeave', leave),
   };

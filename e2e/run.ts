@@ -83,6 +83,17 @@ try {
     await start(p1, p2);
     await shot(p1, '3-lobby-ready');
     await shot(p2, '3b-lobby-phone');
+    const wears = async (p: Page, slot: number, name: string) => { await visible(p, `seat-${slot}`).getByText(name).waitFor({ timeout: 4000 }); };
+    for (const p of [p1, p2]) { await wears(p, 0, 'Gael Soldier'); await wears(p, 1, 'Gilbertito Soldier'); }
+    check(true, 'both screens show who plays Gael and who plays Gilbertito');
+    await visible(p2, 'ready').click();
+    await visible(p2, 'character-change').click();
+    for (const p of [p1, p2]) await wears(p, 1, 'Gael Soldier');
+    await visible(p2, 'character-change').click();
+    for (const p of [p1, p2]) await wears(p, 1, 'Gilbertito Soldier');
+    await visible(p2, 'ready').click();
+    await p1.waitForFunction(() => document.querySelectorAll('[data-ready="true"]').length === 2);
+    check(true, 'a character changed in the lobby shows on both screens');
     await visible(p1, 'start').click();
     await inGame(p1, p2);
     check(true, 'both browsers enter the 3D level');
@@ -111,7 +122,7 @@ try {
     let [d1, d2] = await Promise.all([dbg(p1), dbg(p2)]);
     const comparable = () => d1.tick === d2.tick && d1.enemies.length + d2.enemies.length > 0;
     for (const end = Date.now() + 10_000; !comparable() && Date.now() < end;) {
-      if (d1.enemies.length + d2.enemies.length === 0) await p1.keyboard.press('KeyD', { delay: 250 }); // walk on to the next ones
+      if (d1.enemies.length + d2.enemies.length === 0) await Promise.all([p1, p2].map((p) => p.keyboard.press('KeyD', { delay: 400 }))); // walk on to the next ones, together: they can't get far apart
       else await sleep(40);
       [d1, d2] = await Promise.all([dbg(p1), dbg(p2)]);
     }
@@ -241,8 +252,10 @@ try {
     await p1.goto(`${URL_}/options`); await sleep(500); await shot(p1, '5-options');
     await p1.goto(`${URL_}/how-to-play`); await sleep(500); await shot(p1, '6-how');
     await p1.goto(URL_); await sleep(500); await shot(p1, '7-menu');
+    await visible(p1, 'character-gilbertito').click(); await shot(p1, '7b-menu-gilbertito');
     await id(p1, 'menu-solo').click(); await inGame(p1);
-    check(true, 'single player starts');
+    check((await dbg(p1)).players[0].character === 'gilbertito', 'single player starts with the character picked in the menu');
+    await sleep(700); await shot(p1, '7c-solo-gilbertito');
     // Back at the menu with a match to recover, on a slow network: nothing else can be started.
     await p1.route('**/matchmake/reconnect/**', async (r) => { await sleep(1500); await r.continue(); });
     await p1.goto(URL_);

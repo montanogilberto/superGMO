@@ -46,6 +46,8 @@ export class Glow {
     uniform sampler2D glow; uniform float strength;
     void main() { gl_FragColor = vec4(texture2D(tex, vUv).rgb + texture2D(glow, vUv).rgb * strength, 1.0); }`);
 
+  get materials(): ShaderMaterial[] { return [this.pick, this.down, this.up, this.mix]; }
+
   constructor() { this.up.blending = AdditiveBlending; }
 
   setSize(width: number, height: number): void { this.levels.forEach((t, i) => t.setSize(Math.max(1, width >> (i + 2)), Math.max(1, height >> (i + 2)))); }
@@ -70,5 +72,5 @@ export class Glow {
     renderer.autoClear = autoClear;
   }
 
-  dispose(): void { for (const t of this.levels) t.dispose(); for (const m of [this.pick, this.down, this.up, this.mix]) m.dispose(); this.quad.dispose(); }
+  dispose(): void { for (const t of this.levels) t.dispose(); for (const m of this.materials) m.dispose(); this.quad.dispose(); }
 }

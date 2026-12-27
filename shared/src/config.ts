@@ -75,6 +75,30 @@ export const WEAPONS: Record<WeaponId, {
   laser: { damage: 24, cooldown: 0.24, speed: 42, ttl: 0.6, pellets: 1, arc: 0, pierce: true, ammo: 60 },
 };
 
+/** `side`: the classic camera that frames both players. `shoulder`: a camera behind each player, with free aim, sprint and reload. */
+export type GameMode = 'side' | 'shoulder';
+
+/** Ground speeds per mode. In `side` nobody sprints. */
+export interface MoveRules { walk: number; crouch: number; sprint: number }
+export const MOVE: Record<GameMode, MoveRules> = {
+  side: { walk: PLAYER.speed, crouch: PLAYER.crouchSpeed, sprint: PLAYER.speed },
+  shoulder: { walk: 4.8, crouch: 2.4, sprint: 7.8 },
+};
+
+/** Distance from the player's axis to the muzzle, and the steepest shot allowed (radians). */
+export const MUZZLE_FORWARD = 0.7;
+export const MAX_PITCH = 1.3;
+
+/** `shoulder` mode: shots must land where the crosshair is, so they fly much faster. `mag` rounds per magazine, `reload` in seconds. */
+const SHOULDER_WEAPONS: Record<WeaponId, { speed: number; ttl: number; arc: number; mag: number; reload: number }> = {
+  rifle: { speed: 140, ttl: 0.4, arc: 0, mag: 30, reload: 1.6 },
+  spread: { speed: 110, ttl: 0.22, arc: 0.16, mag: 8, reload: 2.1 },
+  laser: { speed: 160, ttl: 0.4, arc: 0, mag: 15, reload: 1.8 },
+};
+export function weaponFor(mode: GameMode, id: WeaponId) {
+  return mode === 'shoulder' ? { ...WEAPONS[id], ...SHOULDER_WEAPONS[id] } : { ...WEAPONS[id], mag: 0, reload: 0 };
+}
+
 export type EnemyKind = 'grunt' | 'gunner' | 'drone' | 'generator' | 'boss';
 export const ENEMIES: Record<EnemyKind, { hp: number; radius: number; height: number; speed: number; score: number }> = {
   grunt: { hp: 30, radius: 0.5, height: 1.7, speed: 3.8, score: 100 },

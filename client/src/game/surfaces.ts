@@ -40,6 +40,8 @@ interface Look {
   space: 'world' | 'local';
   /** Moss growing on faces that look up: 0..1. */
   moss?: number;
+  /** No texture at all. */
+  plain?: boolean;
   /** Cut wood on the ends of a log. */
   cutEnds?: boolean;
   /** Too small to be darker at its foot than at its top. */
@@ -97,22 +99,22 @@ export class Surfaces {
     return t;
   }
 
-  private inject(m: MeshStandardMaterial, key: string, local: boolean, vertexHead: string, vertex: string, head: string, color: string, uniforms: Record<string, { value: unknown }>): MeshStandardMaterial {
+  private inject(m: MeshStandardMaterial, key: string, vertexHead: string, vertex: string, head: string, color: string, uniforms: Record<string, { value: unknown }>): MeshStandardMaterial {
     m.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, this.shared, uniforms);
-      s.vertexShader = `varying vec3 vSurf;\nvarying float vRise;\n${vertexHead}\n${s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      s.vertexShader = `varying vec3 vSurf;\nvarying float vRise;\nuniform bool uLocal;\n${vertexHead}\n${s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
         vec4 surfWorld = vec4(position, 1.0);
         #ifdef USE_INSTANCING
           surfWorld = instanceMatrix * surfWorld;
         #endif
         surfWorld = modelMatrix * surfWorld;
         vRise = surfWorld.y - max(0.0, -surfWorld.z - 8.0) * 0.12; // height above the ground, which climbs behind the path
-        vSurf = ${local ? 'position' : 'surfWorld.xyz'};
+        vSurf = uLocal ? position : surfWorld.xyz;
         ${vertex}`)}`;
-      s.fragmentShader = `${local ? 'uniform mat3 normalMatrix;' : ''}\n${HEAD}\n${head}\n${s.fragmentShader
+      s.fragmentShader = `uniform mat3 normalMatrix;\nuniform bool uLocal;\n${HEAD}\n${head}\n${s.fragmentShader
         .replace('#include <color_fragment>', `#include <color_fragment>\n{\n${color}\n}`)
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(mix(roughnessFactor, surfRough, uGloss), 0.08, 1.0);')
-        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\nnormal = normalize(normal + ${local ? 'normalMatrix' : 'mat3(viewMatrix)'} * surfBump * uBump);`)}`;
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\nnormal = normalize(normal + (uLocal ? normalMatrix : mat3(viewMatrix)) * surfBump * uBump);`)}`;
     };
     // Without this, materials with different code would share one compiled program.
     m.customProgramCacheKey = () => key;
@@ -121,15 +123,14 @@ export class Surfaces {
 
   material(color: number, look: Look): MeshStandardMaterial {
     const m = new MeshStandardMaterial({ color, roughness: 0.95, flatShading: true });
-    const { moss = 0, cutEnds = false, worn = false, small = false } = look;
-    const uniforms: Record<string, { value: unknown }> = { tSurf: { value: this.texture(look.kind) }, uScale: { value: look.scale } };
-    if (moss) Object.assign(uniforms, { tMoss: { value: this.texture('moss') }, uMoss: { value: moss }, cMoss: { value: new Color(0x55803a) } });
-    if (cutEnds) uniforms.cCut = { value: new Color(0xc39a63) };
-    return this.inject(m, `surface:${look.space}:${moss > 0}:${cutEnds}:${worn}:${small}`, look.space === 'local',
-      worn ? 'attribute vec3 half3; varying vec3 vHalf;' : '', worn ? 'vHalf = half3;' : '',
-      `uniform sampler2D tSurf; uniform float uScale;
-      ${moss ? 'uniform sampler2D tMoss; uniform float uMoss; uniform vec3 cMoss;' : ''} ${cutEnds ? 'uniform vec3 cCut;' : ''} ${worn ? 'varying vec3 vHalf;' : ''}`,
-      `vec3 n = abs(cross(dFdx(vSurf), dFdy(vSurf)));
+    const { moss = 0, cutEnds = false, worn = false, small = false, plain = false } = look;
+    // One shader for every surface, switched by uniforms. A shader per combination drew no faster, and each took a computer about a second on its first visit.
+    return this.inject(m, 'surface', 'attribute vec3 half3; varying vec3 vHalf;', 'vHalf = half3;',
+      `uniform sampler2D tSurf, tMoss; uniform float uScale, uMoss; uniform vec3 cMoss, cCut; uniform bool uCut, uWorn, uSmall, uPlain;
+      varying vec3 vHalf;`,
+      `if (uPlain) surfRough = 0.95;
+      else {
+      vec3 n = abs(cross(dFdx(vSurf), dFdy(vSurf)));
       bool top = n.y > n.x && n.y > n.z;
       vec3 U = !top && n.x > n.z ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
       vec3 V = top ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
@@ -138,32 +139,41 @@ export class Surfaces {
       vec2 bump = t.rg * 2.0 - 1.0;
       float shade = tone(t.a) * tone(mix(0.5, texture2D(tSurf, uvS.yx * uScale * 0.17).a, 0.6));
       surfRough = t.b;
-      ${cutEnds ? `if (top) {
+      if (uCut && top) {
         float r = length(vSurf.xz);
         diffuseColor.rgb = mix(diffuseColor.rgb, cCut, min(1.0, uGrain));
         shade = 1.0 + (sin(r * 70.0 + t.a * 5.0) * 0.16 - smoothstep(0.32, 0.4, r) * 0.45) * uGrain;
         bump *= 0.3;
-      }` : ''}
+      }
       diffuseColor.rgb *= shade;
-      ${worn ? `vec3 e = vHalf - abs(vSurf);
-      float edge = top ? min(e.x, e.z) : n.x > n.z ? min(e.y, e.z) : min(e.x, e.y);
-      float rub = (1.0 - smoothstep(0.0, 0.07, edge + (t.a - 0.5) * 0.09)) * min(1.0, uGrain);
-      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.7 + 0.05, rub * 0.7);` : ''}
-      ${moss ? `vec3 face = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
-      float up = (vec4(face, 0.0) * viewMatrix).y;
-      vec4 g = texture2D(tMoss, uvS * 0.8);
-      float k = smoothstep(0.7, 0.95, up * 0.55 + (g.a - t.a) * 0.7 + (texture2D(tMoss, uvS.yx * 0.13 + 0.37).a - 0.5) * 1.4 + uMoss * 0.45) * uMoss * min(1.0, uGrain);
-      diffuseColor.rgb = mix(diffuseColor.rgb, cMoss * tone(g.a), k);
-      bump = mix(bump, g.rg * 2.0 - 1.0, k);
-      surfRough = mix(surfRough, 0.97, k);` : ''}
-      ${small ? '' : 'diffuseColor.rgb *= mix(vec3(1.0), CONTACT_DARK, clamp(uContact * 0.6 * (1.0 - smoothstep(-0.05, 0.55, vRise)), 0.0, 1.0));'}
-      surfBump = U * bump.x + V * bump.y;`, uniforms);
+      if (uWorn) {
+        vec3 e = vHalf - abs(vSurf);
+        float edge = top ? min(e.x, e.z) : n.x > n.z ? min(e.y, e.z) : min(e.x, e.y);
+        float rub = (1.0 - smoothstep(0.0, 0.07, edge + (t.a - 0.5) * 0.09)) * min(1.0, uGrain);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.7 + 0.05, rub * 0.7);
+      }
+      if (uMoss > 0.0) {
+        vec3 face = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
+        float up = (vec4(face, 0.0) * viewMatrix).y;
+        vec4 g = texture2D(tMoss, uvS * 0.8);
+        float k = smoothstep(0.7, 0.95, up * 0.55 + (g.a - t.a) * 0.7 + (texture2D(tMoss, uvS.yx * 0.13 + 0.37).a - 0.5) * 1.4 + uMoss * 0.45) * uMoss * min(1.0, uGrain);
+        diffuseColor.rgb = mix(diffuseColor.rgb, cMoss * tone(g.a), k);
+        bump = mix(bump, g.rg * 2.0 - 1.0, k);
+        surfRough = mix(surfRough, 0.97, k);
+      }
+      if (!uSmall) diffuseColor.rgb *= mix(vec3(1.0), CONTACT_DARK, clamp(uContact * 0.6 * (1.0 - smoothstep(-0.05, 0.55, vRise)), 0.0, 1.0));
+      surfBump = U * bump.x + V * bump.y;
+      }`, {
+        tSurf: { value: this.texture(look.kind) }, uScale: { value: look.scale }, uLocal: { value: look.space === 'local' },
+        tMoss: { value: this.texture('moss') }, uMoss: { value: moss }, cMoss: { value: new Color(0x55803a) },
+        uCut: { value: cutEnds }, cCut: { value: new Color(0xc39a63) }, uWorn: { value: worn }, uSmall: { value: small }, uPlain: { value: plain },
+      });
   }
 
   /** Dirt path, damp in places, breaking up into moss and grass. `vertexColors` stay as the look with the effect off. */
   ground(halfWidth: number): MeshStandardMaterial {
     const m = new MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true });
-    return this.inject(m, 'surface:ground', false, '', '',
+    return this.inject(m, 'surface:ground', '', '',
       'uniform sampler2D tDirt, tGrass, tMoss; uniform vec3 cDirt, cGrass, cDeep, cMoss; uniform float uHalf; uniform sampler2D tContact;',
       `vec2 w = vSurf.xz;
       float big = texture2D(tDirt, w * 0.031).a;
@@ -186,7 +196,7 @@ export class Surfaces {
       bump = mix(bump, (d.rg * 2.0 - 1.0) * (1.0 - damp * 0.6), kDirt);
       surfRough = mix(mix(g.b, s.b, kMoss), mix(d.b, 0.62, damp), kDirt);
       surfBump = vec3(bump.x, 0.0, bump.y);`, {
-        tDirt: { value: this.texture('dirt') }, tGrass: { value: this.texture('grass') }, tMoss: { value: this.texture('moss') }, uHalf: { value: halfWidth }, tContact: this.contactMap,
+        tDirt: { value: this.texture('dirt') }, tGrass: { value: this.texture('grass') }, tMoss: { value: this.texture('moss') }, uHalf: { value: halfWidth }, uLocal: { value: false }, tContact: this.contactMap,
         cDirt: { value: new Color(0x86643e) }, cGrass: { value: new Color(0x4c8236) }, cDeep: { value: new Color(0x2c5a2c) }, cMoss: { value: new Color(0x5a7a34) },
       });
   }

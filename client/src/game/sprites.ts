@@ -1,5 +1,7 @@
 import { AdditiveBlending, Color, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, NormalBlending, PlaneGeometry, ShaderMaterial, type Scene } from 'three';
 
+const NONE = new Color(0, 0, 0);
+
 /** Soft shapes that face the camera, all in one draw call: round spots, streaks (stretched along a direction) and ragged puffs. */
 export class Sprites {
   private readonly mesh: Mesh<InstancedBufferGeometry, ShaderMaterial>;
@@ -79,6 +81,8 @@ export class Sprites {
   }
 
   end(): void {
+    // Never empty: drawing an invisible one keeps the shader ready, or the first shot would pause the game.
+    if (this.n === 0) this.put(0, -50, 0, 0.001, NONE, 0.001, -1);
     this.mesh.geometry.instanceCount = this.n;
     for (const a of [this.at, this.along, this.tint]) { a.clearUpdateRanges(); a.addUpdateRange(0, this.n * 4); a.needsUpdate = this.n > 0; }
   }

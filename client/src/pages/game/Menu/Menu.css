@@ -3,3 +3,4 @@
 .logo span { color: var(--ion-text-color); }
 .menu-actions { display: flex; flex-direction: column; gap: 10px; }
 .menu-actions ion-button { margin: 0; }
+.menu-actions ion-segment-button { text-transform: none; letter-spacing: 0; font-size: 15px; }

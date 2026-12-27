@@ -1,4 +1,5 @@
 import type { InputWire } from './movement.ts';
+import type { CharacterId } from './characters.ts';
 import type { WeaponId } from './config.ts';
 
 /** One-off things that happened in a tick; state that persists lives in GameState. */
@@ -15,6 +16,7 @@ export type Fx =
 export interface ClientMessages {
   in: InputWire;
   ready: boolean;
+  character: CharacterId;
   start: null;
   rematch: null;
   latency: number;

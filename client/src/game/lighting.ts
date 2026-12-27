@@ -1,7 +1,8 @@
 import {
-  CircleGeometry, Color, DirectionalLight, Fog, HemisphereLight, MathUtils, Mesh, MeshBasicMaterial, PMREMGenerator, Scene, Vector3, type WebGLRenderer,
+  CircleGeometry, Color, DirectionalLight, Fog, HemisphereLight, MathUtils, Mesh, MeshBasicMaterial, PMREMGenerator, REVISION, Scene, Vector3, type WebGLRenderer, type WebGLRenderTarget,
 } from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
+import { bakedSky } from './bakedSky';
 import { installDepthFog } from './fog';
 import type { Graphics } from './graphics';
 
@@ -15,7 +16,7 @@ const SHADOW = { x: 26, y: 22 };
 /** What an intensity of 1 means. The physical sky is far brighter than the rest of the scene, so it is scaled down. */
 const LEVEL = { sun: 4.2, sky: 0.3, reflections: 0.24, fill: 1.3, fillAlone: 2.2 };
 
-export interface Lighting { apply(g: Graphics): void; follow(x: number): void; dispose(): void }
+export interface Lighting { /** What the reflections were made from; `npm run bake:sky` saves it with them. */ key: string; apply(g: Graphics): void; follow(x: number): void; dispose(): void }
 
 function makeSky(): Sky {
   const sky = new Sky();
@@ -29,6 +30,41 @@ function makeSky(): Sky {
   uniforms.brightness = { value: 1 };
   sky.material.fragmentShader = `uniform float brightness;\n${sky.material.fragmentShader.replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb *= brightness;\n#include <tonemapping_fragment>')}`;
   return sky;
+}
+
+const BOUNCE = 0x4d5a2c;
+
+/** Everything the reflections depend on. */
+function skyKey(): string {
+  const sky = makeSky();
+  const settings: Record<string, unknown> = { three: REVISION, bounce: BOUNCE };
+  for (const [name, { value }] of Object.entries(sky.material.uniforms)) {
+    if (name === 'time' || name === 'brightness' || name === 'showSunDisc') continue; // do not change the reflections
+    if (typeof value === 'number') settings[name] = value;
+    else if (value instanceof Vector3) settings[name] = value.toArray().map((n) => +n.toFixed(5));
+  }
+  const key = JSON.stringify(settings);
+  sky.dispose();
+  return key;
+}
+
+/** The sky is photographed once into the environment map, without the sun disc: the directional light already is the sun. */
+function makeEnvironment(renderer: WebGLRenderer): WebGLRenderTarget {
+  const studio = new Scene();
+  const studioSky = makeSky();
+  studioSky.scale.setScalar(50);
+  studioSky.material.uniforms.showSunDisc!.value = 0;
+  const bounce = new Mesh(new CircleGeometry(60, 24), new MeshBasicMaterial({ color: BOUNCE }));
+  bounce.rotation.x = -Math.PI / 2;
+  bounce.position.y = -2;
+  studio.add(studioSky, bounce);
+  const pmrem = new PMREMGenerator(renderer);
+  const environment = pmrem.fromScene(studio, 0, 0.1, 100);
+  pmrem.dispose();
+  studioSky.dispose();
+  bounce.geometry.dispose();
+  bounce.material.dispose();
+  return environment;
 }
 
 export function buildLighting(scene: Scene, renderer: WebGLRenderer, g: Graphics): Lighting {
@@ -49,21 +85,8 @@ export function buildLighting(scene: Scene, renderer: WebGLRenderer, g: Graphics
   const fill = new HemisphereLight(0xdcf2e6, 0x8a8058);
   scene.add(sun, sun.target, fill);
 
-  // The sky is photographed once into the environment map, without the sun disc: the directional light already is the sun.
-  const studio = new Scene();
-  const studioSky = makeSky();
-  studioSky.scale.setScalar(50);
-  studioSky.material.uniforms.showSunDisc!.value = 0;
-  const bounce = new Mesh(new CircleGeometry(60, 24), new MeshBasicMaterial({ color: 0x4d5a2c }));
-  bounce.rotation.x = -Math.PI / 2;
-  bounce.position.y = -2;
-  studio.add(studioSky, bounce);
-  const pmrem = new PMREMGenerator(renderer);
-  const environment = pmrem.fromScene(studio, 0, 0.1, 100);
-  pmrem.dispose();
-  studioSky.dispose();
-  bounce.geometry.dispose();
-  bounce.material.dispose();
+  const key = skyKey();
+  const environment = bakedSky(renderer, key) ?? makeEnvironment(renderer);
 
   // The shadow area moves in whole shadow pixels, or the edges would crawl while the camera follows the players.
   const right = new Vector3(0, 1, 0).cross(SUN_DIRECTION).normalize();
@@ -71,6 +94,7 @@ export function buildLighting(scene: Scene, renderer: WebGLRenderer, g: Graphics
   const snap = (v: number, pixel: number) => Math.round(v / pixel) * pixel - v;
 
   return {
+    key,
     apply(g) {
       renderer.toneMappingExposure = g.exposure;
       sun.visible = g.sun.on;

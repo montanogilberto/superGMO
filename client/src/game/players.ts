@@ -1,7 +1,8 @@
 import { Bone, DoubleSide, Group, MathUtils, MeshStandardMaterial, Quaternion, SkinnedMesh, Vector3, type Object3D } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
-import gilbertitoUrl from '../assets/gilbertito.glb?url';
+import { CHARACTERS, type CharacterId } from '@sgmo/shared';
+import gilbertitoUrl from '../assets/gilbertito-boy.glb?url';
 import soldierUrl from '../assets/soldier.glb?url';
 import { SLOT_COLORS, disposeTree, flasher, humanoid, makeRifle, type Actor } from './models';
 
@@ -16,34 +17,35 @@ interface Build {
   lying: number;
   crouch: { drop: number; torso: number; thighL: number; shinL: number; footL: number; thighR: number; shinR: number; footR: number };
 }
-const BUILDS: readonly [Build, Build] = [
+const BUILDS: Readonly<Record<CharacterId, Build>> = {
   // Gael Soldier (art/rig_soldier.py): down on the right knee, the boot of the back leg lies flat.
-  { url: soldierUrl, rifle: [0.43, 0.15, 0.12], wristR: [0.29, 0.06, 0.16], wristL: [0.36, 0.09, 0.02], lying: 0.13,
+  gael: { url: soldierUrl, rifle: [0.43, 0.15, 0.12], wristR: [0.29, 0.06, 0.16], wristL: [0.36, 0.09, 0.02], lying: 0.13,
     crouch: { drop: 0.4, torso: 0, thighL: 1.5, shinL: -1.5, footL: 0, thighR: -0.05, shinR: -1.5, footR: -1.3 } },
-  // Gilbertito Soldier (art/rig_gilbertito.py): his thighs are too short to kneel, so he squats.
-  { url: gilbertitoUrl, rifle: [0.52, 0.16, 0.13], wristR: [0.36, 0.05, 0.2], wristL: [0.4, 0.08, 0], lying: 0.23,
-    crouch: { drop: 0.31, torso: -0.12, thighL: 1.6, shinL: -2.3, footL: 0.7, thighR: 1.6, shinR: -2.3, footR: 0.7 } },
-];
-const loaded: (Group | null)[] = [null, null];
+  // Gilbertito Soldier (art/rig_gilbertito_boy.py): kneels like Gael.
+  gilbertito: { url: gilbertitoUrl, rifle: [0.43, 0.15, 0.12], wristR: [0.29, 0.06, 0.16], wristL: [0.36, 0.09, 0.02], lying: 0.19,
+    crouch: { drop: 0.42, torso: 0, thighL: 1.5, shinL: -1.5, footL: 0, thighR: -0.05, shinR: -1.5, footR: -1.3 } },
+};
+const loaded: Partial<Record<CharacterId, Group>> = {};
 
 /** Downloads the character models. If one is missing (network error) the match still starts, with the simple figure in its place. */
 export async function loadPlayers(): Promise<void> {
-  await Promise.all(BUILDS.map(async ({ url }, slot) => {
-    if (loaded[slot]) return;
+  await Promise.all(CHARACTERS.map(async (id) => {
+    if (loaded[id]) return;
     try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
+      const res = await fetch(BUILDS[id].url, { signal: AbortSignal.timeout(15000) });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const { scene } = await new GLTFLoader().parseAsync(await res.arrayBuffer(), '');
       straighten(scene);
-      loaded[slot] = scene;
+      loaded[id] = scene;
     } catch (e) { console.warn('[game] character model not available, using the simple figure', e); }
   }));
 }
 
-export function makePlayer(slot: number): Actor {
+/** `slot` gives the vest colour, so two players with the same character can still be told apart. */
+export function makePlayer(slot: number, character: CharacterId): Actor {
   const color = SLOT_COLORS[slot]!;
-  const model = loaded[slot];
-  if (model) return makeSoldier(model, BUILDS[slot]!, color);
+  const model = loaded[character];
+  if (model) return makeSoldier(model, BUILDS[character], color);
   return humanoid({ suit: 0x4b5a3c, vest: color, skin: 0xd9a27a, accent: color, gun: true });
 }
 
@@ -81,8 +83,9 @@ function makeSoldier(source: Group, build: Build, color: number): Actor {
   root.add(body);
   body.traverse((o) => {
     if (!(o instanceof SkinnedMesh)) return;
-    const team = (o.material as MeshStandardMaterial).name === 'Team';
-    o.material = new MeshStandardMaterial({ color: team ? color : 0xffffff, vertexColors: true, roughness: 0.85, flatShading: true, side: DoubleSide }); // the sleeves are open at the shoulder
+    // Gael is painted by vertex and shaded flat; Gilbertito has a texture and smooth shading.
+    const { name, map } = o.material as MeshStandardMaterial;
+    o.material = new MeshStandardMaterial({ color: name === 'Team' ? color : 0xffffff, map, vertexColors: !map, roughness: 0.85, flatShading: !map, side: DoubleSide }); // the sleeves are open at the shoulder
     o.castShadow = true;
     o.receiveShadow = true;
     o.frustumCulled = false; // its bounds are those of the resting pose
@@ -106,7 +109,7 @@ function makeSoldier(source: Group, build: Build, color: number): Actor {
   return {
     root,
     flash: flash.hit,
-    dispose: () => { disposeTree(root); body.traverse((o) => { if (o instanceof SkinnedMesh) o.skeleton.dispose(); }); },
+    dispose: () => { disposeTree(root); body.traverse((o) => { if (o instanceof SkinnedMesh) { o.skeleton.dispose(); (o.material as MeshStandardMaterial).map?.dispose(); } }); },
     animate(p) {
       flash.tick();
       const phase = p.time * 13;

@@ -8,14 +8,14 @@ import { useLobby, type LobbyVM } from './LobbyLogic';
 
 function Seat({ vm, slot }: { vm: LobbyVM; slot: 0 | 1 }) {
   const { t } = vm;
-  const character = ROSTER[slot];
   const p = vm.players.find((x) => x.slot === slot);
+  const character = p && ROSTER[p.character];
   return (
     <article className={`seat seat-${slot}${p ? '' : ' seat-empty'}`} data-testid={`seat-${slot}`}>
-      <div className="avatar" aria-hidden="true"><img src={character.portrait} alt="" /></div>
+      <div className="avatar" aria-hidden="true">{character && <img src={character.portrait} alt="" />}</div>
       <div className="seat-info">
         <h2>{p ? p.name : `${t('player')} ${slot + 1}`}{p?.me && <small> ({t('you')})</small>}</h2>
-        <p className="seat-character">{character.name}</p>
+        {character && <p className="seat-character">{character.name}{p.me && <IonButton fill="clear" size="small" disabled={!vm.online || p.ready} onClick={vm.changeCharacter} data-testid="character-change">{t('changeCharacter')}</IonButton>}</p>}
         {p ? <ConnectionBadge value={p.connection} latency={p.latency} /> : <span className="seat-wait"><IonSpinner name="dots" /> {t('waiting')}</span>}
       </div>
       {p && <div className={`seat-ready${p.ready ? ' is-ready' : ''}`} data-ready={p.ready}><span>{p.host ? t('host') : t('guest')}</span><strong><IonIcon icon={p.ready ? checkmarkCircle : ellipseOutline} aria-hidden="true" /> {p.ready ? t('ready') : t('notReady')}</strong></div>}
@@ -64,6 +64,7 @@ export function LobbyView() {
               <BusyButton fill="clear" color="light" icon={arrowBack} busy={vm.leaving} onClick={vm.exit} testId="back">{t('back')}</BusyButton>
               <h1>{t('lobby')}</h1>
             </header>
+            {vm.mode === 'shoulder' && <p className="muted hint" data-testid="lobby-mode">{t('mode')}: {t('mode_shoulder')}</p>}
             <div className="seats"><Seat vm={vm} slot={0} /><Seat vm={vm} slot={1} /></div>
             {me.host && vm.players.length < 2 && <Invitation vm={vm} />}
             <div className="lobby-actions">
