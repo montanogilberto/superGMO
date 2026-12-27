@@ -1,4 +1,4 @@
-import { stepMovement, type Bounds, type Level, type Mover, type PlayerInput } from '@sgmo/shared';
+import { MOVE, stepMovement, type Bounds, type Level, type MoveRules, type Mover, type PlayerInput } from '@sgmo/shared';
 
 const copy = (to: Mover, from: Mover) => {
   to.x = from.x; to.y = from.y; to.z = from.z; to.vy = from.vy; to.facing = from.facing; to.crouch = from.crouch; to.grounded = from.grounded;
@@ -17,14 +17,15 @@ export class Predictor {
   private pending: PlayerInput[] = [];
   private seq = 0;
   private readonly level: Level;
-  constructor(level: Level) { this.level = level; }
+  private readonly rules: MoveRules;
+  constructor(level: Level, rules: MoveRules = MOVE.side) { this.level = level; this.rules = rules; }
 
   get unacknowledged(): number { return this.pending.length; }
   nextSeq(): number { return ++this.seq; }
 
   apply(input: PlayerInput, bounds: Bounds): void {
     copy(this.prev, this.now);
-    stepMovement(this.now, input, bounds, this.level);
+    stepMovement(this.now, input, bounds, this.level, this.rules);
     this.pending.push(input);
     if (this.pending.length > 120) this.pending.shift();
   }
@@ -34,7 +35,7 @@ export class Predictor {
     this.pending = this.pending.filter((i) => i.seq > lastSeq);
     const { x, y, z } = this.now;
     copy(this.now, server);
-    for (const i of this.pending) stepMovement(this.now, i, bounds, this.level);
+    for (const i of this.pending) stepMovement(this.now, i, bounds, this.level, this.rules);
     const dx = x - this.now.x;
     const dy = y - this.now.y;
     const dz = z - this.now.z;

@@ -1,5 +1,6 @@
 import { IonButton, IonContent, IonInput, IonLabel, IonPage, IonRange, IonSegment, IonSegmentButton } from '@ionic/react';
 import type { Lang } from '../../../i18n/strings';
+import type { Settings } from '../../../utils/settings';
 import { useOptions } from './OptionsLogic';
 
 export function OptionsView() {
@@ -14,8 +15,9 @@ export function OptionsView() {
             <IonRange label={t('volume')} labelPlacement="stacked" min={0} max={1} step={0.05} value={values.volume} onIonInput={(e) => update({ volume: e.detail.value as number })} />
             <div>
               <p className="muted">{t('quality')}</p>
-              <IonSegment value={values.quality} onIonChange={(e) => update({ quality: e.detail.value as 'high' | 'low' })}>
+              <IonSegment value={values.quality} onIonChange={(e) => update({ quality: e.detail.value as Settings['quality'] })}>
                 <IonSegmentButton value="low"><IonLabel>{t('low')}</IonLabel></IonSegmentButton>
+                <IonSegmentButton value="medium"><IonLabel>{t('medium')}</IonLabel></IonSegmentButton>
                 <IonSegmentButton value="high"><IonLabel>{t('high')}</IonLabel></IonSegmentButton>
               </IonSegment>
             </div>

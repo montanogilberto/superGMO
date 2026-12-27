@@ -10,6 +10,9 @@ import { useNotify } from '../../../utils/useNotify';
 
 export interface Bonus { id: number; key: Extract<Fx, { t: 'bonus' }>['key']; points: number }
 let bonusId = 0;
+/** The mark on the crosshair; a new `id` restarts its animation. */
+export interface HitMark { id: number; head: boolean; kill: boolean }
+let hitId = 0;
 
 export function usePlay() {
   const t = useT();
@@ -24,6 +27,9 @@ export function usePlay() {
   const [failed, setFailed] = useState(false);
   const [bonuses, setBonuses] = useState<Bonus[]>([]);
   const [leaving, setLeaving] = useState(false);
+  const [hit, setHit] = useState<HitMark | null>(null);
+  /** Third-person mode: the mouse is captured. */
+  const [captured, setCaptured] = useState(false);
 
   useIonViewDidEnter(() => {
     setVisible(true);
@@ -40,14 +46,21 @@ export function usePlay() {
     let cancelled = false;
     let stop = () => { cancelled = true; };
     // The 3D engine is most of the download, so the menu and the invitation page don't wait for it.
-    void import('../../../game/GameEngine').then(({ GameEngine }) => {
+    void import('../../../game/GameEngine').then(async ({ GameEngine }) => {
+      await GameEngine.load(settings.get().quality);
       if (cancelled) return;
       const game = new GameEngine(host, {
         get state() { return session.state; }, get sessionId() { return session.sessionId; },
         online: () => session.connection.get() === 'CONNECTED', sendInput: (i) => session.sendInput(i),
       }, settings.get().quality);
       engine.current = game;
-      setLoaded(true);
+      game.input.onCapture = setCaptured;
+      game.onHit = (h) => setHit({ id: ++hitId, ...h });
+      void game.ready.then(() => {
+        if (cancelled) return;
+        setLoaded(true);
+        if (new URLSearchParams(location.search).has('debug') || localStorage.getItem('sgmo.debug')) Object.assign(window, { sgmo: () => game.debug(), sgmoEngine: game });
+      });
       session.onState = (s) => game.onState(s);
       session.onFx = (events) => {
         game.onFx(events);
@@ -58,18 +71,20 @@ export function usePlay() {
           setTimeout(() => setBonuses((l) => l.filter((x) => x.id !== b.id)), 2200);
         }
       };
-      if (new URLSearchParams(location.search).has('debug') || localStorage.getItem('sgmo.debug')) Object.assign(window, { sgmo: () => game.debug() });
-      stop = () => { session.onState = null; session.onFx = null; engine.current = null; setLoaded(false); game.dispose(); };
+      let closePanel = () => {};
+      if (new URLSearchParams(location.search).has('debug')) void import('../../../game/debugPanel').then((m) => { if (!cancelled) closePanel = m.openDebugPanel(game); });
+      stop = () => { cancelled = true; closePanel(); session.onState = null; session.onFx = null; engine.current = null; setLoaded(false); setCaptured(false); setHit(null); game.dispose(); };
     }).catch((e: unknown) => { console.error('[game] could not start', e); setFailed(true); });
     return () => stop();
   }, [visible, hasState]);
 
-  const press = useCallback((key: 'jump' | 'crouch' | 'fire', down: boolean) => { if (engine.current) engine.current.input.touch[key] = down; }, []);
-  const steer = useCallback((mx: number, mz: number) => { const touch = engine.current?.input.touch; if (touch) { touch.mx = mx; touch.mz = mz; } }, []);
+  const press = useCallback((key: 'jump' | 'crouch' | 'fire' | 'reload' | 'grenade', down: boolean) => { if (engine.current) engine.current.input.touch[key] = down; }, []);
+  const steer = useCallback((mx: number, mz: number, sprint: boolean) => { const touch = engine.current?.input.touch; if (touch) { touch.mx = mx; touch.mz = mz; touch.sprint = sprint; } }, []);
+  const drag = useCallback((dx: number, dy: number) => engine.current?.input.drag(dx, dy), []);
   const leave = () => { setLeaving(true); void session.leave(); };
 
   return {
-    t, view, connection, stage, failed, loaded, bonuses, leaving, press, steer,
+    t, view, connection, stage, failed, loaded, bonuses, leaving, press, steer, drag, captured, hit, shoulder: view?.mode === 'shoulder',
     me: view?.players.find((p) => p.me), mate: view?.players.find((p) => !p.me),
     again: () => session.send('rematch'), leave, askLeave: () => notify.confirm('confirmLeave', leave),
   };

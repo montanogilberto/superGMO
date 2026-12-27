@@ -1,0 +1,16 @@
+.picker { min-width: 0; margin: 0; padding: 0; border: 0; }
+.picker legend { padding: 0; margin: 0 auto 8px; font-weight: 700; color: var(--app-muted); }
+.picker-options { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.picker-option { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 8px; cursor: pointer; text-align: center; font-size: 15px; font-weight: 700;
+  color: var(--app-muted); background: var(--app-panel); border: 2px solid var(--app-line); border-radius: var(--app-radius-lg); }
+.picker-option input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: inherit; }
+.picker-option img { display: block; width: min(100%, 150px); aspect-ratio: 1; border-radius: var(--app-radius-md); object-fit: cover; opacity: 0.7; }
+.picker-option:has(input:checked) { color: var(--ion-text-color); border-color: var(--ion-color-primary); background: color-mix(in srgb, var(--ion-color-primary) 16%, #0b1a12); }
+.picker-option:has(input:checked) img { opacity: 1; }
+.picker-option:has(input:focus-visible) { outline: 3px solid var(--ion-text-color); outline-offset: 2px; }
+.picker:disabled .picker-option { cursor: default; opacity: 0.6; }
+/* Phones held sideways. */
+@media (max-height: 480px) {
+  .picker-option { flex-direction: row; justify-content: center; gap: 10px; padding: 6px 8px; }
+  .picker-option img { width: 60px; }
+}

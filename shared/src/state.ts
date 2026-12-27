@@ -12,6 +12,8 @@ export const PlayerState = schema({
   /** 0 = Player 1 (blue), 1 = Player 2 (red). */
   slot: t.uint8(),
   name: t.string(),
+  /** CharacterId. */
+  character: t.string().default('gael'),
   host: t.boolean().default(false),
   ready: t.boolean().default(false),
   connection: t.string().default('CONNECTED'),
@@ -29,8 +31,12 @@ export const PlayerState = schema({
   hp: t.uint8().default(100),
   lives: t.uint8().default(3),
   weapon: t.string().default('rifle'),
-  /** -1 = unlimited. */
+  /** -1 = unlimited. In `shoulder` mode, the rounds outside the magazine. */
   ammo: t.int16().default(-1),
+  /** `shoulder` mode only: rounds in the magazine, and seconds left of the current reload (0 = not reloading). */
+  mag: t.uint8().default(0),
+  reload: t.float32().default(0),
+  grenades: t.uint8().default(0),
   /** Seconds left for the current downed / respawning status. */
   timer: t.float32().default(0),
   /** 0..1 */
@@ -59,6 +65,8 @@ export type PickupState = SchemaType<typeof PickupState>;
 export const GameState = schema({
   phase: t.string().default('lobby'),
   solo: t.boolean().default(false),
+  /** GameMode. Fixed when the room is created. */
+  mode: t.string().default('side'),
   /** Advances every server tick in every phase: it is the clock for interpolation. */
   tick: t.uint32().default(0),
   score: t.uint32().default(0),

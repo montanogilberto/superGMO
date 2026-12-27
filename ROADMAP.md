@@ -1,0 +1,163 @@
+# superGMO: what is built and the road to 10 worlds
+
+Updated 2026-12-27. The checks below were run at commit `15da57e` plus the uncommitted changes in the working folder that day.
+
+**Goal:** a campaign of 10 worlds with 5 levels each, 50 levels in total.
+
+| | State |
+|---|---|
+| **In this folder** | One complete level (the jungle), alone or with two people online |
+| **Being built** | The 10 worlds, in a separate working copy. They are not in this folder until step 2 is done |
+
+## 1. What is built in this folder
+
+| Area | Working today |
+|---|---|
+| Game modes | Single player and 2-player online co-op, on computer and phone |
+| Joining | Private rooms, single-use QR and 6-character code, WhatsApp sharing, never a third player |
+| Level | Jungle: 150 m, 4 zones (patrol, generator, ambush, boss) |
+| Enemies | Grunt, gunner, drone, generator, and the boss *Coloso de Hierro* with 4 attacks and a faster second half |
+| Weapons and pickups | Rifle, spread, laser; health and extra life |
+| Co-op rules | Rescue a fallen teammate, teamwork and full-squad bonuses, shared camera limit, 3 lives |
+| Characters | Gael Soldier (player 1) and Gilbertito Soldier (player 2), modelled and rigged |
+| Network | The server decides everything; movement prediction, pause and recovery after a disconnection or page reload |
+| Graphics | Three quality settings, generated textures, sky, fog, shadows, foliage, glow and explosions |
+| Sound | Synthesized effects. There is no music |
+| Interface | Menu, lobby, HUD, touch controls, options, how to play, Spanish and English |
+| Publishing | Dockerfile that serves the page and the game from one container |
+
+### Check results
+
+| Check | Result |
+|---|---|
+| `npm run typecheck` | Passes |
+| `npm run build` | Passes, with a large-file warning (main file 1.7 MB, 414 KB compressed) |
+| `npm test` | 39 of 39 pass |
+| Browser: `network`, `invites` | Pass |
+| Browser: `boss` | Passes. One earlier run hung because its game server never opened its port; cause unknown |
+| Browser: `play` | **Unreliable:** 1 of 3 runs passed completely. See step 2 |
+
+Not checked: a real phone, a real mobile network, the Docker image, sound, and many rooms at once.
+
+### Not in this folder yet
+
+- The 10 worlds, level selection, moving to a next level and saved progress (being built)
+- Accounts, statistics and leaderboards ([proposal](docs/backend-integration.md))
+- Automatic checks on GitHub (CI)
+
+## 2. The 10 worlds
+
+Worlds are played in order: completing one opens the next. Inside a world, winning a level opens the following one.
+Names are the ones used in the game. Every world has its own enemies, dangers and boss.
+
+| # | World | Difficulty | Dangers | Boss (health) | Reward for completing it |
+|---:|---|---:|---|---|---|
+| 1 | **Selva** | 1 | Mud, shells | Coloso de Hierro (4,800) | Start with the spread weapon |
+| 2 | **Playa** | 1 | Tide, mines, shells | Cangrejo Acorazado (4,600) | +1 life |
+| 3 | **Ciudad** | 2 | Fire, steam, missiles | Behemot (5,000) | 8% less enemy damage |
+| 4 | **Desierto** | 2 | Quicksand, sandstorm, shells | Gusano de Arena (5,000) | +25% ammunition |
+| 5 | **Nieve** | 3 | Deep snow, blizzard, icicles | Yeti Glacial (5,200) | +1 life |
+| 6 | **Volcán** | 3 | Lava, geysers, lava bombs | Titán de Magma (5,400) | 35% less danger damage |
+| 7 | **Fábrica** | 4 | Acid, conveyor belts, presses | Maestro de la Forja (5,600) | Start with the laser |
+| 8 | **Océano** | 4 | Currents, vents, depth charges | Kraken (5,700) | 8% less enemy damage |
+| 9 | **Planeta Alien** | 5 | Slime, spores, plasma | Reina de la Colmena (5,900) | +25% ammunition, 15% less danger damage |
+| 10 | **Espacio** | 5 | Gravity wells, lasers, meteors | Señor Supremo (6,600) | +2 lives, 10% less enemy damage |
+
+### The 50 levels
+
+| World | Level 1 | Level 2 | Level 3 | Level 4 | Level 5 (boss) |
+|---|---|---|---|---|---|
+| Selva | Desembarco verde | Ruinas perdidas | Pantano enemigo | Fuego en la maleza | El Coloso |
+| Playa | Cabeza de playa | La estación de radar | Campo minado | Bajo los morteros | Pinzas de acero |
+| Ciudad | Avenida tomada | Sin señal | Barrio en llamas | Lluvia de misiles | El Behemot |
+| Desierto | Mar de dunas | Oro negro | Ojo de la tormenta | Templo sepultado | Lo que hay debajo |
+| Nieve | Bajo cero | Estación polar | Lluvia de hielo | La gran ventisca | Guarida del Yeti |
+| Volcán | Tierra quemada | La perforación | Campo de géiseres | Cielo de fuego | Corazón del volcán |
+| Fábrica | Turno de noche | Línea de montaje | Derrame químico | Producción total | La Forja |
+| Océano | Descenso | El reactor hundido | Fumarolas | Cargas de profundidad | El abismo |
+| Planeta Alien | Primer contacto | Bosque de esporas | La colmena | Tormenta de plasma | La Reina |
+| Espacio | Muelle orbital | Red de láseres | Pozo de gravedad | Lluvia de meteoros | El Señor Supremo |
+
+Every world follows the same shape:
+
+| Level | Zones | Main idea |
+|---:|---:|---|
+| 1 | 3 | Meet the world and its enemies |
+| 2 and 3 | 3 | Destroy an objective, such as a generator or a radar |
+| 4 | 4 | The longest fight, with an objective |
+| 5 | 3 | Two fights, then the boss. The jungle has 4 zones: it is today's level, unchanged |
+
+### How progress works
+
+- The host chooses the level among those they have unlocked, and both players play it together.
+- Each player gets their own experience and progress. A level still locked for the guest gives them experience only.
+- Progress is saved in the browser and signed by the server, so it cannot be edited. It needs no account, but it does not follow the player to another device.
+
+### Progress of the work
+
+Reported by the session that is building it. Not checked here.
+
+| Part | State |
+|---|---|
+| Rules, 50 levels, enemies and bosses | Done |
+| Server: level choice, unlocking, transitions, rewards | Done, with tests |
+| Difficulty | Bots won all 600 simulated runs, alone and in pairs. People have not played it |
+| 3D scenery, light, weather and music of each world | In progress |
+| World select screen, lobby and results | In progress |
+| Browser tests | Pending |
+| Merge into this folder | Pending |
+
+## 3. Next steps, in order
+
+### Step 1. Finish the worlds
+
+- [ ] Scenery, light, weather and music for the 10 worlds
+- [ ] World select screen with name, preview, difficulty, progress, boss and locked state
+- [ ] "Next level" and rewards on the results screen
+- [ ] `docs/worlds.md`: how to add a world
+
+*Done when:* the 50 levels open in the browser, and two players move from one level to the next together.
+
+### Step 2. Merge and secure
+
+- [ ] Commit the current work **before** the merge, so there is a point to go back to. The characters, new graphics, `art/` and `tools/` are not in Git yet.
+- [ ] Merge once the graphics work in `client/src/game/` has stopped: both change the same files.
+- [ ] Run every check again on the merged code, and play the jungle boss level to confirm it feels the same.
+- [ ] Fix the "both see the same enemies" check in [e2e/run.ts](e2e/run.ts). It failed twice because there were no enemies on either screen to compare, so it does not show a sync error.
+- [ ] Add CI: type check, tests and build on every pull request.
+
+*Done when:* everything is committed, CI is green, and `play` passes 10 times in a row.
+
+### Step 3. Test with real people
+
+- [ ] Play worlds 1 to 3 with two people on real phones, then adjust difficulty and length.
+- [ ] Check that each danger is understood without reading a tutorial.
+- [ ] Measure frames per second at low quality in every world, not only the jungle.
+- [ ] Continue with worlds 4 to 10.
+
+### Step 4. Prepare the launch
+
+- [ ] Set `PROGRESS_SECRET` on the published server. Without it, a new one is created at every restart and **players lose their saved progress**.
+- [ ] Load each world's assets only when it is played.
+- [ ] Show the right message when the game fails to load. A network failure also says the browser cannot show 3D ([PlayLogic.ts](client/src/pages/game/Play/PlayLogic.ts)).
+- [ ] Basic metrics: active rooms, disconnections, server tick time.
+
+### Step 5. Accounts (optional)
+
+- [ ] Progress on any device, statistics and leaderboards. They depend on the decisions in the [backend proposal](docs/backend-integration.md).
+
+## 4. Things to watch
+
+- **Difficulty is only proven with bots.** They win every time, which shows that no level is impossible, not that it is fun or fair.
+- **50 levels can feel repetitive.** All worlds share the same five-level shape. If players notice, change the shape of some levels before adding more.
+- **A room closes after 120 minutes.** Nobody will finish the campaign in one sitting, so recovering saved progress must work well.
+
+## 5. Ideas for later
+
+From the earlier 10-level plan, not included in the 10 worlds:
+
+- A moving train, with jumps between wagons. It needs holes in the ground, which the game does not have.
+- Rescuing hostages.
+- Enemies with a shield, where one player distracts and the other flanks.
+- Switches and doors that need both players.
+- A level with two bosses at once.

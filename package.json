@@ -36,6 +36,8 @@
     "build": "vite build client && esbuild server/src/index.ts --bundle --platform=node --format=esm --target=node22 --packages=external --alias:@sgmo/shared=./shared/src/index.ts --outfile=server/dist/index.js",
     "start": "node server/dist/index.js",
     "test": "vitest run",
+    "bake:sky": "tsc -p tools && vite build client --outDir ../node_modules/bake-sky-build --emptyOutDir && tsx tools/bake-sky.ts",
+    "build:gael": "tsc -p tools && tsx tools/build-gael.ts",
     "e2e": "tsc -p e2e && tsx e2e/run.ts"
   }
 }

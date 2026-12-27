@@ -24,6 +24,7 @@ Abre `http://localhost:5174`. Para probar con un teléfono en la misma red, abre
 | `npm test` | Reglas del juego, invitaciones, identidad y red con clientes reales de Colyseus (~80 s) |
 | `npm run build` | Compila cliente y servidor |
 | `npm start` | Sirve lo compilado en `:2567` |
+| `npx tsx e2e/shoulder.ts` | Lo mismo para el modo en tercera persona (prueba) |
 | `npm run e2e -- play` | Dos ventanas de Chrome juegan de verdad. Escenarios: `play`, `network`, `boss`, `invites`. Requiere `npm run build` y Google Chrome |
 
 ## Cómo está hecho
@@ -33,6 +34,8 @@ Abre `http://localhost:5174`. Para probar con un teléfono en la misma red, abre
 | `shared/` | Ajustes del juego (`config.ts`), nivel, física de movimiento, estado sincronizado y protocolo |
 | `server/` | Colyseus: simulación autoritativa a 30 ticks/s, salas, invitaciones, identidad |
 | `client/` | Ionic React (menús, sala, HUD) + three.js (juego) |
+| `art/` | Scripts de Blender que dan colores y esqueleto a los personajes: `rig_soldier.py` crea `soldier.glb` (Gael) y `rig_gilbertito_boy.py` crea `gilbertito-boy.glb` (Gilbertito; el modelo original pesa 190 MB y no está en el repositorio). Los `.blend` son los archivos editables. `rig_gilbertito.py` es la versión anterior de Gilbertito, ya sin uso. Los retratos del menú son `gael-portrait.webp` y `gilbertito-portrait.webp` |
+| `tools/` | `npm run build:gael`: versión anterior del personaje, sin Blender; su modelo ya no se usa en el juego, su retrato sí (sala) |
 | `e2e/` | Pruebas con navegadores reales |
 
 - El navegador solo envía **intenciones** (moverse, saltar, disparar, apuntar). Daño, vida, puntos, enemigos y jefe los decide el servidor.

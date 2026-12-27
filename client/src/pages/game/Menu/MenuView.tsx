@@ -1,6 +1,7 @@
-import { IonButton, IonContent, IonPage } from '@ionic/react';
+import { IonButton, IonContent, IonLabel, IonPage, IonSegment, IonSegmentButton } from '@ionic/react';
 import { people, person } from 'ionicons/icons';
 import { BusyButton } from '../../../components/BusyButton';
+import { CharacterPicker } from '../../../components/CharacterPicker';
 import { Loader } from '../../../components/Loader';
 import { useMenu } from './MenuLogic';
 
@@ -16,6 +17,11 @@ export function MenuView() {
             <p className="muted">{t('tagline')}</p>
           </header>
           {vm.restoring ? <Loader text={t('reconnectingGame')} /> : <nav className="menu-actions">
+            <CharacterPicker label={t('chooseCharacter')} value={vm.character} disabled={vm.busy !== null} onChange={vm.setCharacter} />
+            <IonSegment value={vm.mode} disabled={vm.busy !== null} aria-label={t('mode')} onIonChange={(e) => vm.setMode(e.detail.value === 'shoulder' ? 'shoulder' : 'side')}>
+              <IonSegmentButton value="side" data-testid="mode-side"><IonLabel>{t('mode_side')}</IonLabel></IonSegmentButton>
+              <IonSegmentButton value="shoulder" data-testid="mode-shoulder"><IonLabel>{t('mode_shoulder')}</IonLabel></IonSegmentButton>
+            </IonSegment>
             <BusyButton expand="block" size="large" icon={people} busy={vm.busy === 'online'} disabled={vm.busy !== null} onClick={vm.playOnline} testId="menu-online">{t('online')}</BusyButton>
             <BusyButton expand="block" size="large" color="light" icon={person} busy={vm.busy === 'solo'} disabled={vm.busy !== null} onClick={vm.playSolo} testId="menu-solo">{t('single')}</BusyButton>
             <IonButton expand="block" fill="outline" disabled={vm.busy !== null} onClick={() => vm.go('/join')} data-testid="menu-code">{t('haveCode')}</IonButton>

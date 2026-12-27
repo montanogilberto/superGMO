@@ -17,15 +17,18 @@ function part(parent: Object3D, geo: BufferGeometry, material: Material, x = 0, 
   return m;
 }
 
-export interface Pose { moving: boolean; crouch: boolean; airborne: boolean; down: boolean; windup: boolean; attack: boolean; time: number }
+export interface Pose { moving: boolean; crouch: boolean; airborne: boolean; down: boolean; windup: boolean; attack: boolean; time: number; /** Aiming up (+) or down, in radians. */ pitch?: number }
 export interface Actor { root: Group; animate(p: Pose): void; flash(): void; dispose(): void }
 
-function disposeTree(root: Object3D): void {
+export function disposeTree(root: Object3D): void {
   root.traverse((o) => { if (o instanceof Mesh) { o.geometry.dispose(); (Array.isArray(o.material) ? o.material : [o.material]).forEach((m: Material) => m.dispose()); } });
 }
 
+/** Set from the graphics settings; 1 = as designed. */
+export const hitFlash = { strength: 1 };
+
 /** White flash when hit, by briefly raising the emissive colour. */
-function flasher(root: Object3D) {
+export function flasher(root: Object3D) {
   const mats: { m: MeshStandardMaterial; hex: number; i: number }[] = [];
   root.traverse((o) => { if (o instanceof Mesh && o.material instanceof MeshStandardMaterial) mats.push({ m: o.material, hex: o.material.emissive.getHex(), i: o.material.emissiveIntensity }); });
   let until = 0;
@@ -36,13 +39,22 @@ function flasher(root: Object3D) {
       const want = performance.now() < until;
       if (want === on) return;
       on = want;
-      for (const { m, hex, i } of mats) { m.emissive.setHex(want ? 0xffffff : hex); m.emissiveIntensity = want ? 0.8 : i; }
+      for (const { m, hex, i } of mats) { m.emissive.setHex(want ? 0xffffff : hex); m.emissiveIntensity = want ? 0.8 * hitFlash.strength : i; }
     },
   };
 }
 
-/** Two-legged fighter facing +X, feet at y = 0. Used by players, grunts and gunners. */
-function humanoid(c: { suit: number; vest: number; skin: number; accent: number; gun: boolean; bulk?: number }): Actor {
+export function makeRifle(accent: number): Group {
+  const gun = new Group();
+  const dark = mat(0x1c2420, { metal: 0.4, rough: 0.5 });
+  part(gun, new BoxGeometry(0.7, 0.11, 0.09), dark);
+  part(gun, new BoxGeometry(0.12, 0.2, 0.07), dark, -0.05, -0.13, 0);
+  part(gun, new BoxGeometry(0.2, 0.05, 0.1), mat(accent, { emissive: accent, glow: 0.35 }), 0.12, 0.07, 0);
+  return gun;
+}
+
+/** Two-legged fighter facing +X, feet at y = 0. Used by grunts, gunners and the second player. */
+export function humanoid(c: { suit: number; vest: number; skin: number; accent: number; gun: boolean; bulk?: number }): Actor {
   const root = new Group();
   const body = new Group();
   root.add(body);
@@ -78,11 +90,8 @@ function humanoid(c: { suit: number; vest: number; skin: number; accent: number;
   const armR = limb(0, 0.52, 0.34 * b, 0.45, 0.14 * b, suit, skin);
   torso.add(armL, armR);
   if (c.gun) {
-    const gun = new Group();
+    const gun = makeRifle(c.accent);
     gun.position.set(0.42, 0.36, 0.16);
-    part(gun, new BoxGeometry(0.7, 0.11, 0.09), dark);
-    part(gun, new BoxGeometry(0.12, 0.2, 0.07), dark, -0.05, -0.13, 0);
-    part(gun, new BoxGeometry(0.2, 0.05, 0.1), accent, 0.12, 0.07, 0);
     torso.add(gun);
   }
 
@@ -108,11 +117,6 @@ function humanoid(c: { suit: number; vest: number; skin: number; accent: number;
       root.rotation.z = lean;
     },
   };
-}
-
-export function makePlayer(slot: number): Actor {
-  const color = SLOT_COLORS[slot]!;
-  return humanoid({ suit: 0x4b5a3c, vest: color, skin: 0xd9a27a, accent: color, gun: true });
 }
 
 function drone(): Actor {
@@ -142,6 +146,19 @@ function generator(): Actor {
   part(root, new ConeGeometry(0.16, 1.1, 6), steel, 0, 3.5, 0);
   const flash = flasher(root);
   return { root, flash: flash.hit, dispose: () => disposeTree(root), animate(p) { flash.tick(); const s = 1 + Math.sin(p.time * 6) * 0.05; core.scale.set(s, 1, s); } };
+}
+
+/** Warm pulse for something so big, and hit so often, that `flasher` would keep it white. Its lamps keep their own colour. */
+function softFlasher(root: Object3D) {
+  const mats = new Set<MeshStandardMaterial>();
+  root.traverse((o) => { if (o instanceof Mesh && o.material instanceof MeshStandardMaterial && o.material.emissiveIntensity <= 1) mats.add(o.material); });
+  for (const m of mats) m.emissive.setHex(0xffb890);
+  let from = -1e9;
+  return {
+    // One pulse ends before the next begins, so steady fire reads as separate hits.
+    hit: () => { if (performance.now() - from > 170) from = performance.now(); },
+    tick: () => { const k = Math.max(0, 1 - (performance.now() - from) / 170); for (const m of mats) m.emissiveIntensity = 0.22 * hitFlash.strength * k * k; },
+  };
 }
 
 /** The Iron Colossus: an ape-shaped machine. */
@@ -177,7 +194,7 @@ function boss(): Actor {
   const leg = (side: number) => { const g = new Group(); g.position.set(-0.2, 1.7, side * 0.75); body.add(g); part(g, new CylinderGeometry(0.42, 0.55, 1.5, 7), steel, 0, -0.75, 0); part(g, new BoxGeometry(1.1, 0.35, 0.8), plate, 0.2, -1.5, 0); return g; };
   const legL = leg(-1);
   const legR = leg(1);
-  const flash = flasher(root);
+  const flash = softFlasher(root);
   let raise = 0;
   return {
     root, flash: flash.hit, dispose: () => disposeTree(root),
@@ -244,4 +261,12 @@ export function makeMarker(slot: number): { root: Group; arrow: Object3D; revive
   revive.visible = false;
   root.add(ring, arrow, revive);
   return { root, arrow, revive };
+}
+
+/** A dark ball with a warning light. */
+export function makeGrenade(): Group {
+  const g = new Group();
+  part(g, new IcosahedronGeometry(0.13, 1), mat(0x2f3a2a, { metal: 0.4, rough: 0.5 }));
+  part(g, new BoxGeometry(0.07, 0.1, 0.07), mat(0xff3b2f, { emissive: 0xff3b2f, glow: 2 }), 0, 0.14, 0, false);
+  return g;
 }

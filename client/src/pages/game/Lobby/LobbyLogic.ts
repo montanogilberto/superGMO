@@ -1,8 +1,10 @@
 import { useIonRouter, useIonViewDidEnter } from '@ionic/react';
+import { CHARACTERS } from '@sgmo/shared';
 import { toDataURL } from 'qrcode';
 import { useEffect, useState } from 'react';
 import { useT } from '../../../i18n/useT';
 import { session } from '../../../net/GameSession';
+import { updateSettings } from '../../../utils/settings';
 import { useStore } from '../../../utils/store';
 import { useNotify } from '../../../utils/useNotify';
 
@@ -42,12 +44,18 @@ export function useLobby() {
 
   return {
     t, players, me, invite, qr, connection,
-    loading: !me,
+    loading: !me, mode: view?.mode ?? 'side',
     expires: `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`,
     localOnly: url !== null && ['localhost', '127.0.0.1'].includes(new URL(url).hostname),
     canStart: players.length === 2 && players.every((p) => p.ready && p.connection === 'CONNECTED'),
     online: connection === 'CONNECTED', leaving,
     toggleReady: () => session.send('ready', !me?.ready),
+    changeCharacter: () => {
+      if (!me) return;
+      const next = CHARACTERS[(CHARACTERS.indexOf(me.character) + 1) % CHARACTERS.length]!;
+      updateSettings({ character: next });
+      session.send('character', next);
+    },
     start: () => session.send('start'),
     newInvite: () => session.send('invite:new'),
     cancelInvite: () => session.send('invite:cancel'),

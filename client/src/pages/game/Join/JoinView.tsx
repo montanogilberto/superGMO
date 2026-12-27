@@ -1,6 +1,7 @@
 import { IonButton, IonContent, IonInput, IonPage } from '@ionic/react';
 import { enter } from 'ionicons/icons';
 import { BusyButton } from '../../../components/BusyButton';
+import { CharacterPicker } from '../../../components/CharacterPicker';
 import { useJoin } from './JoinLogic';
 
 export function JoinView() {
@@ -18,6 +19,7 @@ export function JoinView() {
             )}
             <IonInput className="field" fill="outline" label={t('yourName')} labelPlacement="stacked" maxlength={14} value={vm.name} disabled={vm.busy}
               onIonInput={(e) => vm.setName(e.detail.value ?? '')} data-testid="name-input" />
+            <CharacterPicker label={t('chooseCharacter')} value={vm.character} disabled={vm.busy} onChange={vm.setCharacter} />
             <BusyButton expand="block" size="large" icon={enter} busy={vm.busy} disabled={!vm.canJoin} onClick={vm.join} testId="join">{t('join')}</BusyButton>
           </section>
           <IonButton fill="clear" color="light" disabled={vm.busy} onClick={vm.back}>{t('back')}</IonButton>
