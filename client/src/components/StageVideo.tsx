@@ -4,6 +4,7 @@ import { SCENE_SECONDS, type SceneId } from '@sgmo/shared';
 import { useT } from '../i18n/useT';
 import { settings } from '../utils/settings';
 import { BusyButton } from './BusyButton';
+import { FullscreenButton } from './FullscreenButton';
 import './Opening.css';
 import './StageVideo.css';
 
@@ -53,6 +54,7 @@ export function StageVideo({ scene, left, votes, players, mine, onDone }: Props)
     <section className="opening stage-video" aria-label={t('stageVideo')} data-testid="stage-video" data-scene={scene}>
       <video ref={video} src={VIDEOS[`../assets/story/${scene}.mp4`]} preload="auto" playsInline
         onPlaying={() => setPlaying(true)} onWaiting={() => setPlaying(false)} onEnded={done} onError={done} />
+      <FullscreenButton />
       <div className="stage-video-skip">
         {players > 1 && (waiting || votes > 0) && <span role="status" data-testid="skip-votes">{t(waiting ? 'skipWait' : 'skipAsked')} {votes}/{players}</span>}
         <BusyButton size="small" fill="outline" busy={waiting} onClick={done} testId="stage-video-skip">{t('skipOpening')}</BusyButton>

@@ -4,17 +4,22 @@ export interface Look { yaw: number; pitch: number }
 
 const MOUSE_SPEED = 0.0023;
 const TOUCH_SPEED = 0.0065;
+/** Radians per second with the look stick pushed to its rim. */
+const STICK_YAW = 2.8;
+const STICK_PITCH = 1.5;
+/** Radians per second the view turns by itself while the move stick points to one side, so one thumb is enough to get around. */
+const FOLLOW_SPEED = 1.1;
 const LOOK_DOWN = -0.9;
 const LOOK_UP = 0.9;
 /** Longer than the pause between two rifle shots. */
 const RECOVER_AFTER = 0.2;
 const RECOVER_SPEED = 9;
-/** Milliseconds: a few ticks. */
-const RIDE_PRESS = 100;
+/** Ticks each press of the riding button lasts at least, so a lost message does not lose it. */
+const RIDE_PRESS = 3;
 
 /** Keyboard, mouse and touch merged into one intent per tick. */
 export class Input {
-  readonly touch = { mx: 0, mz: 0, jump: false, crouch: false, fire: false, sprint: false, reload: false, grenade: false, ride: false };
+  readonly touch = { mx: 0, mz: 0, lx: 0, ly: 0, jump: false, crouch: false, fire: false, sprint: false, reload: false, grenade: false, ride: false };
   readonly pointer = { x: 0, y: 0 };
   /** Only changes with `freeLook`. */
   readonly look: Look = { yaw: 0, pitch: -0.08 };
@@ -24,11 +29,13 @@ export class Input {
   private mouseDown = false;
   /** Lying down stays on until the player gets up, unlike crouching. */
   private prone = false;
-  /** A quick press of the riding button counts until this time, or it could fall between two reads. */
-  private rideUntil = 0;
+  /** Ticks left of the last press of the riding button. Counted in ticks, not in time: in a slow frame the key can be up again before anyone reads it. */
+  private ridePress = 0;
   /** Upward kick of the weapon not yet undone, and seconds since the last one. */
   private kicked = 0;
   private sinceKick = 0;
+  /** Touches turning the view right now. */
+  private readonly fingers = new Map<number, { x: number; y: number }>();
   private readonly abort = new AbortController();
   private readonly surface: HTMLElement;
   private readonly freeLook: boolean;
@@ -43,7 +50,7 @@ export class Input {
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
       this.keys.add(e.code);
       if (e.repeat) return;
-      if (e.code === 'KeyE') this.rideUntil = performance.now() + RIDE_PRESS;
+      if (e.code === 'KeyE') this.ridePress = RIDE_PRESS;
       if (e.code === 'KeyZ') this.toggleProne();
       else if (['Space', 'KeyC', 'ShiftLeft', 'ShiftRight'].includes(e.code)) this.getUp();
     }, o);
@@ -67,7 +74,7 @@ export class Input {
   /** A touch button pressed or released. */
   press(key: 'jump' | 'crouch' | 'fire' | 'reload' | 'grenade' | 'ride', down: boolean): void {
     this.touch[key] = down;
-    if (down && key === 'ride') this.rideUntil = performance.now() + RIDE_PRESS;
+    if (down && key === 'ride') this.ridePress = RIDE_PRESS;
     if (down && (key === 'jump' || key === 'crouch')) this.getUp();
   }
 
@@ -84,7 +91,7 @@ export class Input {
   private listenLook(o: { signal: AbortSignal }): void {
     document.addEventListener('pointerlockchange', () => { if (!this.captured) this.mouseDown = false; this.onCapture?.(this.captured); }, o);
     document.addEventListener('mousemove', (e) => { if (this.captured) this.turn(e.movementX * MOUSE_SPEED, e.movementY * MOUSE_SPEED); }, o);
-    const fingers = new Map<number, { x: number; y: number }>();
+    const { fingers } = this;
     this.surface.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse') fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); }, o);
     this.surface.addEventListener('pointermove', (e) => {
       const f = fingers.get(e.pointerId);
@@ -97,6 +104,14 @@ export class Input {
 
   /** A finger moved this many pixels. */
   drag(dx: number, dy: number): void { this.turn(dx * TOUCH_SPEED, dy * TOUCH_SPEED); }
+
+  /** Call every frame the player has control: turns the view with the look stick, or gently along with the move stick. */
+  glide(dt: number): void {
+    const { lx, ly, mx, fire } = this.touch;
+    // Squared: small pushes aim finely.
+    if (lx !== 0 || ly !== 0) { const push = Math.hypot(lx, ly); this.turn(lx * push * STICK_YAW * dt, ly * push * STICK_PITCH * dt); }
+    else if (mx !== 0 && !fire && this.fingers.size === 0) this.turn(mx * FOLLOW_SPEED * dt, 0);
+  }
 
   private turn(right: number, down: number): void {
     if (!this.freeLook) return;
@@ -123,6 +138,11 @@ export class Input {
     this.look.pitch -= back;
   }
 
+  /** Call after each tick that used `read`. */
+  taken(): void { this.ridePress = Math.max(0, this.ridePress - 1); }
+  /** Forgets a press made while the player had no control. */
+  forget(): void { this.ridePress = 0; }
+
   read(): Intent {
     const k = (...codes: string[]) => codes.some((c) => this.keys.has(c));
     const shift = k('ShiftLeft', 'ShiftRight');
@@ -134,7 +154,7 @@ export class Input {
       mx, mz, jump: k('Space') || this.touch.jump, crouch: k('KeyC') || (shift && !this.freeLook) || this.touch.crouch, prone: this.prone,
       fire: this.mouseDown || k('KeyJ', 'Enter') || this.touch.fire, mouseAim: this.mouseDown,
       sprint: this.freeLook && (shift || this.touch.sprint), reload: this.freeLook && (k('KeyR') || this.touch.reload),
-      grenade: this.freeLook && (k('KeyG') || this.touch.grenade), ride: k('KeyE') || this.touch.ride || performance.now() < this.rideUntil,
+      grenade: this.freeLook && (k('KeyG') || this.touch.grenade), ride: k('KeyE') || this.touch.ride || this.ridePress > 0,
     };
   }
 

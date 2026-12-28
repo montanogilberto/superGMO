@@ -87,11 +87,12 @@ export function usePlay() {
   const toggleProne = useCallback(() => engine.current?.input.toggleProne(), []);
   const steer = useCallback((mx: number, mz: number, sprint: boolean) => { const touch = engine.current?.input.touch; if (touch) { touch.mx = mx; touch.mz = mz; touch.sprint = sprint; } }, []);
   const drag = useCallback((dx: number, dy: number) => engine.current?.input.drag(dx, dy), []);
+  const lookAround = useCallback((lx: number, ly: number) => { const touch = engine.current?.input.touch; if (touch) { touch.lx = lx; touch.ly = ly; } }, []);
   const skip = useCallback(() => session.send('skip'), []);
   const leave = () => { setLeaving(true); void session.leave(); };
 
   return {
-    t, view, connection, visible, stage, failed, loaded, bonuses, leaving, press, toggleProne, steer, drag, captured, hit, best, training: view?.level === 'bootcamp', shoulder: view?.mode === 'shoulder',
+    t, view, connection, visible, stage, failed, loaded, bonuses, leaving, press, toggleProne, steer, lookAround, drag, captured, hit, best, training: view?.level === 'bootcamp', shoulder: view?.mode === 'shoulder',
     me: view?.players.find((p) => p.me), mate: view?.players.find((p) => !p.me),
     skip, again: () => session.send('rematch'), leave, askLeave: () => notify.confirm('confirmLeave', leave),
   };

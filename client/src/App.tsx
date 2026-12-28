@@ -2,6 +2,7 @@ import { IonApp, IonRouterOutlet, useIonRouter } from '@ionic/react';
 import { IonReactRouter } from '@ionic/react-router';
 import { useEffect } from 'react';
 import { Navigate, Route, useLocation } from 'react-router-dom';
+import { FullscreenKeeper } from './components/FullscreenButton';
 import type { StringKey } from './i18n/strings';
 import { session } from './net/GameSession';
 import HowToPlayPage from './pages/game/HowToPlayPage';
@@ -43,6 +44,7 @@ export function App() {
     <IonApp>
       <IonReactRouter>
         <SessionNavigator />
+        <FullscreenKeeper />
         <IonRouterOutlet animated={false}>
           <Route path="/" element={<MenuPage />} />
           <Route path="/lobby" element={<LobbyPage />} />

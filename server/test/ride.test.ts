@@ -68,6 +68,13 @@ describe('riding the T-Rex', () => {
     expect(mount(0).x).toBeCloseTo(p(0).x, 5);
   });
 
+  it('the meat can be taken from beside its crate, without jumping', () => {
+    const { act, p } = setup(1);
+    Object.assign(p(0), { x: 28, y: 0, z: 0 });
+    act(0, 30, { mx: -1 });
+    expect([p(0).y, p(0).meat]).toEqual([0, 1]);
+  });
+
   it('holding the button acts once', () => {
     const { act, p, mount } = setup(1);
     Object.assign(p(0), { x: mount(0).x, z: mount(0).z + 1, meat: 1 });

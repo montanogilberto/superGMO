@@ -123,7 +123,8 @@ async function desktop(): Promise<void> {
   });
   // Fights like a person: brings the nearest enemy to the crosshair with the mouse, then fires.
   let aimedShots = 0; let kills = 0; let last = 0; let pics = 0; let mags = 30; let marked = false;
-  const end = Date.now() + 32_000;
+  // It ends as soon as every mark has been seen. A headshot that also kills shows as a kill, so the other kind can take a while.
+  const end = Date.now() + 60_000;
   await p.keyboard.up('KeyW');
   const headshots = () => p.evaluate(() => (window as any).marks.head as number);
   while (Date.now() < end && (kills < 6 || await headshots() === 0)) {
@@ -183,6 +184,23 @@ async function onPhone(): Promise<void> {
   await touch('touchStart', [{ ...s, id: 1 }]); await touch('touchMove', [{ x: s.x, y: s.y - 90, id: 1 }]); await sleep(300);
   check((await dbg(f)).sprint, 'phone: pushing the stick all the way sprints');
   await touch('touchEnd', []); await sleep(300);
+  const at = await dbg(f);
+  await touch('touchStart', [{ x: 250, y: 260, id: 1 }]); await sleep(150);
+  check(Math.abs((await f.locator('.stick').boundingBox())!.x + 64 - 250) < 2, 'phone: the move stick appears under the thumb');
+  await touch('touchMove', [{ x: 250, y: 300, id: 1 }]); await sleep(700);
+  const back = await dbg(f);
+  check(Math.cos(back.players[0].facing - at.look.yaw) < -0.8, `phone: walking backwards, the character faces the camera (${back.players[0].facing.toFixed(2)})`);
+  await shot(f, 'phone-3-facing');
+  await touch('touchEnd', []); await sleep(200);
+  const look = (await f.locator('.look').boundingBox())!;
+  const l = { x: look.x + look.width / 2, y: look.y + look.height / 2 };
+  const seen = (await dbg(f)).look.yaw;
+  await touch('touchStart', [{ x: 100, y: 300, id: 1 }, { ...l, id: 2 }]);
+  await touch('touchMove', [{ x: 100, y: 255, id: 1 }, { x: l.x + 40, y: l.y, id: 2 }]); await sleep(500);
+  const both = await dbg(f);
+  await shot(f, 'phone-4-two-sticks');
+  await touch('touchEnd', []); await sleep(200);
+  check(both.look.yaw > seen + 0.5 && Math.hypot(both.me.x - back.me.x, both.me.z - back.me.z) > 0.5, 'phone: both sticks work at once, one moves and the other turns the view');
   const tap = async (sel: string) => { const b = (await f.locator(sel).boundingBox())!; await touch('touchStart', [{ x: b.x + b.width / 2, y: b.y + b.height / 2, id: 1 }]); await sleep(80); await touch('touchEnd', []); };
   await tap('.pad-prone');
   const down = await lying(f, true);
@@ -205,7 +223,7 @@ async function together(): Promise<void> {
   await host.waitForFunction(() => document.querySelectorAll('[data-ready="true"]').length === 2);
   await on(host, 'start').click();
   await Promise.all([playing(host), playing(guest)]);
-  await guest.keyboard.down('KeyW'); await sleep(1200); await guest.keyboard.up('KeyW'); await sleep(400);
+  await guest.keyboard.down('KeyW'); await guest.waitForFunction(() => (window as any).sgmo().me.x > 8, null, { timeout: 6000 }).catch(() => undefined); await guest.keyboard.up('KeyW'); await sleep(400);
   const [h, g] = await Promise.all([dbg(host), dbg(guest)]);
   check(h.mode === 'shoulder' && g.mode === 'shoulder', 'two players: the guest gets the mode the host chose');
   const mate = h.players.find((q: any) => q.slot === 1);

@@ -3,6 +3,7 @@ import { exitOutline, heart } from 'ionicons/icons';
 import { PLAYER } from '@sgmo/shared';
 import { BusyButton } from '../../../components/BusyButton';
 import { ConnectionBadge } from '../../../components/ConnectionBadge';
+import { FullscreenButton } from '../../../components/FullscreenButton';
 import { Loader } from '../../../components/Loader';
 import { StageVideo } from '../../../components/StageVideo';
 import { VoiceControl, VoiceMark } from '../../../components/VoiceControl';
@@ -48,6 +49,8 @@ function Notice({ vm }: { vm: PlayVM }) {
   if (connection !== 'CONNECTED') return <div className="notice big" role="alert" data-testid="notice-reconnecting"><IonSpinner name="crescent" /><h2>{t('suspended')}</h2><p>{t('meLost')}</p></div>;
   if (view.phase === 'suspended') return <div className="notice big" role="alert" data-testid="notice-suspended"><h2>{t('suspended')}</h2><p>{t('peerLost')} <b>{view.countdown} s</b></p></div>;
   if (view.phase === 'resuming') return <div className="notice big"><h2>{t('resuming')}</h2><p className="count">{view.countdown}</p></div>;
+  // The match is over: nobody is coming back, and nobody is still standing.
+  if (view.phase === 'victory' || view.phase === 'gameover') return mate?.connection === 'DISCONNECTED' ? <p className="notice quiet">{t('peerLeft')}</p> : null;
   if (me?.status === 'downed') return <p className="notice">{t('downed')} <b>{me.timer} s</b></p>;
   if (me?.status === 'respawning') return <p className="notice">{t('respawning')} <b>{me.timer} s</b></p>;
   if (me?.status === 'out') return <p className="notice">{t('out')}</p>;
@@ -97,11 +100,13 @@ export function PlayView() {
             </header>
             {view.bossHp !== null && <div className="boss-bar" data-testid="boss"><span>{t('boss')}</span><Bar value={view.bossHp} className="boss" /></div>}
             <div className="bonuses" aria-live="polite">{vm.bonuses.map((b) => <p key={b.id}>{t(`bonus_${b.key}`)} <b>+{b.points}</b></p>)}</div>
+            {/* Before the other buttons: its zones must not cover them. */}
+            <TouchControls vm={vm} />
             <Aim vm={vm} />
             <Notice vm={vm} />
             <IonButton className={vm.view?.players[0]?.mountHp != null ? 'exit exit-low' : 'exit'} fill="clear" color="light" aria-label={t('leave')} onClick={vm.askLeave}><IonIcon slot="icon-only" icon={exitOutline} /></IonButton>
+            <FullscreenButton className={view.players[1]?.mountHp != null ? 'fullscreen-low' : ''} />
             <p className="rotate">{t('rotate')}</p>
-            <TouchControls vm={vm} />
             <Result vm={vm} />
             {!view.solo && <VoiceControl mate={vm.mate} compact active={vm.visible} disabled={vm.connection !== 'CONNECTED'} />}
           </div>

@@ -249,6 +249,7 @@ async function defeat(): Promise<void> {
   await p.keyboard.up('KeyD');
   await see(p, 'result-gameover').waitFor({ timeout: 150_000 });
   check(true, 'defeat: losing every life ends the match');
+  check(await page(p).locator('.notice').count() === 0, 'defeat: nothing else is announced over the result, such as a teammate who does not exist');
   await p.screenshot({ path: `${OUT}/buttons-gameover.png` });
   await see(p, 'again').click();
   await playing(p);
