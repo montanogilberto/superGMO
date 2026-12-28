@@ -18,7 +18,7 @@ interface Build {
   lying: number;
 }
 const BUILDS: Readonly<Record<CharacterId, Build>> = {
-  // Gael Soldier (art/rig_soldier.py).
+  // Gael Soldier (art/rig_soldier.py, with the head of art/rig_gael_head.py).
   gael: { url: soldierUrl, rifle: [0.43, 0.15, 0.12], wristR: [0.29, 0.06, 0.16], wristL: [0.36, 0.09, 0.02], lying: 0.13 },
   // Gilbertito Soldier (art/rig_gilbertito_boy.py).
   gilbertito: { url: gilbertitoUrl, rifle: [0.43, 0.15, 0.12], wristR: [0.29, 0.06, 0.16], wristL: [0.36, 0.09, 0.02], lying: 0.19 },
@@ -115,7 +115,7 @@ function makeSoldier(source: Group, build: Build, color: number): Actor {
   root.add(body);
   body.traverse((o) => {
     if (!(o instanceof SkinnedMesh)) return;
-    // Gael is painted by vertex and shaded flat; Gilbertito has a texture and smooth shading.
+    // Gael's body is painted by vertex and shaded flat; his head and all of Gilbertito have a texture and smooth shading.
     const { name, map } = o.material as MeshStandardMaterial;
     o.material = new MeshStandardMaterial({ color: name === 'Team' ? color : 0xffffff, map, vertexColors: !map, roughness: 0.85, flatShading: !map, side: DoubleSide }); // the sleeves are open at the shoulder
     o.castShadow = true;
