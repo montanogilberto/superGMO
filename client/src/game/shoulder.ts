@@ -12,6 +12,8 @@ const VIEW = {
   /** Goes down less than the character does (about 0.5), or he would look as tall as when standing. */
   upCrouch: 1.38,
   upProne: 0.85,
+  /** On the T-Rex: high enough to see over its head, and far enough to see it. */
+  upRide: 3.1, distanceRide: 5,
   /** Free space kept between the camera and anything solid. */
   skin: 0.22,
   /** How far the camera may go past the edge of the path. */
@@ -71,6 +73,8 @@ export class ShoulderRig {
   private height: number = VIEW.up;
   private distance: number = VIEW.distance;
   private zoom = 0;
+  /** Distance it would like, with nothing in the way. */
+  private ideal: number = VIEW.distance;
 
   constructor(cam: PerspectiveCamera, level: Level) { this.cam = cam; this.level = level; }
 
@@ -90,14 +94,15 @@ export class ShoulderRig {
     return free;
   }
 
-  update(at: { x: number; y: number; z: number }, look: Look, o: { crouch: boolean; prone: boolean; sprint: boolean }, dt: number, shake: number): void {
+  update(at: { x: number; y: number; z: number }, look: Look, o: { crouch: boolean; prone: boolean; riding: boolean; sprint: boolean }, dt: number, shake: number): void {
     const ease = (speed: number) => 1 - Math.exp(-speed * dt);
-    this.height += ((o.prone ? VIEW.upProne : o.crouch ? VIEW.upCrouch : VIEW.up) - this.height) * ease(12);
+    this.height += ((o.riding ? VIEW.upRide : o.prone ? VIEW.upProne : o.crouch ? VIEW.upCrouch : VIEW.up) - this.height) * ease(12);
     const pivot = new Vector3(at.x, at.y + this.height, at.z);
     const right = new Vector3(-Math.sin(look.yaw), 0, Math.cos(look.yaw));
     pivot.addScaledVector(right, this.reach(pivot, right, VIEW.right));
     const back = direction(look).negate();
-    const free = this.reach(pivot, back, VIEW.distance);
+    this.ideal += ((o.riding ? VIEW.distanceRide : VIEW.distance) - this.ideal) * ease(6);
+    const free = this.reach(pivot, back, this.ideal);
     // Never through a wall, not even for a moment; backing away again is gradual.
     this.distance = free < this.distance ? free : this.distance + (free - this.distance) * ease(6);
     this.eye.copy(pivot).addScaledVector(back, this.distance);

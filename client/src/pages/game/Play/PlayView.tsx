@@ -51,6 +51,7 @@ function Notice({ vm }: { vm: PlayVM }) {
   if (me?.status === 'out') return <p className="notice">{t('out')}</p>;
   if (mate?.connection === 'DISCONNECTED') return <p className="notice quiet">{t('peerLeft')}</p>;
   if (mate?.status === 'downed') return <p className="notice">{t('rescue')} <b>{mate.timer} s</b></p>;
+  if (view.phase === 'playing' && me?.canRide) return <p className="notice quiet ride-hint" data-testid="ride-hint"><b>E</b> {t('ride')}</p>;
   return null;
 }
 

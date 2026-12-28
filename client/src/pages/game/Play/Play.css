@@ -70,16 +70,18 @@
   .touch { display: flex; position: absolute; left: calc(18px + var(--ion-safe-area-left, 0px)); right: calc(14px + var(--ion-safe-area-right, 0px)); bottom: calc(14px + var(--ion-safe-area-bottom, 0px)); justify-content: space-between; align-items: flex-end; }
   .stick { width: 128px; height: 128px; border-radius: 50%; background: #0b1a1280; border: 2px solid #f1f6ec40; pointer-events: auto; touch-action: none; display: grid; place-items: center; }
   .knob { width: 56px; height: 56px; border-radius: 50%; background: #f1f6eccc; transform: translate(var(--x, 0), var(--y, 0)); }
-  .pads { display: grid; grid-template: repeat(3, 60px) / repeat(3, 60px); grid-template-areas: 'grenade reload prone' 'crouch fire fire' 'jump fire fire'; gap: 6px; }
+  .pads { position: relative; display: grid; grid-template: repeat(3, 60px) / repeat(3, 60px); grid-template-areas: 'grenade reload prone' 'crouch fire fire' 'jump fire fire'; gap: 6px; }
   .touch .pad { --border-radius: 50%; --border-width: 2px; --border-color: #f1f6ec73; --background: #0b1a1240; --background-activated: #f1f6ec; --color: #fff; --box-shadow: none;
     --padding-start: 2px; --padding-end: 2px; --padding-top: 0; --padding-bottom: 0;
     pointer-events: auto; touch-action: none; margin: 0; width: 100%; height: 100%; min-height: 0; font-size: 10.5px; line-height: 1.15; letter-spacing: 0; white-space: normal; text-shadow: 0 1px 3px #000; }
   .pad-grenade { grid-area: grenade; }
   .pad-reload { grid-area: reload; }
   .pad-prone { grid-area: prone; }
-  .pad-prone[aria-pressed='true'] { text-shadow: none; }
+  .touch .pad-prone.ion-color { text-shadow: none; }
   .pad-crouch { grid-area: crouch; }
   .pad-jump { grid-area: jump; }
+  .touch .pad-ride { position: absolute; right: 100%; bottom: 0; width: 60px; height: 60px; margin-right: 6px; --background: #3ddc8459; --border-color: #7df0b0cc; }
+  .ride-hint { display: none; }
   .touch .pad-fire { grid-area: fire; --background: #ff5a4f59; --border-color: #ff8a82cc; font-size: 18px; }
 }
 @media (pointer: coarse) and (orientation: portrait) {

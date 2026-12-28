@@ -5,8 +5,9 @@
 .voice-mark { flex: none; vertical-align: -2px; font-size: 16px; color: var(--app-muted); }
 .voice-mark[data-voice='on'] { color: var(--ion-text-color); }
 .voice-mark.is-speaking { color: var(--ion-color-success); filter: drop-shadow(0 0 4px var(--ion-color-success)); }
-.voice-compact { position: absolute; top: calc(92px + var(--ion-safe-area-top, 0px)); left: calc(56px + var(--ion-safe-area-left, 0px)); flex-wrap: nowrap; gap: 0; }
-.voice-compact ion-button { pointer-events: auto; }
+.voice-compact { position: absolute; top: calc(97px + var(--ion-safe-area-top, 0px)); left: calc(58px + var(--ion-safe-area-left, 0px)); flex-wrap: nowrap; gap: 0; }
+.voice-compact ion-button { pointer-events: auto; border-radius: 10px; background: #0b1a12c7; }
+.voice-compact .voice-end, .voice-compact .voice-hint { margin-left: 6px; }
 .voice-compact .voice-hint { flex: none; max-width: 210px; padding: 4px 10px; border-radius: 8px; background: #0b1a12c7; font-size: 13px; color: var(--ion-text-color); }
-@media (max-width: 700px) { .voice-compact { top: auto; bottom: 150px; } }
-@media (max-height: 430px) { .voice-compact { top: 72px; } }
+@media (max-width: 700px) { .voice-compact { top: auto; bottom: 155px; } }
+@media (max-height: 430px) { .voice-compact { top: 77px; } }

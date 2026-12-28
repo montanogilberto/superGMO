@@ -1,5 +1,5 @@
 import { bodyHeight, muzzleHeight,
-  CAMERA, DT, ENEMIES, EnemyState, GameState, GRENADE, HEADS, HEADSHOT, MOVE, MUZZLE_FORWARD, NET, PickupState, PLAYER, PlayerState, RESPAWN, SCORE, SOLO_HP_FACTOR,
+  CAMERA, DT, ENEMIES, EnemyState, GameState, GRENADE, HEADS, HEADSHOT, MOUNT, MountState, MOVE, MUZZLE_FORWARD, NET, PickupState, PLAYER, PlayerState, RESPAWN, SCORE, SOLO_HP_FACTOR,
   decodeInput, groundHeight, moveHorizontal, stepGrenade, stepMovement, weaponFor, wrapAngle,
   type EnemyKind, type Flying, type Fx, type GameMode, type Level, type PickupKind, type PlayerInput, type WeaponId,
 } from '@sgmo/shared';
@@ -18,6 +18,7 @@ interface PlayerMeta {
   cooldown: number; invulnerable: number; jumpHeld: boolean;
   /** One throw per press. */
   grenadeHeld: boolean; grenadeCooldown: number;
+  rideHeld: boolean; rideCooldown: number;
 }
 
 type BossMove = 'volley' | 'sweep' | 'slam' | 'summon';
@@ -46,6 +47,8 @@ export class GameSim {
   private projectiles: Projectile[] = [];
   private grenades: Grenade[] = [];
   private waves: Shockwave[] = [];
+  /** Vertical speed of each T-Rex without a rider. */
+  private readonly mountFall = new Map<string, number>();
   private nextId = 1;
   private waveIndex = 0;
   /** Fixed when the room is created. */
@@ -65,6 +68,8 @@ export class GameSim {
     const spawnX = zone > 0 ? this.level.zones[zone]!.triggerX - 8 : this.level.spawnX;
     s.enemies.clear();
     s.pickups.clear();
+    s.mounts.clear();
+    this.mountFall.clear();
     this.enemies.clear();
     this.pickupTtl.clear();
     this.projectiles = [];
@@ -77,15 +82,19 @@ export class GameSim {
     s.zoneKills = 0;
     s.zoneTotal = 0;
     s.players.forEach((p, key) => {
-      this.players.set(key, { queue: [], budget: 0, starved: 0, lastQueuedSeq: p.lastSeq, cooldown: 0, invulnerable: 0, jumpHeld: false, grenadeHeld: false, grenadeCooldown: 0 });
+      this.players.set(key, { queue: [], budget: 0, starved: 0, lastQueuedSeq: p.lastSeq, cooldown: 0, invulnerable: 0, jumpHeld: false, grenadeHeld: false, grenadeCooldown: 0, rideHeld: false, rideCooldown: 0 });
       Object.assign(p, {
-        x: spawnX, y: 0, z: p.slot === 0 ? -1.5 : 1.5, vy: 0, facing: 0, crouch: false, prone: false, grounded: true, climbing: false, moving: false,
+        x: spawnX, y: 0, z: p.slot === 0 ? -1.5 : 1.5, vy: 0, facing: 0, crouch: false, prone: false, grounded: true, climbing: false, moving: false, riding: false,
         hp: PLAYER.maxHp, lives: PLAYER.lives, status: 'alive', timer: 0, revive: 0, kills: 0, invulnerable: false,
       });
       this.equip(p, 'rifle');
       this.refillGrenades(p);
     });
     for (const zone of this.level.zones) for (const p of zone.pickups) this.addPickup(p.kind, p.x, p.z, Infinity);
+    this.level.mounts.slice(0, s.players.size).forEach(({ ahead, z }, i) => {
+      const x = spawnX + ahead;
+      s.mounts.set(String(i), new MountState({ x, y: groundHeight(x, z, 99, PLAYER.radius, this.level), z, facing: 0, rider: -1 }));
+    });
     this.updateBounds();
   }
 
@@ -95,7 +104,7 @@ export class GameSim {
 
   /** Drops queued inputs; called when play stops or a connection is lost. */
   clearInputs(): void {
-    for (const m of this.players.values()) { m.queue = []; m.budget = 0; m.starved = 0; m.jumpHeld = false; m.grenadeHeld = false; }
+    for (const m of this.players.values()) { m.queue = []; m.budget = 0; m.starved = 0; m.jumpHeld = false; m.grenadeHeld = false; m.rideHeld = false; }
   }
 
   /** Accepts one untrusted input message. Returns false if it was rejected. */
@@ -115,6 +124,7 @@ export class GameSim {
     this.state.played += 1;
     this.updateBounds();
     this.state.players.forEach((p, key) => this.updatePlayer(p, key));
+    this.updateMounts();
     this.updateZone();
     this.state.enemies.forEach((e, key) => this.updateEnemy(e, key));
     this.updateProjectiles();
@@ -146,6 +156,7 @@ export class GameSim {
     if (!meta) return;
     meta.cooldown = Math.max(0, meta.cooldown - DT);
     meta.grenadeCooldown = Math.max(0, meta.grenadeCooldown - DT);
+    meta.rideCooldown = Math.max(0, meta.rideCooldown - DT);
     if (meta.invulnerable > 0) meta.invulnerable = Math.max(0, meta.invulnerable - DT);
     p.invulnerable = meta.invulnerable > 0;
 
@@ -183,6 +194,7 @@ export class GameSim {
     stepMovement(p, input, this.state, this.level, MOVE[this.mode]);
     p.lastSeq = input.seq;
     p.moving = Math.hypot(input.mx, input.mz) > 0.1;
+    this.updateRiding(p, meta, input.ride === true);
     if (p.climbing) { meta.grenadeHeld = input.grenade === true; return; } // both hands on the wall
     if (this.mode === 'shoulder') {
       if (input.reload) this.startReload(p);
@@ -190,6 +202,78 @@ export class GameSim {
       meta.grenadeHeld = input.grenade === true;
     }
     if (input.fire && meta.cooldown <= 0) this.fire(p, key, meta, input.pitch ?? 0);
+  }
+
+  // ---------------------------------------------------------------- T-Rex
+
+  private updateRiding(p: PlayerState, meta: PlayerMeta, held: boolean): void {
+    const pressed = held && !meta.rideHeld;
+    meta.rideHeld = held;
+    if (p.riding) {
+      if (!pressed) return;
+      this.dismount(p);
+      this.stepAside(p);
+      meta.rideCooldown = MOUNT.cooldown;
+      return;
+    }
+    // With the button from beside it, or by landing on its back.
+    const landing = !p.grounded && p.vy < 0 && meta.rideCooldown === 0;
+    if (!pressed && !landing) return;
+    let best: MountState | undefined;
+    let min: number = pressed ? MOUNT.reach : MOUNT.landRadius;
+    this.state.mounts.forEach((m) => {
+      const above = p.y - m.y;
+      if (m.rider >= 0 || Math.abs(above) > MOUNT.landTo || (!pressed && above < MOUNT.landFrom)) return;
+      // Out of the limits of the shared camera: the player could not go there on foot either.
+      if (m.x < this.state.minX || m.x > this.state.maxX) return;
+      const d = Math.hypot(m.x - p.x, m.z - p.z);
+      if (d < min) { min = d; best = m; }
+    });
+    if (!best) return;
+    best.rider = p.slot;
+    Object.assign(p, { x: best.x, y: best.y, z: best.z, vy: 0, crouch: false, prone: false, grounded: true, riding: true });
+    this.emit({ t: 'ride', slot: p.slot, on: true });
+  }
+
+  /** Leaves the T-Rex where it is. */
+  private dismount(p: PlayerState): void {
+    if (!p.riding) return;
+    p.riding = false;
+    this.state.mounts.forEach((m, key) => {
+      if (m.rider !== p.slot) return;
+      Object.assign(m, { x: p.x, y: p.y, z: p.z, facing: p.facing, rider: -1 });
+      this.mountFall.set(key, 0);
+    });
+    this.emit({ t: 'ride', slot: p.slot, on: false });
+  }
+
+  /** Hops off to the side with more room. */
+  private stepAside(p: PlayerState): void {
+    const edge = this.level.halfWidth - PLAYER.radius;
+    const land = (side: number) => {
+      const to = { x: p.x, y: p.y, z: p.z };
+      moveHorizontal(to, -Math.sin(p.facing) * side * MOUNT.exitSide, Math.cos(p.facing) * side * MOUNT.exitSide, PLAYER.radius, this.level);
+      to.x = Math.min(this.state.maxX, Math.max(this.state.minX, to.x));
+      to.z = Math.min(edge, Math.max(-edge, to.z));
+      return { ...to, far: Math.hypot(to.x - p.x, to.z - p.z) };
+    };
+    const [right, left] = [land(1), land(-1)];
+    const to = left.far > right.far + 0.01 ? left : right;
+    Object.assign(p, { x: to.x, z: to.z, vy: MOUNT.exitHop, grounded: false });
+  }
+
+  private updateMounts(): void {
+    const riders = new Map([...this.state.players.values()].filter((p) => p.riding).map((p) => [p.slot, p]));
+    this.state.mounts.forEach((m, key) => {
+      const p = riders.get(m.rider);
+      if (p) { m.x = p.x; m.y = p.y; m.z = p.z; m.facing = p.facing; return; }
+      m.rider = -1; // also when its rider left the match
+      const floor = groundHeight(m.x, m.z, m.y, PLAYER.radius, this.level);
+      if (m.y <= floor) return;
+      const vy = (this.mountFall.get(key) ?? 0) - PLAYER.gravity * DT;
+      this.mountFall.set(key, vy);
+      m.y = Math.max(floor, m.y + vy * DT);
+    });
   }
 
   private refillGrenades(p: PlayerState): void { p.grenades = this.mode === 'shoulder' ? GRENADE.max : 0; }
@@ -267,6 +351,7 @@ export class GameSim {
     p.hp = Math.max(0, p.hp - damage);
     this.emit({ t: 'hurt', slot: p.slot });
     if (p.hp > 0) return;
+    this.dismount(p);
     p.crouch = false;
     p.prone = false;
     p.climbing = false;
@@ -610,7 +695,7 @@ export class GameSim {
     const flat = Math.cos(pitch) * GRENADE.speed;
     // Rounded first, so the server flies exactly what the browsers were told.
     const path: Flying = {
-      x: r(p.x), y: r(p.y + (p.crouch || p.prone ? muzzleHeight(p) : GRENADE.height)), z: r(p.z),
+      x: r(p.x), y: r(p.y + (p.crouch || p.prone || p.riding ? muzzleHeight(p) : GRENADE.height)), z: r(p.z),
       vx: r(Math.cos(p.facing) * flat), vy: r(Math.sin(pitch) * GRENADE.speed + GRENADE.lift), vz: r(Math.sin(p.facing) * flat),
     };
     const id = this.nextId++;

@@ -52,7 +52,7 @@ export function makePlayer(slot: number, character: CharacterId): Actor {
 }
 
 /** Blender bones point along the limb. Turns them all to the world axes without moving the body, so `rotation.z` swings any of them forward. */
-function straighten(scene: Group): void {
+export function straighten(scene: Group): void {
   scene.updateMatrixWorld(true);
   const joints = new Map<Object3D, Vector3>();
   const skins = new Set<SkinnedMesh>();
@@ -77,6 +77,10 @@ function reach(upper: Object3D, fore: Object3D, hand: Object3D, target: Vector3,
   const world = new Quaternion().setFromUnitVectors(hand.position.clone().normalize(), wrist.sub(elbow).normalize());
   fore.quaternion.copy(upper.quaternion).invert().multiply(world);
 }
+
+/** On the T-Rex: his feet, from where they stand, and his hips over the saddle. */
+const RIDER_FOOT = { x: 0.26, y: 0.42, z: 0.3 };
+const RIDER_HIPS = 0.12;
 
 /** A soldier with the vest in the player's colour. Faces +X, feet at y = 0. */
 function makeSoldier(source: Group, build: Build, color: number): Actor {
@@ -139,7 +143,9 @@ function makeSoldier(source: Group, build: Build, color: number): Actor {
   let cycle = 0;
   let bank = 0;
   /** How much of each pose shows, 0 to 1. They fade into each other. */
-  const w = { move: 0, crouch: 0, prone: 0, climb: 0, air: 0, down: 0, pivot: 0 };
+  const w = { move: 0, crouch: 0, prone: 0, climb: 0, air: 0, down: 0, pivot: 0, ride: 0 };
+  /** Height of the saddle, kept while he gets off. */
+  let saddle = 0;
   let pitch = 0;
   return {
     root,
@@ -164,7 +170,7 @@ function makeSoldier(source: Group, build: Build, color: number): Actor {
       }
       at.x = root.position.x; at.z = root.position.z;
       const speed = Math.hypot(velocity.x, velocity.z);
-      const walking = p.moving && speed > 0.5 && !p.down;
+      const walking = p.moving && speed > 0.5 && !p.down && p.saddle === undefined;
 
       const turned = wrapAngle(aim - chest) * ease(16);
       chest = wrapAngle(chest + turned);
@@ -178,7 +184,7 @@ function makeSoldier(source: Group, build: Build, color: number): Actor {
         const side = MathUtils.clamp(backwards ? wrapAngle(travel + Math.PI) : travel, -0.95, 0.95);
         pelvis = wrapAngle(pelvis + wrapAngle(chest + side - pelvis) * ease(12));
         pivoting = false;
-      } else if (p.airborne || p.down || p.prone) {
+      } else if (p.airborne || p.down || p.prone || p.saddle !== undefined) {
         pelvis = wrapAngle(pelvis + wrapAngle(chest - pelvis) * ease(10));
       } else {
         // Standing: the feet stay planted while the chest turns, then step round.
@@ -191,7 +197,8 @@ function makeSoldier(source: Group, build: Build, color: number): Actor {
 
       const fade = (key: keyof typeof w, on: boolean, rate: number) => { w[key] += ((on ? 1 : 0) - w[key]) * ease(rate); };
       fade('move', walking && !p.airborne, 14); fade('crouch', p.crouch && !p.airborne && !p.down, 13);
-      fade('climb', p.climbing === true && !p.down, 14); fade('air', p.airborne && !p.climbing, 16); fade('down', p.down, 9); fade('pivot', pivoting, 14); fade('prone', p.prone && !p.airborne && !p.down, 8);
+      fade('climb', p.climbing === true && !p.down, 14); fade('air', p.airborne && !p.climbing, 16); fade('down', p.down, 9); fade('pivot', pivoting, 14); fade('prone', p.prone && !p.airborne && !p.down, 8); fade('ride', p.saddle !== undefined, 14);
+      if (p.saddle !== undefined) saddle = p.saddle;
       /** On his feet. Lying down, the body is one straight line and only the limbs move. */
       const up = 1 - w.prone;
       const twist = turn * up;
@@ -234,7 +241,10 @@ function makeSoldier(source: Group, build: Build, color: number): Actor {
         const pull = (0.5 - 0.5 * Math.cos((cycle + (right ? 0.5 : 0)) * Math.PI * 2)) * w.move;
         x = MathUtils.lerp(x, 0, w.prone); y = MathUtils.lerp(y, (0.04 + 0.34 * pull) * legLength, w.prone);
         z = MathUtils.lerp(z, (right ? 1 : -1) * (0.1 + 0.1 * pull), w.prone); toe = MathUtils.lerp(toe, -1.35, w.prone);
-        leg.place(x, y, z, toe, hips.position.y, w.prone * (right ? 1 : -1));
+        // Astride: knees forwards and out, feet hanging in front of the thighs of the T-Rex.
+        x = MathUtils.lerp(x, RIDER_FOOT.x, w.ride); y = MathUtils.lerp(y, RIDER_FOOT.y * legLength, w.ride);
+        z = MathUtils.lerp(z, (right ? 1 : -1) * RIDER_FOOT.z, w.ride); toe = MathUtils.lerp(toe, 0.15, w.ride);
+        leg.place(x, y, z, toe, hips.position.y, w.ride * 0.5 * (right ? 1 : -1) + w.prone * (right ? 1 : -1));
       });
 
       pitch += (MathUtils.clamp(p.pitch ?? 0, -0.6, 0.6) * (1 - w.down) - pitch) * ease(18);
@@ -254,13 +264,13 @@ function makeSoldier(source: Group, build: Build, color: number): Actor {
       const tilt = (Math.PI / 2) * w.prone;
       const lift = back * Math.cos(tilt); // half way down, sliding back along the tilted body would push the feet underground
       body.position.x = build.lying * w.down - PRONE_BELLY * w.prone - lift * Math.sin(tilt);
-      body.position.y = lift * Math.cos(tilt) - back;
+      body.position.y = lift * Math.cos(tilt) - back + (saddle + RIDER_HIPS - hipHeight) * w.ride;
     },
   };
 }
 
 /** One foot through a step. `u`: 0 to 1; it touches the ground until `contact`. `along`: 1 = in front, -1 = behind. */
-function footfall(u: number, contact: number): { along: number; lift: number; heel: number; toe: number } {
+export function footfall(u: number, contact: number): { along: number; lift: number; heel: number; toe: number } {
   if (u < contact) {
     const t = u / contact;
     return { along: 1 - 2 * t, lift: 0, heel: MathUtils.smoothstep(t, 0.55, 1), toe: 1 - MathUtils.smoothstep(t, 0, 0.2) };
@@ -270,7 +280,7 @@ function footfall(u: number, contact: number): { along: number; lift: number; he
 }
 
 /** A leg that puts its foot where it is told. */
-function makeLeg(thigh: Object3D, shin: Object3D, foot: Object3D, hips: Vector3) {
+export function makeLeg(thigh: Object3D, shin: Object3D, foot: Object3D, hips: Vector3) {
   const rest = thigh.position.clone().add(shin.position).add(foot.position);
   const ground = hips.y + rest.y;
   const knee = new Vector3(1, 0, 0);

@@ -35,6 +35,8 @@ export const PlayerState = schema({
   /** Going up a wall. */
   climbing: t.boolean().default(false),
   moving: t.boolean().default(false),
+  /** On a T-Rex (see `mounts`): x, y, z are its feet. */
+  riding: t.boolean().default(false),
   invulnerable: t.boolean().default(false),
   hp: t.uint8().default(100),
   lives: t.uint8().default(3),
@@ -70,6 +72,17 @@ export type EnemyState = SchemaType<typeof EnemyState>;
 export const PickupState = schema({ kind: t.string(), x: t.float32(), y: t.float32(), z: t.float32() }, 'PickupState');
 export type PickupState = SchemaType<typeof PickupState>;
 
+/** A T-Rex. While someone rides it, it is wherever its rider is. */
+export const MountState = schema({
+  x: t.float32().default(0),
+  y: t.float32().default(0),
+  z: t.float32().default(0),
+  facing: t.float32().default(0),
+  /** Slot of the rider, or -1. */
+  rider: t.int8().default(-1),
+}, 'MountState');
+export type MountState = SchemaType<typeof MountState>;
+
 export const GameState = schema({
   phase: t.string().default('lobby'),
   solo: t.boolean().default(false),
@@ -91,6 +104,7 @@ export const GameState = schema({
   players: t.map(PlayerState),
   enemies: t.map(EnemyState),
   pickups: t.map(PickupState),
+  mounts: t.map(MountState),
   /** LevelId. Fixed when the room is created. */
   level: t.string().default('jungle'),
   /** Ticks played since the match started; pauses don't count. */

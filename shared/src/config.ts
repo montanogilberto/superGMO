@@ -97,6 +97,23 @@ export const MAX_PITCH = 1.3;
 /** `shoulder` mode: hits on the head count more. Machines have no head to aim for. */
 export const HEADSHOT = 2.5;
 
+/** The T-Rex players can ride. It moves with its rider's own physics, only faster and jumping higher. */
+export const MOUNT = {
+  /** Multiplies the rider's ground speed. */
+  speedFactor: 1.4,
+  jumpVelocity: 13.5,
+  /** Climbing on with the button: how close. */
+  reach: 2.6,
+  /** Climbing on by landing on its back: how close to its centre, and between which heights over its feet. */
+  landRadius: 1.1, landFrom: 0.4, landTo: 2.2,
+  /** Rider's muzzle, and how high enemies can hit, from the feet of the T-Rex. */
+  muzzle: 2.05, height: 2.6,
+  /** Seconds before the same player can climb on again, so getting off is not undone at once. */
+  cooldown: 0.8,
+  /** Getting off: how far to the side, and the small hop. */
+  exitSide: 1.3, exitHop: 5,
+} as const;
+
 export const GRENADE = {
   /** Carried at the start of each life; a cleared zone refills them. */
   max: 3,

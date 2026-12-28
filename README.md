@@ -27,6 +27,7 @@ Abre `http://localhost:5174`. Para probar con un teléfono en la misma red, abre
 | `npm run build` | Compila cliente y servidor |
 | `npm start` | Sirve lo compilado en `:2567` |
 | `npx tsx e2e/shoulder.ts` | Lo mismo para el modo en tercera persona (prueba) |
+| `npx tsx e2e/ride.ts` | Monta al T-Rex en Chrome: modo clásico, tercera persona y teléfono. Requiere `npm run build` |
 | `npx tsx e2e/training.ts` | Chrome completa el entrenamiento militar: correr, trepar y pelear |
 | `npx tsx e2e/opening.ts` | Cinemática inicial: empezar, omitir, volver a verla y no estorbar a los invitados |
 | `npx tsx e2e/voice.ts` | Dos ventanas de Chrome conectan el chat de voz con micrófonos simulados. Requiere `npm run build` |
@@ -39,7 +40,7 @@ Abre `http://localhost:5174`. Para probar con un teléfono en la misma red, abre
 | `shared/` | Ajustes del juego (`config.ts`), nivel, física de movimiento, estado sincronizado y protocolo |
 | `server/` | Colyseus: simulación autoritativa a 30 ticks/s, salas, invitaciones, identidad |
 | `client/` | Ionic React (menús, sala, HUD) + three.js (juego) |
-| `art/` | Scripts de Blender que dan colores y esqueleto a los personajes: `rig_soldier.py` crea `soldier.glb` (Gael) y `rig_gilbertito_boy.py` crea `gilbertito-boy.glb` (Gilbertito; el modelo original pesa 190 MB y no está en el repositorio). Los `.blend` son los archivos editables. `rig_gilbertito.py` es la versión anterior de Gilbertito, ya sin uso. Los retratos del menú son `gael-portrait.webp` y `gilbertito-portrait.webp` |
+| `art/` | Scripts de Blender que dan colores y esqueleto a los personajes: `rig_trex.py` crea `trex.glb` (el T-Rex que se monta; el 3MF original pesa 75 MB y no está en el repositorio), `rig_soldier.py` crea `soldier.glb` (Gael) y `rig_gilbertito_boy.py` crea `gilbertito-boy.glb` (Gilbertito; el modelo original pesa 190 MB y no está en el repositorio). Los `.blend` son los archivos editables. `rig_gilbertito.py` es la versión anterior de Gilbertito, ya sin uso. Los retratos del menú son `gael-portrait.webp` y `gilbertito-portrait.webp` |
 | `tools/` | `npm run build:gael`: versión anterior del personaje, sin Blender; su modelo ya no se usa en el juego, su retrato sí (sala) |
 | `e2e/` | Pruebas con navegadores reales |
 

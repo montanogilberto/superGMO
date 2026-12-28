@@ -48,7 +48,7 @@ export function TouchControls({ vm }: { vm: PlayVM }) {
     if (f?.id === e.pointerId) vm.drag(e.clientX - f.x, e.clientY - f.y);
     aiming.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
   };
-  const hold = (key: 'jump' | 'crouch' | 'fire' | 'reload' | 'grenade') => ({
+  const hold = (key: 'jump' | 'crouch' | 'fire' | 'reload' | 'grenade' | 'ride') => ({
     onPointerDown: (e: PointerEvent) => { e.preventDefault(); vm.press(key, true); },
     onPointerUp: () => vm.press(key, false), onPointerCancel: () => vm.press(key, false), onPointerLeave: () => vm.press(key, false),
   });
@@ -60,6 +60,7 @@ export function TouchControls({ vm }: { vm: PlayVM }) {
         {vm.shoulder && <IonButton className="pad pad-grenade" fill="outline" disabled={!vm.me?.grenades} {...hold('grenade')}>{t('grenade')}</IonButton>}
         <IonButton className="pad pad-prone" fill={vm.me?.prone ? 'solid' : 'outline'} color={vm.me?.prone ? 'warning' : undefined} aria-pressed={vm.me?.prone ?? false} data-testid="prone"
           onPointerDown={(e: PointerEvent) => { e.preventDefault(); vm.toggleProne(); }}>{t('prone')}</IonButton>
+        {(vm.me?.canRide || vm.me?.riding) && <IonButton className="pad pad-ride" data-testid="ride" {...hold('ride')}>{t(vm.me.riding ? 'dismount' : 'mount')}</IonButton>}
         <IonButton className="pad pad-crouch" fill="outline" {...hold('crouch')}>{t('crouch')}</IonButton>
         <IonButton className="pad pad-jump" fill="outline" {...hold('jump')}>{t('jump')}</IonButton>
         <IonButton className="pad pad-fire" fill="outline" {...hold('fire')}

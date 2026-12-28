@@ -190,11 +190,12 @@ def paint(part, p, n, deep):
     c = mix(c, BACK, ramp(-z, -14, -3) * 0.5 * leg_)
     light = 1 + np.clip(deep * 5, -0.5, 0.35)
     c = np.clip(c * light[:, None], 0, 1)
-    top, bottom = np.interp(along, *UPPER_LIP), np.interp(along, *LOWER_LIP)
+    top, bottom = np.interp(along, *UPPER_LIP), np.interp(along, *LOWER_LIP) + 2.2 * ramp(-aside, 0, 5)
     mouth = head & (along > 0.2) & (level < top) & (level > bottom)
     rim = (np.abs(aside) > 2.6) | (along > 9)
-    c[mouth] = MOUTH
-    c[mouth & rim & ((top - level < 2.6) | (level - bottom < 1.9))] = TOOTH
+    corner = (np.abs(aside) > 2.6) & (along < 3)  # the skin of the cheek
+    c[mouth & ~corner] = MOUTH
+    c[mouth & rim & ~corner & ((top - level < 2.6) | (level - bottom < 2.6))] = TOOTH
     c[leg_ & (z < 3.4) & (deep > 0.09)] = CLAW
     return c
 

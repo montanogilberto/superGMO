@@ -1,7 +1,7 @@
 import { Group, HalfFloatType, PCFShadowMap, PerspectiveCamera, Plane, Raycaster, Scene, SRGBColorSpace, Vector2, Vector3, UnsignedByteType, WebGLRenderer, ACESFilmicToneMapping } from 'three';
 import { muzzleHeight,
   characterOf, DT, ENEMIES, GRENADE, LEVELS, MOVE, MUZZLE_FORWARD, NET, TICK_RATE, decodeInput, encodeInput, sprinting, stepGrenade, weaponFor,
-  type EnemyKind, type Flying, type Fx, type GameMode, type GameState, type InputWire, type Level, type LevelId, type PickupKind, type PlayerState, type WeaponId,
+  type EnemyKind, type Flying, type Fx, type GameMode, type GameState, type InputWire, type MountState, type Level, type LevelId, type PickupKind, type PlayerState, type WeaponId,
 } from '@sgmo/shared';
 import type { settings as Settings } from '../utils/settings';
 import { loadSky } from './bakedSky';
@@ -15,8 +15,10 @@ import { Input } from './Input';
 import { ServerClock, Track } from './interpolation';
 import { buildLighting, type Lighting } from './lighting';
 import { hitFlash as enemyFlash, disposeTree, makeEnemy, makeGrenade, makeMarker, makePickup, type Actor } from './models';
+import { loadBoss, makeBoss } from './monster';
 import { loadPlayers, makePlayer } from './players';
 import { Predictor } from './Predictor';
+import { loadTrex, makeTrex, type Trex } from './trex';
 import { Sound, type Place } from './Sound';
 import { ShoulderRig, type Target } from './shoulder';
 import { loadSurfaces, Surfaces } from './surfaces';
@@ -32,11 +34,13 @@ installGlowMask();
 export interface Link { readonly state: GameState | null; readonly sessionId: string; readonly online: () => boolean; sendInput(i: ReturnType<typeof encodeInput>): void }
 
 interface PlayerNode { actor: Actor; marker: ReturnType<typeof makeMarker>; track: Track; slot: number }
+/** `dx`, `dy`, `dz`: distance from where it should be to where it is drawn. It closes in an instant when someone climbs on or off. */
+interface MountNode { actor: Trex; x: number; y: number; z: number; dx: number; dy: number; dz: number; rider: number }
 interface EnemyNode { actor: Actor; track: Track; hp: number }
 
 /** Kick of each shot, in radians: always up, and to a random side. */
 const RECOIL: Record<WeaponId, { up: number; side: number }> = { rifle: { up: 0.0075, side: 0.004 }, spread: { up: 0.035, side: 0.01 }, laser: { up: 0.013, side: 0.004 } };
-interface Subject { pose: { x: number; y: number; z: number }; crouch: boolean; prone: boolean }
+interface Subject { pose: { x: number; y: number; z: number }; crouch: boolean; prone: boolean; riding: boolean }
 const CROUCH_RECOIL = 0.6;
 const PRONE_RECOIL = 0.35;
 
@@ -78,6 +82,9 @@ export class GameEngine {
   private readonly clock = new ServerClock();
   private readonly players = new Map<string, PlayerNode>();
   private readonly enemies = new Map<string, EnemyNode>();
+  private readonly mounts = new Map<string, MountNode>();
+  /** Made with the level and kept hidden until its fight, so its shaders are ready when it appears. */
+  private readonly boss: Actor | null;
   private readonly pickups = new Map<string, Group>();
   private queue: { at: number; e: Fx }[] = [];
   /** Resolves when the first frame can be drawn without a pause. */
@@ -119,6 +126,8 @@ export class GameEngine {
     this.surfaces = new Surfaces(g.textureSize, Math.min(8, this.renderer.capabilities.getMaxAnisotropy()));
     this.world = buildWorld(this.scene, this.level, g, this.surfaces, this.shoulder !== null);
     this.fx = new Effects(this.scene, g.lamps);
+    this.boss = this.level.zones.some((z) => z.waves.some((w) => w.includes('boss'))) ? makeBoss() : null;
+    if (this.boss) { this.boss.root.visible = false; this.scene.add(this.boss.root); }
     this.applyGraphics();
     this.input = new Input(this.renderer.domElement, this.shoulder !== null);
     this.resize = new ResizeObserver(() => this.fit());
@@ -150,7 +159,7 @@ export class GameEngine {
   }
 
   /** Downloads what must be ready before the first frame. */
-  static async load(quality: ReturnType<typeof Settings.get>['quality']): Promise<void> { await Promise.all([loadPlayers(), loadSky(), loadSurfaces(textureSizeFor(quality))]); }
+  static async load(quality: ReturnType<typeof Settings.get>['quality']): Promise<void> { await Promise.all([loadPlayers(), loadBoss(), loadTrex(), loadSky(), loadSurfaces(textureSizeFor(quality))]); }
 
   dispose(): void {
     this.disposed = true;
@@ -217,7 +226,8 @@ export class GameEngine {
     s.enemies.forEach((e, key) => {
       let node = this.enemies.get(key);
       if (!node) {
-        node = { actor: makeEnemy(e.kind as EnemyKind), track: new Track(), hp: e.hp };
+        node = { actor: (e.kind === 'boss' && this.boss) || makeEnemy(e.kind as EnemyKind), track: new Track(), hp: e.hp };
+        node.actor.root.visible = true;
         this.scene.add(node.actor.root);
         this.enemies.set(key, node);
       }
@@ -225,7 +235,18 @@ export class GameEngine {
       node.hp = e.hp;
       node.track.push(s.tick, e);
     });
-    for (const [key, node] of this.enemies) if (!s.enemies.has(key)) { this.scene.remove(node.actor.root); node.actor.dispose(); this.enemies.delete(key); }
+    for (const [key, node] of this.enemies) if (!s.enemies.has(key)) {
+      if (node.actor === this.boss) node.actor.root.visible = false; else { this.scene.remove(node.actor.root); node.actor.dispose(); }
+      this.enemies.delete(key);
+    }
+
+    s.mounts.forEach((m, key) => {
+      if (this.mounts.has(key)) return;
+      const actor = makeTrex();
+      this.scene.add(actor.root);
+      this.mounts.set(key, { actor, x: m.x, y: m.y, z: m.z, dx: 0, dy: 0, dz: 0, rider: m.rider });
+    });
+    for (const [key, node] of this.mounts) if (!s.mounts.has(key)) { this.scene.remove(node.actor.root); node.actor.dispose(); this.mounts.delete(key); }
 
     s.pickups.forEach((p, key) => {
       if (this.pickups.has(key)) return;
@@ -276,6 +297,7 @@ export class GameEngine {
         if (e.slot === this.me()?.slot) { this.fx.shake = Math.min(1, this.fx.shake + 0.35); this.sound.play('hurt'); }
         break;
       }
+      case 'ride': this.sound.play(e.on ? 'roar' : 'jump'); break;
       case 'pickup': this.sound.play('pickup'); break;
       case 'bonus': this.sound.play('bonus'); break;
     }
@@ -339,6 +361,7 @@ export class GameEngine {
     } else if (this.wasControlling) { this.acc = 0; this.predictor.settle(); }
     this.wasControlling = controlling;
     if (me && me.status !== 'alive') this.input.getUp(); // comes back on his feet
+    if (me?.riding) this.input.getUp(); // nor lies down on getting off
 
     while (this.queue.length && this.queue[0]!.at <= now) this.playFx(this.queue.shift()!.e);
     this.draw(s, now, dt, controlling);
@@ -352,15 +375,15 @@ export class GameEngine {
     let wire: InputWire;
     if (this.shoulder) {
       const { yaw } = this.input.look;
-      const aim = this.shoulder.aim(p, muzzleHeight({ crouch: i.crouch && p.grounded, prone: i.prone && p.grounded }), this.input.look, this.targets);
+      const aim = this.shoulder.aim(p, muzzleHeight({ crouch: i.crouch && p.grounded, prone: i.prone && p.grounded, riding: p.riding }), this.input.look, this.targets);
       wire = encodeInput({
         // The stick and the keys are relative to the view: up is where the player looks.
         seq, mx: -i.mz * Math.cos(yaw) - i.mx * Math.sin(yaw), mz: -i.mz * Math.sin(yaw) + i.mx * Math.cos(yaw),
-        jump: i.jump, crouch: i.crouch, fire: i.fire, aim: aim.yaw, pitch: aim.pitch, sprint: i.sprint, reload: i.reload, grenade: i.grenade, prone: i.prone,
+        jump: i.jump, crouch: i.crouch, fire: i.fire, aim: aim.yaw, pitch: aim.pitch, sprint: i.sprint, reload: i.reload, grenade: i.grenade, prone: i.prone, ride: i.ride,
       });
     } else {
       const aim = i.fire ? (i.mouseAim ? this.mouseAim(p.x, p.z) : this.autoAim(s, p.x, p.z)) : null;
-      wire = encodeInput({ seq, mx: i.mx, mz: i.mz, jump: i.jump, crouch: i.crouch, prone: i.prone, fire: i.fire, aim });
+      wire = encodeInput({ seq, mx: i.mx, mz: i.mz, jump: i.jump, crouch: i.crouch, prone: i.prone, ride: i.ride, fire: i.fire, aim });
     }
     const input = decodeInput(wire)!;
     const grounded = p.grounded;
@@ -442,20 +465,24 @@ export class GameEngine {
       node.marker.root.visible = !gone;
       if (this.shoulder) {
         if (mine) { node.marker.root.visible = false; if (this.shoulder.blocked) root.visible = false; }
-        if (mine ? p.status !== 'out' : !subject) subject = { pose, crouch: stance.crouch, prone: stance.prone };
+        if (mine ? p.status !== 'out' : !subject) subject = { pose, crouch: stance.crouch, prone: stance.prone, riding: stance.riding };
       }
-      if (!gone) this.spots.put(pose.x, pose.y, pose.z, p.status === 'downed' || stance.prone ? 1.1 : 0.72);
+      if (!gone && !stance.riding) this.spots.put(pose.x, pose.y, pose.z, p.status === 'downed' || stance.prone ? 1.1 : 0.72);
       root.position.set(pose.x, pose.y, pose.z);
       root.rotation.y = -pose.facing;
       const airborne = mine ? !pred.grounded : !p.grounded;
       const moving = mine && this.wasControlling ? Math.abs(this.input.read().mx) + Math.abs(this.input.read().mz) > 0.1 : p.moving;
-      node.actor.animate({ moving: moving && !paused, crouch: stance.crouch, prone: stance.prone, climbing: stance.climbing, airborne: airborne && p.status === 'alive', down: p.status === 'downed', windup: false, attack: false, time, pitch: mine && this.shoulder ? this.input.look.pitch : 0 });
+      const mount = stance.riding ? this.drawMount(s, p.slot, pose, dt, { moving: moving && !paused, airborne, time }) : null;
+      if (mount) { root.position.set(mount.actor.root.position.x, mount.actor.root.position.y, mount.actor.root.position.z); mount.actor.root.visible = root.visible; }
+      node.actor.animate({ saddle: mount?.actor.seat(), moving: moving && !paused, crouch: stance.crouch, prone: stance.prone, climbing: stance.climbing, airborne: !mount && airborne && p.status === 'alive', down: p.status === 'downed', windup: false, attack: false, time, pitch: mine && this.shoulder ? this.input.look.pitch : 0 });
       node.marker.root.position.set(pose.x, Math.max(0, pose.y), pose.z);
-      node.marker.arrow.position.y = (p.status === 'downed' || stance.prone ? 1.3 : 2.35) + Math.sin(time * 4) * 0.07;
+      node.marker.arrow.position.y = (p.status === 'downed' || stance.prone ? 1.3 : mount ? 3.75 : 2.35) + Math.sin(time * 4) * 0.07;
       node.marker.revive.visible = p.status === 'downed';
       node.marker.revive.scale.setScalar(p.revive > 0 ? 0.3 + p.revive * 0.7 : 1);
       if (!gone) framed.push(pose);
     });
+
+    s.mounts.forEach((m) => { if (m.rider < 0) this.drawMount(s, -1, m, dt, { moving: false, airborne: false, time }, m); });
 
     let boss: { x: number } | null = null as { x: number } | null;
     this.input.steady(dt);
@@ -480,7 +507,7 @@ export class GameEngine {
     this.fx.update(dt, paused);
     if (this.shoulder) {
       if (subject) {
-        this.shoulder.update(subject.pose, this.input.look, { crouch: subject.crouch, prone: subject.prone, sprint: this.sprint && controlling }, dt, this.fx.shake);
+        this.shoulder.update(subject.pose, this.input.look, { crouch: subject.crouch, prone: subject.prone, riding: subject.riding, sprint: this.sprint && controlling }, dt, this.fx.shake);
         this.lighting.follow(subject.pose.x + Math.cos(this.input.look.yaw) * 14);
       }
     } else {
@@ -489,6 +516,29 @@ export class GameEngine {
     }
     this.world.update(time);
     if (this.canDraw) this.paint();
+  }
+
+  /** Draws the T-Rex of the rider in `slot`, or `free`, one nobody rides. */
+  private drawMount(s: GameState, slot: number, pose: { x: number; y: number; z: number; facing: number }, dt: number, how: { moving: boolean; airborne: boolean; time: number }, free?: MountState): MountNode | null {
+    let node: MountNode | undefined;
+    s.mounts.forEach((m, key) => { if (free ? m === free : m.rider === slot) node = this.mounts.get(key); });
+    if (!node) return null;
+    if (node.rider !== slot) {
+      // It stays where it was drawn, and joins its rider from there.
+      node.rider = slot;
+      node.dx = node.x - pose.x; node.dy = node.y - pose.y; node.dz = node.z - pose.z;
+      if (Math.hypot(node.dx, node.dz) > 4) node.dx = node.dy = node.dz = 0;
+    }
+    const k = Math.exp(-14 * dt);
+    node.dx *= k; node.dy *= k; node.dz *= k;
+    node.x = pose.x + node.dx; node.y = pose.y + node.dy; node.z = pose.z + node.dz;
+    const { root } = node.actor;
+    root.visible = true;
+    root.position.set(node.x, node.y, node.z);
+    root.rotation.y = -pose.facing;
+    this.spots.put(node.x, node.y, node.z, 1.5);
+    node.actor.animate({ ...how, crouch: false, prone: false, down: false, windup: false, attack: false });
+    return node;
   }
 
   private paint(): void {
@@ -505,7 +555,8 @@ export class GameEngine {
     const head = (key: string) => { const v = this.players.get(key)?.actor.root.getObjectByName('Head')?.getWorldPosition(new Vector3()); return v && { height: v.y, ...screen(v.x, v.y, v.z) }; };
     return {
       tick: s.tick, phase: s.phase, mode: this.mode, level: this.level.id, look: { ...this.input.look }, sprint: this.sprint, mag: this.me()?.mag, reload: this.me()?.reload, grenades: this.me()?.grenades, flying: this.grenades.size, me: { x: this.predictor.now.x, z: this.predictor.now.z, y: this.predictor.now.y, pending: this.predictor.unacknowledged },
-      players: [...s.players.entries()].map(([key, p]) => ({ key, slot: p.slot, character: p.character, x: p.x, y: p.y, z: p.z, hp: p.hp, status: p.status, crouch: p.crouch, prone: p.prone, climbing: p.climbing, screen: screen(p.x, p.y + 1, p.z), head: head(key) })),
+      players: [...s.players.entries()].map(([key, p]) => ({ key, slot: p.slot, character: p.character, x: p.x, y: p.y, z: p.z, hp: p.hp, status: p.status, crouch: p.crouch, prone: p.prone, riding: p.riding, climbing: p.climbing, screen: screen(p.x, p.y + 1, p.z), head: head(key) })),
+      mounts: [...s.mounts.entries()].map(([key, m]) => ({ key, rider: m.rider, x: m.x, y: m.y, z: m.z, drawn: this.mounts.get(key)?.actor.root.position.toArray() })),
       enemies: [...s.enemies.entries()].map(([key, e]) => ({ key, kind: e.kind, x: e.x, y: e.y, z: e.z, hp: e.hp, screen: screen(e.x, e.y + ENEMIES[e.kind as EnemyKind].height * 0.55, e.z), anim: e.anim })), score: s.score, zone: s.zone,
       bossScreen: [...s.enemies.values()].filter((e) => e.kind === 'boss').map((e) => screen(e.x, 2, e.z))[0],
       draws: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles, gpuMs: this.gpu.ms,

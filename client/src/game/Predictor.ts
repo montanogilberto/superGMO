@@ -1,7 +1,7 @@
 import { MOVE, stepMovement, type Bounds, type Level, type MoveRules, type Mover, type PlayerInput } from '@sgmo/shared';
 
 const copy = (to: Mover, from: Mover) => {
-  to.x = from.x; to.y = from.y; to.z = from.z; to.vy = from.vy; to.facing = from.facing; to.crouch = from.crouch; to.prone = from.prone; to.grounded = from.grounded; to.climbing = from.climbing;
+  to.x = from.x; to.y = from.y; to.z = from.z; to.vy = from.vy; to.facing = from.facing; to.crouch = from.crouch; to.prone = from.prone; to.grounded = from.grounded; to.riding = from.riding; to.climbing = from.climbing;
 };
 /** Bigger corrections (respawn, teleport) snap instead of sliding. */
 const SNAP_DISTANCE = 3;
@@ -11,7 +11,7 @@ const SNAP_DISTANCE = 3;
  * server state, restarts from the authoritative position and replays the inputs it hasn't seen yet.
  */
 export class Predictor {
-  readonly now: Mover = { x: 0, y: 0, z: 0, vy: 0, facing: 0, crouch: false, prone: false, grounded: true, climbing: false };
+  readonly now: Mover = { x: 0, y: 0, z: 0, vy: 0, facing: 0, crouch: false, prone: false, grounded: true, riding: false, climbing: false };
   private readonly prev: Mover = { ...this.now };
   private readonly error = { x: 0, y: 0, z: 0 };
   private pending: PlayerInput[] = [];

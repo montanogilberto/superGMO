@@ -17,7 +17,7 @@ function part(parent: Object3D, geo: BufferGeometry, material: Material, x = 0, 
   return m;
 }
 
-export interface Pose { moving: boolean; crouch: boolean; /** Lying face down. */ prone: boolean; airborne: boolean; down: boolean; windup: boolean; attack: boolean; time: number; /** Going up a wall. */ climbing?: boolean; /** Aiming up (+) or down, in radians. */ pitch?: number }
+export interface Pose { moving: boolean; crouch: boolean; /** Lying face down. */ prone: boolean; airborne: boolean; down: boolean; windup: boolean; attack: boolean; time: number; /** On a T-Rex: height of its saddle over its feet, which are where `root` is. */ saddle?: number; /** Going up a wall. */ climbing?: boolean; /** Aiming up (+) or down, in radians. */ pitch?: number }
 export interface Actor { root: Group; animate(p: Pose): void; flash(): void; dispose(): void }
 
 export function disposeTree(root: Object3D): void {
@@ -149,7 +149,7 @@ function generator(): Actor {
 }
 
 /** Warm pulse for something so big, and hit so often, that `flasher` would keep it white. Its lamps keep their own colour. */
-function softFlasher(root: Object3D) {
+export function softFlasher(root: Object3D) {
   const mats = new Set<MeshStandardMaterial>();
   root.traverse((o) => { if (o instanceof Mesh && o.material instanceof MeshStandardMaterial && o.material.emissiveIntensity <= 1) mats.add(o.material); });
   for (const m of mats) m.emissive.setHex(0xffb890);
@@ -161,7 +161,7 @@ function softFlasher(root: Object3D) {
   };
 }
 
-/** The Iron Colossus: an ape-shaped machine. */
+/** Stands in for the Iron Colossus when its model (monster.ts) could not be downloaded: an ape-shaped machine. */
 function boss(): Actor {
   const root = new Group();
   const body = new Group();

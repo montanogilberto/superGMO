@@ -19,13 +19,16 @@ export interface Zone {
 }
 
 export type LevelId = 'jungle' | 'bootcamp';
-export interface Level { id: LevelId; length: number; halfWidth: number; spawnX: number; boxes: Box[]; zones: Zone[] }
+export interface Level { id: LevelId; length: number; halfWidth: number; spawnX: number; boxes: Box[]; zones: Zone[];
+  /** Where each T-Rex waits, `ahead` of where the players start. There is one per player. */
+  mounts: { ahead: number; z: number }[] }
 
 export const JUNGLE: Level = {
   id: 'jungle',
   length: 150,
   halfWidth: 7,
   spawnX: 3,
+  mounts: [{ ahead: 4, z: -4.5 }, { ahead: 4, z: 4.5 }],
   boxes: [
     { x: 11, z: -3, w: 2, d: 2, h: 1, look: 'crate' },
     { x: 13, z: 3.5, w: 5, d: 1, h: 0.8, look: 'log' },
@@ -72,6 +75,7 @@ const ACROSS = 14;
 /** Army training: run over the hurdles, climb the walls, then fight. */
 export const BOOTCAMP: Level = {
   id: 'bootcamp',
+  mounts: [], // training is done on foot
   length: 112,
   halfWidth: 7,
   spawnX: 3,

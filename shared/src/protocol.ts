@@ -16,6 +16,8 @@ export type Fx =
   | { t: 'hit'; slot: number; head: boolean; kill: boolean }
   | { t: 'wave'; x: number; z: number; speed: number; max: number }
   | { t: 'hurt'; slot: number }
+  /** Someone climbed on a T-Rex (`on`) or got off. */
+  | { t: 'ride'; slot: number; on: boolean }
   | { t: 'pickup'; slot: number; kind: string }
   | { t: 'bonus'; key: 'teamwork' | 'revive' | 'fullSquad' | 'zone' | 'stage'; points: number };
 

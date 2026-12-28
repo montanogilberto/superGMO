@@ -1,4 +1,4 @@
-export interface Intent { mx: number; mz: number; jump: boolean; crouch: boolean; prone: boolean; fire: boolean; mouseAim: boolean; sprint: boolean; reload: boolean; grenade: boolean }
+export interface Intent { mx: number; mz: number; jump: boolean; crouch: boolean; prone: boolean; fire: boolean; mouseAim: boolean; sprint: boolean; reload: boolean; grenade: boolean; ride: boolean }
 /** Where the player looks, in radians. Yaw 0 = along the level (+X); up is positive. */
 export interface Look { yaw: number; pitch: number }
 
@@ -9,10 +9,12 @@ const LOOK_UP = 0.9;
 /** Longer than the pause between two rifle shots. */
 const RECOVER_AFTER = 0.2;
 const RECOVER_SPEED = 9;
+/** Milliseconds: a few ticks. */
+const RIDE_PRESS = 100;
 
 /** Keyboard, mouse and touch merged into one intent per tick. */
 export class Input {
-  readonly touch = { mx: 0, mz: 0, jump: false, crouch: false, fire: false, sprint: false, reload: false, grenade: false };
+  readonly touch = { mx: 0, mz: 0, jump: false, crouch: false, fire: false, sprint: false, reload: false, grenade: false, ride: false };
   readonly pointer = { x: 0, y: 0 };
   /** Only changes with `freeLook`. */
   readonly look: Look = { yaw: 0, pitch: -0.08 };
@@ -22,6 +24,8 @@ export class Input {
   private mouseDown = false;
   /** Lying down stays on until the player gets up, unlike crouching. */
   private prone = false;
+  /** A quick press of the riding button counts until this time, or it could fall between two reads. */
+  private rideUntil = 0;
   /** Upward kick of the weapon not yet undone, and seconds since the last one. */
   private kicked = 0;
   private sinceKick = 0;
@@ -39,6 +43,7 @@ export class Input {
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
       this.keys.add(e.code);
       if (e.repeat) return;
+      if (e.code === 'KeyE') this.rideUntil = performance.now() + RIDE_PRESS;
       if (e.code === 'KeyZ') this.toggleProne();
       else if (['Space', 'KeyC', 'ShiftLeft', 'ShiftRight'].includes(e.code)) this.getUp();
     }, o);
@@ -60,8 +65,9 @@ export class Input {
   getUp(): void { this.prone = false; }
 
   /** A touch button pressed or released. */
-  press(key: 'jump' | 'crouch' | 'fire' | 'reload' | 'grenade', down: boolean): void {
+  press(key: 'jump' | 'crouch' | 'fire' | 'reload' | 'grenade' | 'ride', down: boolean): void {
     this.touch[key] = down;
+    if (down && key === 'ride') this.rideUntil = performance.now() + RIDE_PRESS;
     if (down && (key === 'jump' || key === 'crouch')) this.getUp();
   }
 
@@ -128,7 +134,7 @@ export class Input {
       mx, mz, jump: k('Space') || this.touch.jump, crouch: k('KeyC') || (shift && !this.freeLook) || this.touch.crouch, prone: this.prone,
       fire: this.mouseDown || k('KeyJ', 'Enter') || this.touch.fire, mouseAim: this.mouseDown,
       sprint: this.freeLook && (shift || this.touch.sprint), reload: this.freeLook && (k('KeyR') || this.touch.reload),
-      grenade: this.freeLook && (k('KeyG') || this.touch.grenade),
+      grenade: this.freeLook && (k('KeyG') || this.touch.grenade), ride: k('KeyE') || this.touch.ride || performance.now() < this.rideUntil,
     };
   }
 

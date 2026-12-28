@@ -1,4 +1,4 @@
-import { DT, GRENADE, MAX_PITCH, MOVE, PLAYER, type MoveRules } from './config.ts';
+import { DT, GRENADE, MAX_PITCH, MOUNT, MOVE, PLAYER, type MoveRules } from './config.ts';
 import type { Box, Level } from './level.ts';
 
 /** One tick of player intent. `aim` is a yaw in radians, or null to face the movement direction. */
@@ -6,15 +6,19 @@ export interface PlayerInput { seq: number; mx: number; mz: number; jump: boolea
   /** Only used in `shoulder` mode. `pitch`: radians, up is positive. */
   pitch?: number; sprint?: boolean; reload?: boolean; grenade?: boolean;
   /** Lying face down. Wins over `crouch`. */
-  prone?: boolean }
+  prone?: boolean;
+  /** Climb on the T-Rex beside the player, or get off. Acts once per press. */
+  ride?: boolean }
 
 /** Fields the movement step reads and writes. The schema player and the client's prediction both fit. */
-export interface Mover { x: number; y: number; z: number; vy: number; facing: number; crouch: boolean; prone: boolean; grounded: boolean; climbing: boolean }
+export interface Mover { x: number; y: number; z: number; vy: number; facing: number; crouch: boolean; prone: boolean; grounded: boolean;
+  /** On a T-Rex: x, y, z are its feet. Only the server changes it. */
+  riding: boolean; climbing: boolean }
 
-type Stance = Pick<Mover, 'crouch' | 'prone'>;
-export const bodyHeight = (m: Stance): number => m.prone ? PLAYER.proneHeight : m.crouch ? PLAYER.crouchHeight : PLAYER.standHeight;
+type Stance = Pick<Mover, 'crouch' | 'prone' | 'riding'>;
+export const bodyHeight = (m: Stance): number => m.riding ? MOUNT.height : m.prone ? PLAYER.proneHeight : m.crouch ? PLAYER.crouchHeight : PLAYER.standHeight;
 /** Height of the muzzle above the feet. */
-export const muzzleHeight = (m: Stance): number => m.prone ? PLAYER.muzzleProne : m.crouch ? PLAYER.muzzleCrouch : PLAYER.muzzleStand;
+export const muzzleHeight = (m: Stance): number => m.riding ? MOUNT.muzzle : m.prone ? PLAYER.muzzleProne : m.crouch ? PLAYER.muzzleCrouch : PLAYER.muzzleStand;
 
 export interface Bounds { minX: number; maxX: number }
 
@@ -23,7 +27,7 @@ export type InputWire = [seq: number, mx: number, mz: number, bits: number, aim:
 
 export function encodeInput(i: PlayerInput): InputWire {
   const wire: InputWire = [i.seq, Math.round(i.mx * 100), Math.round(i.mz * 100),
-    (i.jump ? 1 : 0) | (i.crouch ? 2 : 0) | (i.fire ? 4 : 0) | (i.reload ? 8 : 0) | (i.sprint ? 16 : 0) | (i.grenade ? 32 : 0) | (i.prone ? 64 : 0), i.aim === null ? null : Math.round(i.aim * 1000) / 1000];
+    (i.jump ? 1 : 0) | (i.crouch ? 2 : 0) | (i.fire ? 4 : 0) | (i.reload ? 8 : 0) | (i.sprint ? 16 : 0) | (i.grenade ? 32 : 0) | (i.prone ? 64 : 0) | (i.ride ? 128 : 0), i.aim === null ? null : Math.round(i.aim * 1000) / 1000];
   if (i.pitch !== undefined) wire.push(Math.round(i.pitch * 1000) / 1000);
   return wire;
 }
@@ -40,7 +44,7 @@ export function decodeInput(raw: unknown): PlayerInput | null {
   let mz = az / 100;
   const len = Math.hypot(mx, mz);
   if (len > 1) { mx /= len; mz /= len; }
-  return { seq, mx, mz, jump: (bits & 1) !== 0, crouch: (bits & 2) !== 0, fire: (bits & 4) !== 0, reload: (bits & 8) !== 0, sprint: (bits & 16) !== 0, grenade: (bits & 32) !== 0, prone: (bits & 64) !== 0,
+  return { seq, mx, mz, jump: (bits & 1) !== 0, crouch: (bits & 2) !== 0, fire: (bits & 4) !== 0, reload: (bits & 8) !== 0, sprint: (bits & 16) !== 0, grenade: (bits & 32) !== 0, prone: (bits & 64) !== 0, ride: (bits & 128) !== 0,
     aim: aim === null ? null : wrapAngle(aim as number), pitch: Math.max(-MAX_PITCH, Math.min(MAX_PITCH, pitch)) };
 }
 
@@ -103,14 +107,14 @@ export function sprinting(i: PlayerInput): boolean {
  * to predict its own character and to replay unacknowledged inputs.
  */
 export function stepMovement(m: Mover, i: PlayerInput, bounds: Bounds, level: Level, rules: MoveRules = MOVE.side): void {
-  m.prone = i.prone === true && m.grounded;
-  m.crouch = i.crouch && m.grounded && !m.prone;
-  const speed = m.prone ? rules.prone : m.crouch ? rules.crouch : sprinting(i) ? rules.sprint : rules.walk;
+  m.prone = i.prone === true && m.grounded && !m.riding;
+  m.crouch = i.crouch && m.grounded && !m.prone && !m.riding;
+  const speed = (m.prone ? rules.prone : m.crouch ? rules.crouch : sprinting(i) ? rules.sprint : rules.walk) * (m.riding ? MOUNT.speedFactor : 1);
   moveHorizontal(m, i.mx * speed * DT, i.mz * speed * DT, PLAYER.radius, level);
   m.x = Math.min(bounds.maxX, Math.max(bounds.minX, m.x));
   m.z = Math.min(level.halfWidth - PLAYER.radius, Math.max(-level.halfWidth + PLAYER.radius, m.z));
 
-  const wall = m.crouch || m.prone ? undefined : wallToClimb(m, i, level);
+  const wall = m.crouch || m.prone || m.riding ? undefined : wallToClimb(m, i, level);
   m.climbing = wall !== undefined;
   if (wall) {
     m.y = Math.min(wall.h, m.y + PLAYER.climbSpeed * DT);
@@ -120,7 +124,7 @@ export function stepMovement(m: Mover, i: PlayerInput, bounds: Bounds, level: Le
     return;
   }
 
-  if (i.jump && m.grounded && !m.crouch && !m.prone) { m.vy = PLAYER.jumpVelocity; m.grounded = false; }
+  if (i.jump && m.grounded && !m.crouch && !m.prone) { m.vy = m.riding ? MOUNT.jumpVelocity : PLAYER.jumpVelocity; m.grounded = false; }
   const floor = groundHeight(m.x, m.z, m.y, PLAYER.radius, level);
   m.vy -= PLAYER.gravity * DT;
   m.y += m.vy * DT;

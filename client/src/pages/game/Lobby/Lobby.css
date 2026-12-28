@@ -49,6 +49,10 @@
   .lobby-inviting .btn-row { flex-wrap: nowrap; }
   .lobby-inviting .btn-row ion-button { flex-basis: 0; }
   .lobby .lobby-actions ion-button { min-height: 44px; }
+  /* Ready and start side by side, so both stay on screen. */
+  .lobby .lobby-actions { display: flex; flex-wrap: wrap; }
+  .lobby .lobby-actions > * { flex: 1 1 100%; }
+  .lobby .lobby-actions > [data-testid='ready'], .lobby .lobby-actions > [data-testid='start'] { flex-basis: 40%; }
 }
 @media (max-width: 480px) {
   .lobby .seat { gap: 10px; padding: 10px 12px 10px 10px; }
