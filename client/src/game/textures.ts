@@ -4,7 +4,7 @@ import { foliagePixels } from './foliageAtlas';
  * Surface detail made in code: nothing to download, and every texture repeats without a seam.
  * One texture holds everything a surface needs: RG = normal, B = roughness, A = brightness (0.5 = unchanged).
  */
-export const SURFACE_KINDS = ['dirt', 'grass', 'moss', 'bark', 'wood', 'stone'] as const;
+export const SURFACE_KINDS = ['dirt', 'grass', 'moss', 'bark', 'wood', 'stone', 'sand', 'snow', 'metal', 'asphalt', 'flesh'] as const;
 export type SurfaceKind = (typeof SURFACE_KINDS)[number];
 
 const hash = (x: number, y: number, s: number) => {
@@ -78,6 +78,44 @@ const RECIPES: Record<Exclude<SurfaceKind, 'grass'>, { relief: number; at(u: num
     const crack = 1 - step(0.01, 0.07, c.second - c.near);
     const grain = fbm(u, v, 9, 9, 5, 151);
     return { height: grain * 0.6 - crack * 0.35 + c.id * 0.1, tone: grain * 0.9 - crack * 0.35 + c.id * 0.2, rough: 0.9 - grain * 0.15 };
+  } },
+  /** Wind ripples. */
+  sand: { relief: 5, at(u, v) {
+    const bend = (fbm(u, v, 3, 3, 3, 171) - 0.5) * 0.22;
+    const ripple = 0.5 + 0.5 * Math.sin((v + bend) * Math.PI * 2 * 18);
+    const grains = fbm(u, v, 60, 60, 3, 181);
+    return { height: ripple * 0.7 + grains * 0.3, tone: ripple * 0.5 + grains * 0.5 + fbm(u, v, 5, 5, 3, 185) * 0.6, rough: 0.96 };
+  } },
+  /** Soft drifts with sparkling crystals. */
+  snow: { relief: 4, at(u, v) {
+    const drift = fbm(u, v, 6, 6, 4, 191);
+    const fine = noise(u, v, 90, 90, 197);
+    return { height: drift * 0.85 + fine * 0.15, tone: drift * 0.7 + fine * 0.2, rough: 0.9 - (noise(u, v, 128, 128, 199) > 0.86 ? 0.5 : 0) };
+  } },
+  /** Riveted plates, scratched. */
+  metal: { relief: 3, at(u, v) {
+    const x = u * 2; const y = v * 2; const fx = x - Math.floor(x); const fy = y - Math.floor(y);
+    const gap = Math.min(fx, 1 - fx, fy, 1 - fy);
+    const plate = step(0.006, 0.022, gap);
+    const cx = Math.min(fx, 1 - fx) - 0.07; const cy = Math.min(fy, 1 - fy) - 0.07;
+    const rivet = 1 - step(0.012, 0.02, Math.hypot(cx, cy));
+    const own = hash(Math.floor(x), Math.floor(y), 201);
+    const scratch = fbm(u, v, 4, 90, 3, 203); const rust = step(0.55, 0.8, fbm(u, v, 7, 7, 4, 207));
+    return { height: plate * 0.7 + rivet * 0.3 - rust * 0.05, tone: plate * 0.7 + own * 0.25 + scratch * 0.4 - rust * 0.45 + rivet * 0.2, rough: 0.42 + scratch * 0.2 + rust * 0.4 };
+  } },
+  asphalt: { relief: 4, at(u, v) {
+    const grit = cells(u, v, 64, 211);
+    const c = cells(u + (fbm(u, v, 6, 6, 3, 213) - 0.5) * 0.12, v + (fbm(u, v, 6, 6, 3, 215) - 0.5) * 0.12, 3, 217);
+    const crack = (1 - step(0.004, 0.022, c.second - c.near)) * step(0.4, 0.6, noise(u, v, 4, 4, 219));
+    const stain = fbm(u, v, 4, 4, 4, 221);
+    return { height: (1 - grit.near) * 0.6 - crack * 0.6, tone: grit.id * 0.35 + stain * 0.7 - crack * 0.7, rough: 0.95 - step(0.6, 0.8, stain) * 0.3 };
+  } },
+  /** Veins and pores. */
+  flesh: { relief: 6, at(u, v) {
+    const c = cells(u + (fbm(u, v, 4, 4, 3, 231) - 0.5) * 0.2, v + (fbm(u, v, 4, 4, 3, 233) - 0.5) * 0.2, 7, 235);
+    const web = 1 - step(0.02, 0.2, c.second - c.near);
+    const lump = 1 - Math.min(1, c.near); const fuzz = fbm(u, v, 24, 24, 3, 237);
+    return { height: lump * 0.5 + web * 0.35 + fuzz * 0.15, tone: lump * 0.4 + web * 0.45 + fuzz * 0.4, rough: 0.7 - web * 0.35 };
   } },
 };
 

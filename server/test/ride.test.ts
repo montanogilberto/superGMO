@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { BOOTCAMP, GameState, JUNGLE, MOUNT, PLAYER, PlayerState, SHELL, TICK_RATE, WEAPONS, encodeInput, type Fx, type GameMode, type PlayerInput } from '@sgmo/shared';
+import { BOOTCAMP, GameState, MOUNT, PLAYER, PlayerState, SHELL, TICK_RATE, WEAPONS, WORLDS, encodeInput, levelOf, type Fx, type GameMode, type PlayerInput } from '@sgmo/shared';
 import { GameSim } from '../src/sim/GameSim.ts';
 
-function setup(players = 2, mode: GameMode = 'side') {
+const JUNGLE = levelOf({ world: 'jungle', level: 5 });
+function setup(players = 2, mode: GameMode = 'side', level = JUNGLE) {
   const state = new GameState();
   state.mode = mode;
   const events: Fx[] = [];
-  const sim = new GameSim(state, JUNGLE, (e) => events.push(e), () => 0.5);
+  const sim = new GameSim(state, level, (e) => events.push(e), () => 0.5);
   for (let i = 0; i < players; i++) state.players.set(`p${i}`, new PlayerState({ slot: i, name: `P${i}` }));
   state.phase = 'playing';
   sim.start(1); // where the first pair waits
@@ -28,6 +29,21 @@ describe('riding the T-Rex', () => {
     expect([...state.mounts.values()].map((m) => [m.rider, m.tame, m.hp])).toEqual(Array(4).fill([-1, false, MOUNT.hp]));
     for (const near of [39, 106]) expect(JUNGLE.zones.flatMap((z) => z.pickups).filter((k) => k.kind === 'meat' && k.x < near && k.x > near - 20)).toHaveLength(2);
     expect(BOOTCAMP.mounts).toEqual([]);
+  });
+
+  it('lives in every level of the jungle, with room around it, and in no other world', () => {
+    for (const { id, levels } of WORLDS) for (const level of levels) {
+      if (id !== 'jungle') { expect(level.mounts, level.id).toEqual([]); continue; }
+      const { p, climb, mount } = setup(2, 'side', level);
+      for (const i of [0, 1]) {
+        const { x, y, z } = mount(i);
+        expect(y, level.id).toBe(0);
+        expect(level.boxes.filter((b) => Math.abs(b.x - x) < b.w / 2 + 2 && Math.abs(b.z - z) < b.d / 2 + 0.8), level.id).toEqual([]);
+        climb(i);
+        expect(p(i).riding, level.id).toBe(true);
+      }
+      expect(level.zones[0]!.pickups.filter((k) => k.kind === 'meat'), level.id).toHaveLength(2);
+    }
   });
 
   it('needs meat, which is spent only the first time', () => {

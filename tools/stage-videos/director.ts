@@ -78,7 +78,7 @@ const stage: Stage = {
     animate({ moving: false, crouch: false, prone: false, airborne: false, down: false, windup: false, attack: false, time: clock, ...act });
     if (act.tilt !== undefined) root.rotation.z = act.tilt;
     const kind = scene.cast[name];
-    e.spots.put(x, act.y ?? 0, z, kind === 'boss' ? 3 : kind === 'generator' ? 2 : 0.72);
+    e.world.spots.put(x, act.y ?? 0, z, kind === 'boss' ? 3 : kind === 'generator' ? 2 : 0.72);
   },
   once(at, key, run) { if (clock + 1e-6 >= at && !done.has(key)) { done.add(key); run(); } },
   explode(x, y, z, size) { e.fx.explode(x, y, z, size); },
@@ -112,9 +112,9 @@ function frame(i: number, show = true): string {
 
   used = new Set();
   beam.visible = core.visible = coreRing.visible = false;
-  e.spots.begin();
+  e.world.spots.begin();
   shot.act?.(stage, k, t);
-  e.spots.end();
+  e.world.spots.end();
   for (const map of [e.players, e.enemies]) for (const [name, n] of map) if (!used.has(name)) n.actor.root.visible = false;
   e.fx.update(1 / FPS, false);
 
@@ -128,8 +128,7 @@ function frame(i: number, show = true): string {
   e.camera.position.set(at[0] + Math.sin(t * 61) * j, at[1] + Math.sin(t * 0.9) * 0.015 + Math.sin(t * 73) * j, at[2] + Math.sin(t * 0.7) * 0.02);
   e.camera.lookAt(look[0], look[1] + Math.sin(t * 67) * j, look[2] + Math.sin(t * 59) * j);
   e.camera.updateMatrixWorld();
-  e.lighting.follow(look[0] * 0.7 + at[0] * 0.3);
-  e.world.update(t);
+  e.world.update(i, t, 1 / FPS, look[0] * 0.7 + at[0] * 0.3);
   e.paint();
 
   g.globalAlpha = 1;

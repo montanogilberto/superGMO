@@ -1,13 +1,13 @@
 import { Bone, BufferAttribute, Group, MathUtils, MeshStandardMaterial, SkinnedMesh, Vector3, type Object3D } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
-import { wrapAngle, type EnemyKind } from '@sgmo/shared';
+import { wrapAngle } from '@sgmo/shared';
 import monsterUrl from '../assets/monster.glb?url';
 import smallUrl from '../assets/monster-small.glb?url';
-import { flasher, makeEnemy, softFlasher, type Actor } from './models';
+import { flasher, softFlasher, type Actor } from './models';
 import { footfall, makeLeg, straighten } from './players';
 
-type Kind = Extract<EnemyKind, 'grunt' | 'gunner' | 'boss'>;
+type Kind = 'grunt' | 'gunner' | 'boss';
 interface Breed {
   url: string; scale: number; cannon: boolean; lamps: number;
   /** Purple plates instead of red. */
@@ -55,9 +55,10 @@ function paintPurple(color: BufferAttribute): void {
   }
 }
 
-export function makeFoe(kind: EnemyKind): Actor {
-  const model = loaded[kind as Kind];
-  return model ? makeMonster(model, BREEDS[kind as Kind]) : makeEnemy(kind);
+/** `simple` makes the figure that stands in for a missing model. */
+export function makeFoe(kind: Kind, simple: () => Actor): Actor {
+  const model = loaded[kind];
+  return model ? makeMonster(model, BREEDS[kind]) : simple();
 }
 
 const GLOW = 2;

@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { BOSS_CANNON, GameState, JUNGLE, NET, PLAYER, PlayerState, RESPAWN, SCORE, TICK_RATE, encodeInput, type Fx, type PlayerInput } from '@sgmo/shared';
+import { BOSS_CANNON, GameState, NET, PLAYER, PlayerState, RESPAWN, SCORE, TICK_RATE, encodeInput, levelOf, type Fx, type PlayerInput } from '@sgmo/shared';
 import { GameSim } from '../src/sim/GameSim.ts';
 import { Bot } from './bot.ts';
+
+/** The Iron Colossus' lair, laid out by hand. */
+const JUNGLE = levelOf({ world: 'jungle', level: 5 });
 
 function rng(seed: number) { return () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }; }
 
@@ -10,6 +13,7 @@ function setup(players = 2, seed = 7) {
   const events: Fx[] = [];
   const sim = new GameSim(state, JUNGLE, (e) => events.push(e), rng(seed));
   for (let i = 0; i < players; i++) state.players.set(`p${i}`, new PlayerState({ slot: i, name: `P${i}` }));
+  Object.assign(state, { world: 'jungle', level: 5 });
   state.phase = 'playing';
   sim.start();
   const run = (ticks: number, each?: () => void) => { for (let i = 0; i < ticks && state.phase === 'playing'; i++) { each?.(); state.tick++; sim.tick(); } };

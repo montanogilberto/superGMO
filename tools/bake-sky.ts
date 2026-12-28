@@ -17,10 +17,10 @@ try {
   await page.route(/sky.*\.bin/, (r) => r.abort()); // without the file, the game makes the reflections itself
   await page.addInitScript(() => { localStorage.setItem('sgmo.debug', '1'); localStorage.setItem('sgmo.opening', 'seen'); });
   await page.goto(`http://localhost:${PORT}`);
-  await startMatch(page, 'solo');
+  await startMatch(page, 'solo'); // the first world, the only one whose reflections are baked
   await page.waitForFunction(() => 'sgmoEngine' in window, null, { timeout: 60_000 });
   const { key, levels } = await page.evaluate(() => {
-    const { renderer, scene, lighting } = (window as unknown as { sgmoEngine: any }).sgmoEngine;
+    const { renderer, scene, world: { lighting } } = (window as unknown as { sgmoEngine: any }).sgmoEngine;
     const gl: WebGL2RenderingContext = renderer.getContext();
     const texture: WebGLTexture = renderer.properties.get(scene.environment).__webglTexture;
     const fb = gl.createFramebuffer();

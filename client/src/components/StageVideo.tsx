@@ -1,6 +1,6 @@
 import { IonSpinner } from '@ionic/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { SCENE_SECONDS, type SceneId } from '@sgmo/shared';
+import { SCENE_SECONDS, type VideoId } from '@sgmo/shared';
 import { useT } from '../i18n/useT';
 import { settings } from '../utils/settings';
 import { BusyButton } from './BusyButton';
@@ -11,7 +11,7 @@ import './StageVideo.css';
 const VIDEOS = import.meta.glob<string>('../assets/story/*.mp4', { eager: true, query: '?url', import: 'default' });
 
 interface Props {
-  scene: SceneId;
+  scene: VideoId;
   /** Seconds until the server goes on without waiting. */
   left: number;
   /** Players who have finished or want to skip, and how many there are. */

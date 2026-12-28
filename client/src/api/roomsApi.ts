@@ -1,11 +1,23 @@
 import type { SeatReservation } from '@colyseus/sdk';
-import type { ApiErrorCode, CharacterId, GameMode, LevelId, LoadoutId } from '@sgmo/shared';
+import type { ApiErrorCode, CharacterId, GameMode, LoadoutId, Mission } from '@sgmo/shared';
 import { GAME_SERVER_URL } from '../utils/appEnv';
+import { campaign, setProgressAside } from '../utils/progress';
 
 export type ErrorCode = ApiErrorCode | 'NETWORK';
 export class ApiError extends Error {
   readonly code: ErrorCode;
   constructor(code: ErrorCode) { super(code); this.code = code; }
+}
+
+/** Every seat request carries the player's own campaign. */
+async function seat(path: string, body: object): Promise<SeatReservation> {
+  const { token } = campaign.get();
+  try {
+    return await post<SeatReservation>(path, { ...body, ...(token && { progress: token }) });
+  } catch (e) {
+    if (e instanceof ApiError && e.code === 'PROGRESS_INVALID') setProgressAside();
+    throw e;
+  }
 }
 
 async function post<T>(path: string, body: object): Promise<T> {
@@ -20,6 +32,7 @@ async function post<T>(path: string, body: object): Promise<T> {
   return data;
 }
 
-export const createRoom = (name: string, solo: boolean, mode: GameMode, level: LevelId, character: CharacterId, loadout: LoadoutId) => post<SeatReservation>('/api/rooms', { name, solo, mode, level, character, loadout });
+/** Without a mission, the match starts where this player left off. `training`: the training camp, outside the campaign. */
+export const createRoom = (room: { name: string; solo: boolean; mode: GameMode; character: CharacterId; loadout: LoadoutId; mission?: Mission; training?: boolean }) => seat('/api/rooms', room);
 /** `invite` is the token of a link/QR or the typed code. */
-export const redeemInvite = (invite: string, name: string, character: CharacterId, loadout: LoadoutId) => post<SeatReservation>('/api/invites/redeem', { invite, name, character, loadout });
+export const redeemInvite = (invite: string, name: string, character: CharacterId, loadout: LoadoutId) => seat('/api/invites/redeem', { invite, name, character, loadout });

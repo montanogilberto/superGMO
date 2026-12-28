@@ -1,7 +1,8 @@
 import { settings } from '../utils/settings';
 import { renderBlast, type Blast } from './gunshots';
+import { Music, type Score } from './Music';
 
-type Name = 'roar' | 'growl' | 'dying' | 'cannon' | 'rifle' | 'heavy' | 'spread' | 'laser' | 'enemy' | 'boom' | 'bigBoom' | 'hurt' | 'pickup' | 'jump' | 'bonus' | 'wave' | 'reload' | 'throw' | 'hit' | 'headshot' | 'kill';
+type Name = 'roar' | 'growl' | 'dying' | 'cannon' | 'rifle' | 'heavy' | 'spread' | 'laser' | 'enemy' | 'boom' | 'bigBoom' | 'hurt' | 'pickup' | 'jump' | 'bonus' | 'wave' | 'falling' | 'vent' | 'reload' | 'throw' | 'hit' | 'headshot' | 'kill';
 
 /** How loud each recording plays, and how many different takes there are of it. */
 const BLASTS: Record<Blast, { vol: number; takes: number }> = {
@@ -56,6 +57,10 @@ export class Sound {
   private blasts: DynamicsCompressorNode | null = null;
   private noise: AudioBuffer | null = null;
   private readonly last = new Map<Name, number>();
+  private music: Music | null = null;
+  private readonly score: Score;
+  private calm = 0;
+  constructor(score: Score) { this.score = score; }
 
   /** Browsers only allow audio after a user gesture. */
   unlock = (): void => {
@@ -73,6 +78,8 @@ export class Sound {
       this.noise = this.ctx.createBuffer(1, this.ctx.sampleRate, this.ctx.sampleRate);
       const d = this.noise.getChannelData(0);
       for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      this.music = new Music(this.ctx, this.noise, this.score);
+      this.music.tension = this.calm;
     }
     void this.ctx.resume();
   };
@@ -97,6 +104,9 @@ export class Sound {
     } else g.connect(bus);
     s.start();
   }
+
+  /** 0 calm, 1 fight, 2 boss: the music follows. */
+  set tension(v: number) { this.calm = v; if (this.music) this.music.tension = v; }
 
   /** Without a `place` the sound is the player's own. */
   play(name: Name, place?: Place): void {
@@ -145,9 +155,11 @@ export class Sound {
       case 'dying': tone('sawtooth', 190, 34, 1.5, 0.24); tone('sawtooth', 133, 27, 1.6, 0.2, 0.05); hiss(1000, 1.4, 0.3); break;
       case 'jump': tone('sine', 240, 460, 0.12, 0.12); break;
       case 'bonus': [523, 659, 784].forEach((f, i) => tone('triangle', f, f, 0.16, 0.2, i * 0.07)); break;
+      case 'falling': tone('sine', 1300, 320, 0.7, 0.07); break;
+      case 'vent': hiss(2600, 0.5, 0.3); tone('sine', 110, 60, 0.3, 0.25); break;
       case 'wave': tone('sine', 70, 180, 0.7, 0.6); hiss(500, 0.6, 0.4); break;
     }
   }
 
-  dispose(): void { void this.ctx?.close(); this.ctx = null; }
+  dispose(): void { this.music?.dispose(); void this.ctx?.close(); this.ctx = null; }
 }
