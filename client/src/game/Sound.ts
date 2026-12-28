@@ -1,12 +1,14 @@
 import { settings } from '../utils/settings';
 import { renderBlast, type Blast } from './gunshots';
 
-type Name = 'roar' | 'rifle' | 'spread' | 'laser' | 'enemy' | 'boom' | 'bigBoom' | 'hurt' | 'pickup' | 'jump' | 'bonus' | 'wave' | 'reload' | 'throw' | 'hit' | 'headshot' | 'kill';
+type Name = 'roar' | 'growl' | 'dying' | 'cannon' | 'rifle' | 'heavy' | 'spread' | 'laser' | 'enemy' | 'boom' | 'bigBoom' | 'hurt' | 'pickup' | 'jump' | 'bonus' | 'wave' | 'reload' | 'throw' | 'hit' | 'headshot' | 'kill';
 
 /** How loud each recording plays, and how many different takes there are of it. */
 const BLASTS: Record<Blast, { vol: number; takes: number }> = {
   rifle: { vol: 0.5, takes: 4 },
+  heavy: { vol: 0.65, takes: 3 },
   spread: { vol: 0.75, takes: 2 },
+  cannon: { vol: 0.85, takes: 2 },
   enemy: { vol: 0.4, takes: 3 },
   boom: { vol: 0.85, takes: 1 },
   bigBoom: { vol: 1, takes: 1 },
@@ -28,7 +30,7 @@ function record(ctx: AudioContext, name: Blast): AudioBuffer {
 /** Computes the recordings one at a time, so the page never freezes. First one of each, then the other takes. */
 function prepare(ctx: AudioContext): void {
   if (store?.rate === ctx.sampleRate) return;
-  const takes: Record<Blast, AudioBuffer[]> = { rifle: [], spread: [], enemy: [], boom: [], bigBoom: [], reload: [] };
+  const takes: Record<Blast, AudioBuffer[]> = { rifle: [], heavy: [], spread: [], cannon: [], enemy: [], boom: [], bigBoom: [], reload: [] };
   store = { rate: ctx.sampleRate, takes };
   const names = Object.keys(BLASTS) as Blast[];
   const next = (): void => {
@@ -139,6 +141,8 @@ export class Sound {
       case 'kill': tone('triangle', 1200, 1800, 0.12, 0.24); break;
       case 'pickup': tone('sine', 520, 780, 0.1, 0.25); tone('sine', 780, 1100, 0.14, 0.25, 0.08); break;
       case 'roar': tone('sawtooth', 170, 55, 0.75, 0.22); tone('sawtooth', 121, 43, 0.8, 0.2, 0.03); hiss(1300, 0.8, 0.3); break;
+      case 'growl': tone('sawtooth', 120, 62, 0.2, 0.16); hiss(700, 0.2, 0.14); break;
+      case 'dying': tone('sawtooth', 190, 34, 1.5, 0.24); tone('sawtooth', 133, 27, 1.6, 0.2, 0.05); hiss(1000, 1.4, 0.3); break;
       case 'jump': tone('sine', 240, 460, 0.12, 0.12); break;
       case 'bonus': [523, 659, 784].forEach((f, i) => tone('triangle', f, f, 0.16, 0.2, i * 0.07)); break;
       case 'wave': tone('sine', 70, 180, 0.7, 0.6); hiss(500, 0.6, 0.4); break;

@@ -4,6 +4,7 @@ import { PLAYER } from '@sgmo/shared';
 import { BusyButton } from '../../../components/BusyButton';
 import { ConnectionBadge } from '../../../components/ConnectionBadge';
 import { Loader } from '../../../components/Loader';
+import { StageVideo } from '../../../components/StageVideo';
 import { VoiceControl, VoiceMark } from '../../../components/VoiceControl';
 import type { StringKey } from '../../../i18n/strings';
 import type { PlayerView } from '../../../net/view';
@@ -21,7 +22,8 @@ function PlayerCard({ p, vm }: { p: PlayerView; vm: PlayVM }) {
     <section className={`card card-${p.slot}`} data-testid={`hud-${p.slot}`} data-hp={p.hp} data-lives={p.lives} data-weapon={p.weapon}>
       <div className="card-top"><strong>{p.name} <VoiceMark p={p} /></strong><span className="hearts" aria-label={`${t('lives')}: ${p.lives}`}><IonIcon icon={heart} aria-hidden="true" />{p.lives}</span></div>
       <Bar value={p.hp / PLAYER.maxHp} className={p.hp < 30 ? 'hp low' : 'hp'} />
-      <div className="card-bottom"><span>{t(`weapon_${p.weapon}`)} <b data-testid={`ammo-${p.slot}`}>{vm.shoulder && `${p.mag} / `}{p.ammo < 0 ? '∞' : p.ammo}</b>{vm.shoulder && <> · {t('grenades')} <b data-testid={`grenades-${p.slot}`}>{p.grenades}</b></>}</span>{!vm.view!.solo && <ConnectionBadge value={p.connection} latency={p.latency} />}</div>
+      {p.mountHp !== null && <div className="mount-life" data-testid={`mount-hp-${p.slot}`} data-hp={p.mountHp}><span>T-Rex</span><Bar value={p.mountHp} className={p.mountHp < 0.3 ? 'mount low' : 'mount'} /></div>}
+      <div className="card-bottom"><span>{t(`weapon_${p.weapon}`)} <b data-testid={`ammo-${p.slot}`}>{vm.shoulder && !p.riding && `${p.mag} / `}{p.ammo < 0 ? '∞' : p.ammo}</b>{vm.shoulder && <> · {t('grenades')} <b data-testid={`grenades-${p.slot}`}>{p.grenades}</b></>}{p.meat > 0 && <b data-testid={`meat-${p.slot}`}> · {t('meat')}</b>}</span>{!vm.view!.solo && <ConnectionBadge value={p.connection} latency={p.latency} />}</div>
     </section>
   );
 }
@@ -52,6 +54,7 @@ function Notice({ vm }: { vm: PlayVM }) {
   if (mate?.connection === 'DISCONNECTED') return <p className="notice quiet">{t('peerLeft')}</p>;
   if (mate?.status === 'downed') return <p className="notice">{t('rescue')} <b>{mate.timer} s</b></p>;
   if (view.phase === 'playing' && me?.canRide) return <p className="notice quiet ride-hint" data-testid="ride-hint"><b>E</b> {t('ride')}</p>;
+  if (view.phase === 'playing' && me?.needsMeat) return <p className="notice quiet" data-testid="meat-hint">{t('needMeat')}</p>;
   return null;
 }
 
@@ -96,12 +99,15 @@ export function PlayView() {
             <div className="bonuses" aria-live="polite">{vm.bonuses.map((b) => <p key={b.id}>{t(`bonus_${b.key}`)} <b>+{b.points}</b></p>)}</div>
             <Aim vm={vm} />
             <Notice vm={vm} />
-            <IonButton className="exit" fill="clear" color="light" aria-label={t('leave')} onClick={vm.askLeave}><IonIcon slot="icon-only" icon={exitOutline} /></IonButton>
+            <IonButton className={vm.view?.players[0]?.mountHp != null ? 'exit exit-low' : 'exit'} fill="clear" color="light" aria-label={t('leave')} onClick={vm.askLeave}><IonIcon slot="icon-only" icon={exitOutline} /></IonButton>
             <p className="rotate">{t('rotate')}</p>
             <TouchControls vm={vm} />
             <Result vm={vm} />
             {!view.solo && <VoiceControl mate={vm.mate} compact active={vm.visible} disabled={vm.connection !== 'CONNECTED'} />}
           </div>
+        )}
+        {view?.scene && vm.connection === 'CONNECTED' && (
+          <StageVideo key={view.scene} scene={view.scene} left={view.countdown} votes={view.players.filter((p) => p.skip).length} players={view.players.filter((p) => p.connection !== 'DISCONNECTED').length} mine={vm.me?.skip === true} onDone={vm.skip} />
         )}
       </IonContent>
     </IonPage>

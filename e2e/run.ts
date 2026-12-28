@@ -7,6 +7,7 @@ import { mkdirSync } from 'node:fs';
 import jsQR from 'jsqr';
 import { PNG } from 'pngjs';
 import { chromium, type Browser, type BrowserContextOptions, type Page } from 'playwright-core';
+import { startMatch } from './menu.ts';
 
 const scenario = process.argv[2] ?? 'play';
 const PORT = 28000 + ['play', 'network', 'boss', 'invites'].indexOf(scenario);
@@ -22,7 +23,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const server = REMOTE ? null : spawn('node', ['server/dist/index.js'], {
   stdio: ['ignore', 'pipe', 'inherit'],
-  env: { ...process.env, PORT: String(PORT), ...(scenario === 'boss' ? { DEBUG_START_ZONE: '3' } : {}), ...(scenario === 'invites' ? { INVITE_TTL_SECONDS: '12' } : {}),
+  env: { ...process.env, PORT: String(PORT), STORY: 'off', ...(scenario === 'boss' ? { DEBUG_START_ZONE: '3' } : {}), ...(scenario === 'invites' ? { INVITE_TTL_SECONDS: '12' } : {}),
     ...(scenario === 'play' ? { SIMULATE_LATENCY_MS: '80' } : {}) },
 });
 if (server) await new Promise<void>((r) => server.stdout!.on('data', (d: Buffer) => { if (String(d).includes('listening')) r(); }));
@@ -53,7 +54,7 @@ async function scan(p: Page): Promise<string> {
 async function lobby(guestOptions: BrowserContextOptions = phone) {
   const p1 = await open('P1');
   await p1.goto(URL_);
-  await id(p1, 'menu-online').click();
+  await startMatch(p1, 'online');
   const url = await scan(p1);
   const p2 = await open('P2', guestOptions);
   await p2.goto(url);
@@ -254,8 +255,7 @@ try {
     await p1.goto(`${URL_}/options`); await sleep(500); await shot(p1, '5-options');
     await p1.goto(`${URL_}/how-to-play`); await sleep(500); await shot(p1, '6-how');
     await p1.goto(URL_); await sleep(500); await shot(p1, '7-menu');
-    await visible(p1, 'character-gilbertito').click(); await shot(p1, '7b-menu-gilbertito');
-    await id(p1, 'menu-solo').click(); await inGame(p1);
+    await startMatch(p1, 'solo', { character: 'gilbertito' }); await inGame(p1);
     check((await dbg(p1)).players[0].character === 'gilbertito', 'single player starts with the character picked in the menu');
     await sleep(700); await shot(p1, '7c-solo-gilbertito');
     // Back at the menu with a match to recover, on a slow network: nothing else can be started.

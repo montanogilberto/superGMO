@@ -23,7 +23,7 @@ export const PLAYER = {
   jumpVelocity: 11,
   climbSpeed: 2.6,
   maxHp: 100,
-  lives: 3,
+  lives: 5,
 } as const;
 
 /** Respawn / rescue rules. */
@@ -71,13 +71,23 @@ export const NET = {
   idleAfterTicks: 6,
 } as const;
 
-export type WeaponId = 'rifle' | 'spread' | 'laser';
+export type WeaponId = 'rifle' | 'heavy' | 'spread' | 'laser' | 'cannon';
+/** Weapons a player can start with. They never run out; those found in the level replace them for a while. */
+export const LOADOUTS = ['rifle', 'heavy'] as const satisfies readonly WeaponId[];
+export type LoadoutId = (typeof LOADOUTS)[number];
+/** Checks a choice coming from the network. */
+export function loadoutOf(raw: unknown): LoadoutId { return LOADOUTS.find((w) => w === raw) ?? 'rifle'; }
+
 export const WEAPONS: Record<WeaponId, {
   damage: number; cooldown: number; speed: number; ttl: number; pellets: number; arc: number; pierce: boolean; ammo: number;
 }> = {
   rifle: { damage: 10, cooldown: 0.14, speed: 28, ttl: 0.9, pellets: 1, arc: 0, pierce: false, ammo: -1 },
+  // Same damage per second as the rifle, in fewer and harder shots.
+  heavy: { damage: 20, cooldown: 0.28, speed: 32, ttl: 0.9, pellets: 1, arc: 0, pierce: false, ammo: -1 },
   spread: { damage: 9, cooldown: 0.38, speed: 25, ttl: 0.7, pellets: 5, arc: 0.5, pierce: false, ammo: 40 },
   laser: { damage: 24, cooldown: 0.24, speed: 42, ttl: 0.6, pellets: 1, arc: 0, pierce: true, ammo: 60 },
+  // Carried by the T-Rex, for whoever rides it. Its shells also explode (see SHELL).
+  cannon: { damage: 60, cooldown: 0.45, speed: 34, ttl: 0.9, pellets: 1, arc: 0, pierce: false, ammo: -1 },
 };
 
 /** `side`: the classic camera that frames both players. `shoulder`: a camera behind each player, with free aim, sprint and reload. */
@@ -97,7 +107,10 @@ export const MAX_PITCH = 1.3;
 /** `shoulder` mode: hits on the head count more. Machines have no head to aim for. */
 export const HEADSHOT = 2.5;
 
-/** The T-Rex players can ride. It moves with its rider's own physics, only faster and jumping higher. */
+/** Explosion of a cannon shell where it hits: damage at its centre and at its edge, to everyone but whoever took the shell itself. */
+export const SHELL = { blast: 2.4, damage: 40, edgeDamage: 15 } as const;
+
+/** The T-Rex players can ride, once it has been fed. It moves with its rider's own physics, only faster and jumping higher. */
 export const MOUNT = {
   /** Multiplies the rider's ground speed. */
   speedFactor: 1.4,
@@ -106,8 +119,13 @@ export const MOUNT = {
   reach: 2.6,
   /** Climbing on by landing on its back: how close to its centre, and between which heights over its feet. */
   landRadius: 1.1, landFrom: 0.4, landTo: 2.2,
-  /** Rider's muzzle, and how high enemies can hit, from the feet of the T-Rex. */
-  muzzle: 2.05, height: 2.6,
+  /** From the feet of the T-Rex: its cannons, the rider's hand, and how high enemies can hit. */
+  muzzle: 1.5, hand: 2.05, height: 2.6,
+  /** What hits below the saddle hurts the T-Rex; above it, the rider. Enemies that aim from above aim at `riderAim`. */
+  saddle: 1.65, riderAim: 2.1,
+  hp: 250,
+  /** Seconds a dead T-Rex stays on the ground, and that its rider can't be hurt after falling off. */
+  corpse: 5, fallInvulnerable: 1.5,
   /** Seconds before the same player can climb on again, so getting off is not undone at once. */
   cooldown: 0.8,
   /** Getting off: how far to the side, and the small hop. */
@@ -131,27 +149,35 @@ export const GRENADE = {
 /** `shoulder` mode: shots must land where the crosshair is, so they fly much faster. `mag` rounds per magazine, `reload` in seconds. */
 const SHOULDER_WEAPONS: Record<WeaponId, { speed: number; ttl: number; arc: number; mag: number; reload: number }> = {
   rifle: { speed: 140, ttl: 0.4, arc: 0, mag: 30, reload: 1.6 },
+  heavy: { speed: 140, ttl: 0.4, arc: 0, mag: 16, reload: 2 },
   spread: { speed: 110, ttl: 0.22, arc: 0.16, mag: 8, reload: 2.1 },
   laser: { speed: 160, ttl: 0.4, arc: 0, mag: 15, reload: 1.8 },
+  cannon: { speed: 120, ttl: 0.45, arc: 0, mag: 0, reload: 0 },
 };
 export function weaponFor(mode: GameMode, id: WeaponId) {
   return mode === 'shoulder' ? { ...WEAPONS[id], ...SHOULDER_WEAPONS[id] } : { ...WEAPONS[id], mag: 0, reload: 0 };
 }
 
+/** What a player fires with: on a T-Rex, its cannons. */
+export const heldWeapon = (p: { riding: boolean; weapon: string }): WeaponId => p.riding ? 'cannon' : p.weapon as WeaponId;
+
 export type EnemyKind = 'grunt' | 'gunner' | 'drone' | 'generator' | 'boss';
 export const ENEMIES: Record<EnemyKind, { hp: number; radius: number; height: number; speed: number; score: number }> = {
-  grunt: { hp: 30, radius: 0.5, height: 1.7, speed: 3.8, score: 100 },
-  gunner: { hp: 45, radius: 0.5, height: 1.7, speed: 2.6, score: 150 },
+  grunt: { hp: 30, radius: 0.6, height: 1.7, speed: 3.8, score: 100 },
+  gunner: { hp: 45, radius: 0.6, height: 1.7, speed: 2.6, score: 150 },
   drone: { hp: 30, radius: 0.6, height: 0.8, speed: 3.2, score: 150 },
   generator: { hp: 420, radius: 1.3, height: 3, speed: 0, score: 500 },
   boss: { hp: 4800, radius: 2, height: 4.6, speed: 2.2, score: 5000 },
 };
+/** Muzzle of the cannon on the boss's left shoulder while it attacks (client/src/game/monster.ts): in front of its centre, to its left, and above the ground. */
+export const BOSS_CANNON = { forward: 1.55, left: 0.7, height: 3.8 };
 /** Where the head is, for those that have one: from this height up, this far from the centre. */
 export const HEADS: Partial<Record<EnemyKind, { from: number; radius: number }>> = {
-  grunt: { from: 1.34, radius: 0.32 },
-  gunner: { from: 1.34, radius: 0.32 },
+  grunt: { from: 1.25, radius: 0.32 },
+  gunner: { from: 1.25, radius: 0.32 },
 };
 /** Enemy health multiplier when only one player is in the fight. */
 export const SOLO_HP_FACTOR = 0.6;
 
-export type PickupKind = 'health' | 'spread' | 'laser' | 'life';
+/** `meat` tames a T-Rex. Each player carries one piece at most. */
+export type PickupKind = 'health' | 'spread' | 'laser' | 'life' | 'meat';

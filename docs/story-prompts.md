@@ -1,5 +1,8 @@
 # Prompts de la historia
 
+> **Aún no se usa.** Estas escenas son para la campaña de 10 mundos, que todavía no está en el juego: guardar aquí una imagen no la muestra.
+> Los videos que sí se ven antes de cada etapa se graban con `npm run make:videos` (`tools/stage-videos/scenes.ts`).
+
 Una imagen (o clip corto) por escena: 28 en total. El juego ya funciona sin ellas; cada una aparece sola al guardarla.
 
 **Cómo usarlas**

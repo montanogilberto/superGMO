@@ -1,44 +1,90 @@
-import { Bone, Group, MathUtils, MeshStandardMaterial, SkinnedMesh, type Object3D } from 'three';
+import { Bone, BufferAttribute, Group, MathUtils, MeshStandardMaterial, SkinnedMesh, Vector3, type Object3D } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
-import { wrapAngle } from '@sgmo/shared';
+import { wrapAngle, type EnemyKind } from '@sgmo/shared';
 import monsterUrl from '../assets/monster.glb?url';
-import { disposeTree, makeEnemy, softFlasher, type Actor } from './models';
+import smallUrl from '../assets/monster-small.glb?url';
+import { flasher, makeEnemy, softFlasher, type Actor } from './models';
 import { footfall, makeLeg, straighten } from './players';
 
-let loaded: Group | null = null;
+type Kind = Extract<EnemyKind, 'grunt' | 'gunner' | 'boss'>;
+interface Breed {
+  url: string; scale: number; cannon: boolean; lamps: number;
+  /** Purple plates instead of red. */
+  purple?: boolean;
+  /** Half a step, before scaling, and the part of the cycle a foot is on the ground. */
+  stride: number; contact: number;
+}
+const BREEDS: Readonly<Record<Kind, Breed>> = {
+  // Runs at the players and claws them.
+  grunt: { url: smallUrl, scale: 0.42, cannon: false, lamps: 0xffa020, stride: 0.8, contact: 0.45 },
+  // Keeps its distance and shoots.
+  gunner: { url: smallUrl, scale: 0.42, cannon: true, lamps: 0xd070ff, purple: true, stride: 0.7, contact: 0.52 },
+  // The Iron Colossus.
+  boss: { url: monsterUrl, scale: 1, cannon: true, lamps: 0xff4a10, stride: 0.5, contact: 0.62 },
+};
+const loaded: Partial<Record<Kind, Group>> = {};
 
-/** Downloads the boss. If it is missing (network error) the match still starts, with the simple figure in its place. */
-export async function loadBoss(): Promise<void> {
-  if (loaded) return;
-  try {
-    const res = await fetch(monsterUrl, { signal: AbortSignal.timeout(20000) });
+/** Downloads the monsters. If one is missing (network error) the match still starts, with the simple figure in its place. */
+export async function loadMonsters(): Promise<void> {
+  const files = new Map<string, Promise<ArrayBuffer>>();
+  const download = async (url: string) => {
+    const res = await fetch(url, { signal: AbortSignal.timeout(20000) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const { scene } = await new GLTFLoader().parseAsync(await res.arrayBuffer(), '');
-    straighten(scene);
-    loaded = scene;
-  } catch (e) { console.warn('[game] boss model not available, using the simple figure', e); }
+    return res.arrayBuffer();
+  };
+  await Promise.all((Object.keys(BREEDS) as Kind[]).map(async (kind) => {
+    if (loaded[kind]) return;
+    const { url, purple } = BREEDS[kind];
+    try {
+      if (!files.has(url)) files.set(url, download(url));
+      const { scene } = await new GLTFLoader().parseAsync(await files.get(url)!, '');
+      straighten(scene);
+      if (purple) scene.traverse((o) => { if (o instanceof SkinnedMesh) paintPurple(o.geometry.getAttribute('color') as BufferAttribute); });
+      loaded[kind] = scene;
+    } catch (e) { console.warn('[game] monster model not available, using the simple figure', e); }
+  }));
 }
 
-export function makeBoss(): Actor { return loaded ? makeMonster(loaded) : makeEnemy('boss'); }
+/** Only what is red changes; steel, claws and teeth stay. */
+function paintPurple(color: BufferAttribute): void {
+  for (let i = 0; i < color.count; i++) {
+    const [r, g, b] = [color.getX(i), color.getY(i), color.getZ(i)];
+    const red = MathUtils.clamp((r - Math.max(g, b)) / Math.max(r, 1e-4), 0, 1);
+    color.setXYZ(i, MathUtils.lerp(r, r * 0.5, red), MathUtils.lerp(g, g * 1.4, red), MathUtils.lerp(b, r * 1.2, red));
+  }
+}
+
+export function makeFoe(kind: EnemyKind): Actor {
+  const model = loaded[kind as Kind];
+  return model ? makeMonster(model, BREEDS[kind as Kind]) : makeEnemy(kind);
+}
 
 const GLOW = 2;
+/** From the joint of the cannon to the end of its barrel. */
+const MUZZLE = new Vector3(0.79, 0.5, 0);
 
-/** The Iron Colossus (art/rig_monster.py): a horned beast with a cannon on its shoulder. Faces +X, feet at y = 0. */
-function makeMonster(source: Group): Actor {
+/** A horned beast with metal parts (art/rig_monster.py). Faces +X, feet at y = 0. */
+function makeMonster(source: Group, breed: Breed): Actor {
   const root = new Group();
   const body = clone(source);
   root.add(body);
+  body.scale.setScalar(breed.scale);
   // Bright enough to bloom, and left alone by the hit flash.
-  const lamps = new MeshStandardMaterial({ color: 0xff5a1f, emissive: 0xff4a10, emissiveIntensity: GLOW });
+  const lamps = new MeshStandardMaterial({ color: breed.lamps, emissive: breed.lamps, emissiveIntensity: GLOW });
+  const unarmed: SkinnedMesh[] = [];
   body.traverse((o) => {
     if (!(o instanceof SkinnedMesh)) return;
     const { name } = o.material as MeshStandardMaterial;
-    o.material = name === 'Glow' ? lamps : new MeshStandardMaterial({ vertexColors: true, roughness: name === 'Metal' ? 0.45 : 0.8, metalness: name === 'Metal' ? 0.4 : 0 });
-    o.castShadow = name !== 'Glow';
+    if (!breed.cannon && name.startsWith('Cannon')) unarmed.push(o);
+    const glows = name.endsWith('Glow');
+    const steel = name === 'Metal' || name === 'Cannon';
+    o.material = glows ? lamps : new MeshStandardMaterial({ vertexColors: true, roughness: steel ? 0.45 : 0.8, metalness: steel ? 0.4 : 0 });
+    o.castShadow = !glows;
     o.receiveShadow = true;
     o.frustumCulled = false; // its bounds are those of the resting pose
   });
+  for (const o of unarmed) o.removeFromParent();
   const bone = (name: string): Object3D => {
     const b = body.getObjectByName(name);
     if (!(b instanceof Bone)) throw new Error(`monster.glb has no bone ${name}`);
@@ -52,7 +98,9 @@ function makeMonster(source: Group): Actor {
     leg: makeLeg(bone(`${side}UpLeg`), bone(`${side}Leg`), bone(`${side}Foot`), hips.position),
     arm: bone(`${side}Arm`), fore: bone(`${side}ForeArm`), hand: bone(`${side}Hand`),
   }));
-  const flash = softFlasher(root);
+  const flash = breed.scale < 1 ? flasher(root) : softFlasher(root);
+  /** So that a group doesn't breathe in step. */
+  const phase = Math.random() * 10;
   const hipHeight = hips.position.y;
   const hipsX = hips.position.x;
   const cannonX = cannon.position.x;
@@ -65,9 +113,12 @@ function makeMonster(source: Group): Actor {
   return {
     root,
     flash: flash.hit,
-    dispose: () => { disposeTree(root); body.traverse((o) => { if (o instanceof SkinnedMesh) o.skeleton.dispose(); }); },
+    ...(breed.cannon && { muzzle: () => { cannon.updateWorldMatrix(true, false); return cannon.localToWorld(MUZZLE.clone()); } }),
+    // The geometry is shared with the others of its breed.
+    dispose: () => body.traverse((o) => { if (o instanceof SkinnedMesh) { o.skeleton.dispose(); (o.material as MeshStandardMaterial).dispose(); } }),
     animate(p) {
       flash.tick();
+      const time = p.time + phase;
       const dt = last === null ? 0 : MathUtils.clamp(p.time - last, 0, 0.1);
       last = p.time;
       const ease = (speed: number) => 1 - Math.exp(-speed * dt);
@@ -78,7 +129,7 @@ function makeMonster(source: Group): Actor {
         const dz = root.position.z - at.z;
         const speed = Math.hypot(dx, dz) / dt;
         const ahead = Math.cos(wrapAngle(Math.atan2(-dz, dx) - root.rotation.y));
-        velocity += ((speed > 14 ? 0 : speed * ahead) - velocity) * ease(10); // faster than that: it has just appeared
+        velocity += ((speed > 14 ? 0 : (speed * ahead) / breed.scale) - velocity) * ease(10); // faster than that: it has just appeared
       }
       at.x = root.position.x; at.z = root.position.z;
       const walking = p.moving && Math.abs(velocity) > 0.2;
@@ -86,11 +137,10 @@ function makeMonster(source: Group): Actor {
       w.windup += ((p.windup ? 1 : 0) - w.windup) * ease(p.windup ? 7 : 14);
       w.attack += ((p.attack ? 1 : 0) - w.attack) * ease(p.attack ? 18 : 5);
 
-      const contact = 0.62;
-      const stride = 0.5;
+      const { contact, stride } = breed;
       if (walking) cycle = MathUtils.euclideanModulo(cycle + (dt * velocity * contact) / (2 * stride), 1);
       const turn = cycle * Math.PI * 2;
-      const breath = Math.sin(p.time * 1.8);
+      const breath = Math.sin(time * 1.8);
       const sway = Math.sin(turn) * w.move;
 
       // Winding up it rears back; attacking it throws its weight forwards.
@@ -99,8 +149,8 @@ function makeMonster(source: Group): Actor {
       hips.rotation.y = sway * 0.1;
       const lean = 0.24 * w.windup - 0.2 * w.attack - 0.04 * w.move + breath * 0.015;
       spine.rotation.set(sway * 0.05, -sway * 0.16, lean);
-      const shake = p.windup ? Math.sin(p.time * 38) * 0.02 * w.windup : 0;
-      head.rotation.set(0, Math.sin(p.time * 0.9) * 0.14 * (1 - w.windup) + sway * 0.06 + shake, -lean * 0.7 + 0.08 * w.windup);
+      const shake = p.windup ? Math.sin(time * 38) * 0.02 * w.windup : 0;
+      head.rotation.set(0, Math.sin(time * 0.9) * 0.14 * (1 - w.windup) + sway * 0.06 + shake, -lean * 0.7 + 0.08 * w.windup);
       // The model's mouth is wide open: it only roars that wide when it attacks.
       jaw.rotation.z = 0.24 * (1 - Math.max(w.windup, w.attack)) + breath * 0.03 - 0.1 * w.attack;
 
@@ -114,11 +164,11 @@ function makeMonster(source: Group): Actor {
       });
 
       // The wave travels down the tail.
-      tail.forEach((t, i) => { t.rotation.y = Math.sin(p.time * 1.7 - i * 0.7) * 0.09 + Math.sin(turn - i * 0.6) * 0.09 * w.move; t.rotation.z = Math.sin(p.time * 1.1 - i * 0.5) * 0.02 - (i === 0 ? lean * 0.3 : 0); });
+      tail.forEach((t, i) => { t.rotation.y = Math.sin(time * 1.7 - i * 0.7) * 0.09 + Math.sin(turn - i * 0.6) * 0.09 * w.move; t.rotation.z = Math.sin(time * 1.1 - i * 0.5) * 0.02 - (i === 0 ? lean * 0.3 : 0); });
 
-      cannon.position.x = cannonX - 0.14 * w.attack * (0.5 + 0.5 * Math.sin(p.time * 18));
-      cannon.rotation.z = -lean * 0.8;
-      lamps.emissiveIntensity = GLOW * (1 + 0.12 * Math.sin(p.time * 4) + w.windup * (1.1 + 0.5 * Math.sin(p.time * 40)) + w.attack * 0.6);
+      cannon.position.x = cannonX - 0.14 * w.attack * (0.5 + 0.5 * Math.sin(time * 18));
+      cannon.rotation.z = -lean * 0.8 - 0.25 * w.attack; // down at the players
+      if (!flash.lit) lamps.emissiveIntensity = GLOW * (1 + 0.12 * Math.sin(time * 4) + w.windup * (1.1 + 0.5 * Math.sin(time * 40)) + w.attack * 0.6);
     },
   };
 }

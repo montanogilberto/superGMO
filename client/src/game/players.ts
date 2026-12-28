@@ -1,8 +1,9 @@
-import { Bone, DoubleSide, Group, MathUtils, MeshStandardMaterial, Quaternion, SkinnedMesh, Vector3, type Object3D } from 'three';
+import { Bone, DoubleSide, Group, MathUtils, Mesh, MeshStandardMaterial, Quaternion, SkinnedMesh, Vector3, type Object3D } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { CHARACTERS, wrapAngle, type CharacterId } from '@sgmo/shared';
 import gilbertitoUrl from '../assets/gilbertito-boy.glb?url';
+import heavyUrl from '../assets/heavy-rifle.glb?url';
 import soldierUrl from '../assets/soldier.glb?url';
 import { SLOT_COLORS, disposeTree, flasher, humanoid, makeRifle, type Actor } from './models';
 
@@ -27,11 +28,14 @@ const PRONE_RIFLE = new Vector3(0.16, 0.62, 0.1);
 const PRONE_ARCH = 0.3;
 const PRONE_BELLY = 0.15;
 const PRONE_BACK = 1.25;
+/** Wrists on the heavy rifle, from its origin. The rifle's own are part of each Build. */
+const HEAVY_GRIPS = { right: new Vector3(-0.14, -0.1, 0.04), left: new Vector3(0.1, -0.09, -0.04) };
+let heavy: Group | null = null;
 const loaded: Partial<Record<CharacterId, Group>> = {};
 
 /** Downloads the character models. If one is missing (network error) the match still starts, with the simple figure in its place. */
 export async function loadPlayers(): Promise<void> {
-  await Promise.all(CHARACTERS.map(async (id) => {
+  await Promise.all([loadHeavy(), ...CHARACTERS.map(async (id) => {
     if (loaded[id]) return;
     try {
       const res = await fetch(BUILDS[id].url, { signal: AbortSignal.timeout(15000) });
@@ -40,7 +44,29 @@ export async function loadPlayers(): Promise<void> {
       straighten(scene);
       loaded[id] = scene;
     } catch (e) { console.warn('[game] character model not available, using the simple figure', e); }
-  }));
+  })]);
+}
+
+async function loadHeavy(): Promise<void> {
+  if (heavy) return;
+  try {
+    const res = await fetch(heavyUrl, { signal: AbortSignal.timeout(15000) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    heavy = (await new GLTFLoader().parseAsync(await res.arrayBuffer(), '')).scene;
+  } catch (e) { console.warn('[game] heavy rifle model not available, using the simple rifle', e); }
+}
+
+/** The heavy rifle (art/build_heavy_rifle.py), with its coil in the player's colour. */
+function makeHeavy(color: number): Group {
+  if (!heavy) return makeRifle(color);
+  const gun = heavy.clone();
+  gun.traverse((o) => {
+    if (!(o instanceof Mesh)) return;
+    const team = (o.material as MeshStandardMaterial).name === 'Team';
+    o.material = team ? new MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.5, roughness: 0.5 }) : new MeshStandardMaterial({ vertexColors: true, metalness: 0.35, roughness: 0.5 });
+    o.castShadow = true;
+  });
+  return gun;
 }
 
 /** `slot` gives the vest colour, so two players with the same character can still be told apart. */
@@ -101,10 +127,15 @@ function makeSoldier(source: Group, build: Build, color: number): Actor {
   const legs = (['Left', 'Right'] as const).map((side) => makeLeg(bone(`${side}UpLeg`), bone(`${side}Leg`), bone(`${side}Foot`), hips.position));
 
   // The rifle hangs from the torso and both hands hold it.
-  const rifle = makeRifle(color);
+  const rifle = new Group();
   rifle.position.set(...build.rifle);
   torso.add(rifle);
+  const plainGun = makeRifle(color);
+  const heavyGun = makeHeavy(color);
+  heavyGun.visible = false;
+  rifle.add(plainGun, heavyGun);
   const arms = ([['Right', build.wristR, [-0.3, -1, 0.7]], ['Left', build.wristL, [-0.2, -0.6, -1]]] as const).map(([side, wrist, elbow]) => ({
+    heavyGrip: side === 'Right' ? HEAVY_GRIPS.right : HEAVY_GRIPS.left,
     upper: bone(`${side}Arm`), fore: bone(`${side}ForeArm`), hand: bone(`${side}Hand`), grip: new Vector3(...wrist).sub(rifle.position), elbow: new Vector3(...elbow),
   }));
   const wrist = new Vector3();
@@ -117,7 +148,7 @@ function makeSoldier(source: Group, build: Build, color: number): Actor {
     rifle.position.lerpVectors(carried, PRONE_RIFLE, prone);
     rifle.rotation.z = tilt;
     arms.forEach((a, i) => {
-      wrist.copy(a.grip).applyQuaternion(rifle.quaternion).add(rifle.position);
+      wrist.copy(heavyGun.visible ? a.heavyGrip : a.grip).applyQuaternion(rifle.quaternion).add(rifle.position);
       const side = i === 0 ? 1 : -1;
       if (climb > 0) wrist.lerp(rung.set(0.34, 0.5 + 0.17 * beat * side, 0.17 * side), climb);
       reach(a.upper, a.fore, a.hand, wrist, a.elbow);
@@ -153,6 +184,8 @@ function makeSoldier(source: Group, build: Build, color: number): Actor {
     dispose: () => { disposeTree(root); body.traverse((o) => { if (o instanceof SkinnedMesh) { o.skeleton.dispose(); (o.material as MeshStandardMaterial).map?.dispose(); } }); },
     animate(p) {
       flash.tick();
+      heavyGun.visible = p.weapon === 'heavy';
+      plainGun.visible = !heavyGun.visible;
       const aim = root.rotation.y; // set by the engine; the body takes a moment to follow
       const first = last === null;
       const dt = first ? 0 : Math.min(0.1, Math.max(0, p.time - last!));

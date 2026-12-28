@@ -5,6 +5,7 @@
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { chromium, type Page } from 'playwright-core';
+import { prepareMatch, startMatch } from './menu.ts';
 
 const PORT = 28010;
 const REMOTE = process.env.E2E_URL?.replace(/\/$/, '');
@@ -14,7 +15,7 @@ mkdirSync(OUT, { recursive: true });
 const check = (ok: boolean, what: string) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}`); if (!ok) process.exitCode = 1; };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-const server = REMOTE ? null : spawn('node', ['server/dist/index.js'], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, PORT: String(PORT) } });
+const server = REMOTE ? null : spawn('node', ['server/dist/index.js'], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, PORT: String(PORT), STORY: 'off' } });
 if (server) await new Promise<void>((r) => server.stdout!.on('data', (d: Buffer) => { if (String(d).includes('listening')) r(); }));
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
 const errors: string[] = [];
@@ -36,9 +37,9 @@ const playing = (p: Page) => p.waitForFunction(() => (window as any).sgmo?.()?.p
 async function enter(phone: boolean): Promise<Page> {
   const p = await open(phone);
   await p.goto(URL_);
-  await p.getByTestId('mode-shoulder').click();
+  await prepareMatch(p, 'solo', { mode: 'shoulder' });
   await shot(p, phone ? 'phone-0-menu' : '0-menu');
-  await p.getByTestId('menu-solo').click();
+  await p.getByTestId('wizard-start').click();
   await playing(p);
   return p;
 }
@@ -194,8 +195,7 @@ async function together(): Promise<void> {
   const on = (p: Page, t: string) => p.locator(`.ion-page:not(.ion-page-hidden) [data-testid="${t}"]`);
   const [host, guest] = [await open(false), await open(false)];
   await host.goto(URL_);
-  await host.getByTestId('mode-shoulder').click();
-  await host.getByTestId('menu-online').click();
+  await startMatch(host, 'online', { mode: 'shoulder' });
   const code = await host.getByTestId('invite-code').innerText();
   await guest.goto(`${URL_}/join`);
   await guest.locator('[data-testid="code-input"] input').fill(code);

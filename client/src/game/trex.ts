@@ -1,7 +1,8 @@
-import { Bone, Group, MathUtils, MeshStandardMaterial, SkinnedMesh } from 'three';
+import { Bone, BoxGeometry, BufferAttribute, type BufferGeometry, Color, CylinderGeometry, Group, MathUtils, Mesh, MeshStandardMaterial, SkinnedMesh, TorusGeometry, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
-import { wrapAngle } from '@sgmo/shared';
+import { MOUNT, wrapAngle } from '@sgmo/shared';
 import trexUrl from '../assets/trex.glb?url';
 import { disposeTree, flasher, humanoid, type Actor } from './models';
 import { footfall, makeLeg, straighten } from './players';
@@ -16,6 +17,67 @@ const STRAIGHT = -0.2;
 export interface Trex extends Actor {
   /** Height of the saddle over its feet in the last frame. */
   seat(): number;
+  /** Fires the next cannon: kicks it back and returns where the shell comes out, in the world. */
+  fire(): Vector3;
+}
+
+/** How far each cannon is to the side, and its muzzle in front of the pivot. */
+const CANNON = { side: 0.56, reach: 1.25 };
+
+/** A big cannon on each flank, joined by a frame over the back. Each is one mesh, so it costs one draw. */
+function makeCannons(): { root: Group; aim(pitch: number, dt: number): void; fire(): Vector3 } {
+  const paint = (g: BufferGeometry, hex: number, x: number, y: number, z: number, lying = false) => {
+    if (lying) g.rotateZ(-Math.PI / 2);
+    g.translate(x, y, z);
+    const c = new Color(hex);
+    const n = g.getAttribute('position').count;
+    g.setAttribute('color', new BufferAttribute(new Float32Array(Array.from({ length: n }, () => [c.r, c.g, c.b]).flat()), 3));
+    return g;
+  };
+  const [steel, dark, brass] = [0x59636b, 0x22282c, 0xc8923a];
+  const material = new MeshStandardMaterial({ vertexColors: true, metalness: 0.55, roughness: 0.42 });
+  const solid = (parts: BufferGeometry[]) => { const m = new Mesh(mergeGeometries(parts), material); parts.forEach((g) => g.dispose()); m.castShadow = true; m.receiveShadow = true; return m; };
+  const root = new Group();
+  root.position.y = MOUNT.muzzle;
+  root.add(solid([
+    paint(new BoxGeometry(0.16, 0.1, CANNON.side * 2), dark, -0.42, 0.16, 0),
+    paint(new BoxGeometry(0.16, 0.24, 0.1), dark, -0.42, 0.06, CANNON.side - 0.06), paint(new BoxGeometry(0.16, 0.24, 0.1), dark, -0.42, 0.06, 0.06 - CANNON.side),
+  ]));
+  const guns = [CANNON.side, -CANNON.side].map((side) => {
+    const ring = (x: number, r: number, tube: number, hex: number) => { const g = new TorusGeometry(r, tube, 8, 20); g.rotateY(Math.PI / 2); return paint(g, hex, x, 0, 0); };
+    const gun = solid([
+      paint(new CylinderGeometry(0.19, 0.19, 0.62, 16), steel, -0.3, 0, 0, true), // breech
+      paint(new CylinderGeometry(0.11, 0.14, 1.2, 16), steel, 0.5, 0, 0, true), // barrel
+      paint(new CylinderGeometry(0.17, 0.17, 0.24, 16), dark, 1.12, 0, 0, true), // muzzle brake
+      paint(new CylinderGeometry(0.1, 0.1, 0.02, 16), 0x050505, 1.245, 0, 0, true), // bore
+      paint(new BoxGeometry(0.34, 0.3, 0.16), dark, -0.3, -0.2, 0), // shells
+      ring(0.02, 0.19, 0.028, brass), ring(-0.58, 0.17, 0.03, brass), ring(1.0, 0.165, 0.022, brass),
+    ]);
+    gun.position.z = side;
+    root.add(gun);
+    return { gun, kick: 0 };
+  });
+  let next = 0;
+  let tilt = 0;
+  return {
+    root,
+    aim(pitch, dt) {
+      tilt += (pitch - tilt) * (1 - Math.exp(-16 * dt));
+      for (const g of guns) {
+        g.kick *= Math.exp(-9 * dt);
+        g.gun.rotation.z = tilt;
+        g.gun.position.x = -g.kick * Math.cos(tilt); g.gun.position.y = -g.kick * Math.sin(tilt);
+      }
+    },
+    fire() {
+      const g = guns[next]!;
+      next = 1 - next;
+      root.updateWorldMatrix(true, true);
+      const at = g.gun.localToWorld(new Vector3(CANNON.reach + g.kick, 0, 0));
+      g.kick = 0.3;
+      return at;
+    },
+  };
 }
 
 let loaded: Group | null = null;
@@ -36,11 +98,17 @@ export async function loadTrex(): Promise<void> {
 export function makeTrex(): Trex {
   if (!loaded) {
     const figure = humanoid({ suit: 0x35592b, vest: 0x6e9440, skin: 0x6e9440, accent: 0x7a4322, gun: false, bulk: 1.6 });
-    return { ...figure, seat: () => SEAT };
+    const cannons = makeCannons();
+    figure.root.add(cannons.root);
+    return { ...figure, seat: () => SEAT, fire: cannons.fire };
   }
   const root = new Group();
   const body = clone(loaded);
-  root.add(body);
+  /** Everything that falls over when it dies. */
+  const whole = new Group();
+  const cannons = makeCannons();
+  whole.add(body, cannons.root);
+  root.add(whole);
   body.traverse((o) => {
     if (!(o instanceof SkinnedMesh)) return;
     const { name, color } = o.material as MeshStandardMaterial;
@@ -66,10 +134,12 @@ export function makeTrex(): Trex {
   let sweep = 0;
   let seat = SEAT;
   const w = { move: 0, air: 0 };
+  let fallen = 0;
   return {
     root,
     flash: flash.hit,
     seat: () => seat,
+    fire: cannons.fire,
     dispose: () => { disposeTree(root); body.traverse((o) => { if (o instanceof SkinnedMesh) o.skeleton.dispose(); }); },
     animate(p) {
       flash.tick();
@@ -103,13 +173,21 @@ export function makeTrex(): Trex {
       if (walking) cycle = (cycle + (dt * speed * contact) / (2 * reachOut)) % 1;
       const run = MathUtils.clamp((speed - 3) / 6, 0, 1) * w.move;
       const beat = cycle * Math.PI * 2;
-      const breath = Math.sin(p.time * 1.7);
+      const breath = p.down ? 0 : Math.sin(p.time * 1.7);
+
+      // Dying, it goes over on its side, faster and faster, and stays there.
+      fallen = p.down ? Math.min(1, fallen + dt / 0.7) : 0;
+      const over = fallen * fallen;
+      whole.rotation.x = over * 1.45;
+      whole.position.y = over * 0.42;
+      cannons.aim(p.down ? 0 : p.pitch ?? 0, dt);
 
       const lift = Math.cos(beat * 2) * 0.035 * w.move + breath * 0.008 * (1 - w.move) - 0.05 * run;
       hips.position.y = hipHeight + lift;
       const tip = -0.05 * run + Math.sin(beat * 2) * 0.02 * w.move + 0.1 * w.air;
       hips.rotation.set(Math.sin(beat) * 0.035 * w.move, 0, tip);
       seat = SEAT + lift;
+      cannons.root.position.y = MOUNT.muzzle + lift;
 
       const travel = wrapAngle(Math.atan2(-velocity.z, velocity.x) - heading);
       legs.forEach((leg, i) => {
@@ -124,7 +202,7 @@ export function makeTrex(): Trex {
       });
 
       // Standing, it looks around; running, the head stays level and the tail balances it.
-      const look = (Math.sin(p.time * 0.5) * 0.28 + Math.sin(p.time * 1.13) * 0.1) * (1 - w.move);
+      const look = (Math.sin(p.time * 0.5) * 0.28 + Math.sin(p.time * 1.13) * 0.1) * (1 - w.move) * (1 - fallen);
       neck.rotation.set(0, STRAIGHT + look * 0.5 + sweep * 0.6, breath * 0.02 - Math.sin(beat * 2 + 0.6) * 0.04 * w.move - 0.06 * run);
       head.rotation.set(0, STRAIGHT + look * 0.6 + sweep * 0.5, -tip - neck.rotation.z * 0.7 + breath * 0.015);
       tail.forEach((t, i) => {

@@ -1,10 +1,10 @@
-"""Slims, paints and rigs the boss (the Colossus), and exports it for the game.
+"""Slims, paints and rigs the monster, and exports it for the game: the boss (the Colossus) and a light copy for the small ones that come in groups.
 
-blender -b --factory-startup --python-exit-code 1 --python art/rig_monster.py -- <monster.3mf> client/src/assets/monster.glb art/monster.blend
+blender -b --factory-startup --python-exit-code 1 --python art/rig_monster.py -- <monster.3mf> client/src/assets/monster.glb client/src/assets/monster-small.glb art/monster.blend
 
 The 3MF is 8 loose grey parts with 5 million triangles, facing -Y, 134 units tall. The result is one skinned mesh facing +X, 4.6 units tall,
-with three materials: "Hide" and "Metal" (vertex colours) and "Glow" (eyes, cannon and cheek lamps, lit by the game).
-Reading the 3MF is slow. Pass a fourth path ending in .npz to keep the slimmed skin there and reuse it while changing colours or bones.
+with materials "Hide" and "Metal" (vertex colours) and "Glow" (eyes and cheek lamps, lit by the game). "Cannon" and "CannonGlow" are apart so the game can leave the cannon out.
+Reading the 3MF is slow. Pass a fifth path ending in .npz to keep the slimmed skin there and reuse it while changing colours or bones.
 """
 import os
 import re
@@ -17,11 +17,12 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 
-source, glb, blend, *rest = sys.argv[sys.argv.index('--') + 1:]
+source, glb, small, blend, *rest = sys.argv[sys.argv.index('--') + 1:]
 cache = rest[0] if rest else None
 SCALE = 4.6 / 134.3
 CENTRE = (-1, -10)
 TRIANGLES = 45000
+SMALL_TRIANGLES = 8000
 
 
 def place(p):
@@ -295,12 +296,12 @@ bpy.data.objects.remove(edges)
 for _ in range(3):  # softens the step between a limb and the body
     weight = (weight + around(weight)) / 2
 
-HIDE_FACE, METAL_FACE, GLOW_FACE = 0, 1, 2
-verts, faces, colours, weights, kinds = [p], [tris], [colour], [weight], [np.where(metal[tris].sum(1) >= 2, METAL_FACE, HIDE_FACE)]
+HIDE_FACE, METAL_FACE, GLOW_FACE, CANNON_FACE, CANNON_GLOW_FACE = range(5)
+verts, faces, colours, weights, kinds = [p], [tris], [colour], [weight], [np.where((part[tris] == len(PARTS) - 1).all(1), CANNON_FACE, np.where(metal[tris].sum(1) >= 2, METAL_FACE, HIDE_FACE))]
 
 
 # ---- lamps: glowing balls half sunk in the skin.
-def ball(centre, radius, bone):
+def ball(centre, radius, bone, kind=GLOW_FACE):
     rows, cols = 9, 14
     v, f = [], []
     for i in range(rows):
@@ -315,7 +316,7 @@ def ball(centre, radius, bone):
     verts.append(np.array(v))
     colours.append(np.ones((len(v), 3)))
     weights.append(np.tile(np.eye(len(BONES))[list(BONES).index(bone)], (len(v), 1)))
-    kinds.append(np.full(len(f), GLOW_FACE))
+    kinds.append(np.full(len(f), kind))
 
 
 tree = BVHTree.FromPolygons(p.tolist(), tris.tolist())
@@ -325,20 +326,20 @@ for y, z, radius, sunk, bone in ((-64.3, 97.3, 1.7, 0.8, 'Head'), (-52.5, 96.5, 
         hit = tree.ray_cast(Vector((-1 + side * 16, y, z)), Vector((-side, 0, 0)), 16)[0]
         assert hit, f'no skin at {y}, {z}'
         ball((hit.x - side * sunk, y, z), radius, bone)
-ball((19.15, -32.5, 126.6), 2.4, 'Cannon')
+ball((19.15, -32.5, 126.6), 2.4, 'Cannon', CANNON_GLOW_FACE)
 
 # ---- build one mesh
 p = np.concatenate(verts)
 monster = make('Monster', np.array([place(q) for q in p]), np.concatenate(faces))
 mesh = monster.data
 flags = np.concatenate(kinds)
-for name, rough, metallic in (('Hide', 0.8, 0), ('Metal', 0.45, 0.5), ('Glow', 0.4, 0)):
+for name, rough, metallic in (('Hide', 0.8, 0), ('Metal', 0.45, 0.5), ('Glow', 0.4, 0), ('Cannon', 0.45, 0.5), ('CannonGlow', 0.4, 0)):
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     b = m.node_tree.nodes['Principled BSDF']
     b.inputs['Roughness'].default_value = rough
     b.inputs['Metallic'].default_value = metallic
-    if name == 'Glow':
+    if name.endswith('Glow'):
         b.inputs['Base Color'].default_value = (*linear(0xFF5A1F), 1)
         b.inputs['Emission Color'].default_value = (*linear(0xFF4A10), 1)
         b.inputs['Emission Strength'].default_value = 1
@@ -375,6 +376,16 @@ monster.parent = rig
 monster.modifiers.new('Rig', 'ARMATURE').object = rig
 
 bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(blend), compress=True)
-bpy.ops.export_scene.gltf(filepath=os.path.abspath(glb), export_format='GLB', export_normals=True, export_texcoords=False,
-                          export_vertex_color='ACTIVE', export_animations=False, export_yup=True)
+
+
+def export(path):
+    bpy.ops.export_scene.gltf(filepath=os.path.abspath(path), export_format='GLB', export_normals=True, export_texcoords=False,
+                              export_vertex_color='ACTIVE', export_animations=False, export_yup=True, export_apply=True)
+
+
+export(glb)
+light = monster.modifiers.new('Light', 'DECIMATE')
+light.ratio = SMALL_TRIANGLES / len(mesh.polygons)
+monster.modifiers.move(1, 0)  # before the bones
+export(small)
 print(f'OK {len(p)} vertices, {len(mesh.polygons)} of {len(flags)} triangles, {len(BONES)} bones, metal {metal.mean():.0%}')

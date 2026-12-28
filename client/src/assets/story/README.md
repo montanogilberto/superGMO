@@ -5,3 +5,5 @@ Imágenes o clips de las cinemáticas. El nombre de cada archivo es el de su esc
 ```bash
 ffmpeg -i ORIGINAL.mp4 -vf scale=1280:-2 -c:v libx264 -preset slow -crf 24 -pix_fmt yuv420p -g 60 -c:a aac -b:a 128k -movflags +faststart opening.mp4
 ```
+
+Los demás `.mp4` son los videos de cada etapa: se graban con `npm run make:videos`, y sus diálogos están en `tools/stage-videos/scenes.ts`.
