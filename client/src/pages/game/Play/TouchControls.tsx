@@ -1,17 +1,11 @@
 import { IonButton } from '@ionic/react';
 import { useEffect, useRef, type PointerEvent } from 'react';
 import type { PlayVM } from './PlayLogic';
+import { Stick } from './Stick';
 
-const RADIUS = 52;
-
-/** Pushing the stick this far past its rim, forwards, sprints. */
-const SPRINT_PUSH = 1.25;
-
-/** Virtual stick and buttons; each finger is tracked separately. Shown only on touch screens (CSS). */
+/** Virtual sticks and buttons; each finger is tracked separately. Shown only on touch screens (CSS). */
 export function TouchControls({ vm }: { vm: PlayVM }) {
   const { t } = vm;
-  const knob = useRef<HTMLDivElement>(null);
-  const finger = useRef<{ id: number; x: number; y: number } | null>(null);
 
   // Inside an Ionic button the browser takes a sliding finger for scrolling and cancels it. React's own touch listeners can't prevent that.
   const pads = useRef<HTMLDivElement>(null);
@@ -22,25 +16,6 @@ export function TouchControls({ vm }: { vm: PlayVM }) {
     return () => el?.removeEventListener('touchstart', keep);
   }, []);
 
-  const place = (x: number, y: number) => { knob.current?.style.setProperty('--x', `${x}px`); knob.current?.style.setProperty('--y', `${y}px`); };
-  const down = (e: PointerEvent<HTMLDivElement>) => {
-    const r = e.currentTarget.getBoundingClientRect();
-    finger.current = { id: e.pointerId, x: r.left + r.width / 2, y: r.top + r.height / 2 };
-    e.currentTarget.setPointerCapture(e.pointerId);
-    move(e);
-  };
-  const move = (e: PointerEvent<HTMLDivElement>) => {
-    const f = finger.current;
-    if (!f || f.id !== e.pointerId) return;
-    let x = (e.clientX - f.x) / RADIUS;
-    let y = (e.clientY - f.y) / RADIUS;
-    const len = Math.hypot(x, y);
-    const sprint = len > SPRINT_PUSH && y < -0.7 * len;
-    if (len > 1) { x /= len; y /= len; }
-    place(x * RADIUS, y * RADIUS);
-    vm.steer(len < 0.18 ? 0 : x, len < 0.18 ? 0 : y, sprint);
-  };
-  const up = () => { finger.current = null; place(0, 0); vm.steer(0, 0, false); };
   /** Third-person mode: the finger that fires can also aim. */
   const aiming = useRef<{ id: number; x: number; y: number } | null>(null);
   const aimWhileFiring = (e: PointerEvent) => {
@@ -53,8 +28,9 @@ export function TouchControls({ vm }: { vm: PlayVM }) {
     onPointerUp: () => vm.press(key, false), onPointerCancel: () => vm.press(key, false), onPointerLeave: () => vm.press(key, false),
   });
   return (
-    <div className="touch">
-      <div className="stick" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}><div className="knob" ref={knob} /></div>
+    <div className={vm.shoulder ? 'touch touch-shoulder' : 'touch'}>
+      <Stick className="stick" radius={52} onMove={vm.steer} />
+      {vm.shoulder && <Stick className="look" radius={42} onMove={vm.lookAround} />}
       <div className="pads" ref={pads}>
         {vm.shoulder && <IonButton className="pad pad-reload" fill="outline" {...hold('reload')}>{t('reload')}</IonButton>}
         {vm.shoulder && <IonButton className="pad pad-grenade" fill="outline" disabled={!vm.me?.grenades} {...hold('grenade')}>{t('grenade')}</IonButton>}

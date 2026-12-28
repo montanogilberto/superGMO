@@ -832,7 +832,7 @@ export class GameSim {
       this.pickupTtl.set(key, ttl);
       let taken = ttl <= 0;
       for (const p of this.state.players.values()) {
-        if (taken || p.status !== 'alive' || Math.hypot(p.x - item.x, p.z - item.z) > 1.1 || Math.abs(p.y - item.y) > 1.2) continue;
+        if (taken || p.status !== 'alive' || Math.hypot(p.x - item.x, p.z - item.z) > (item.kind === 'meat' ? MOUNT.meatReach : 1.1) || Math.abs(p.y - item.y) > 1.2) continue;
         if (item.kind === 'health') {
           if (p.hp >= PLAYER.maxHp) continue;
           p.hp = Math.min(PLAYER.maxHp, p.hp + 40);

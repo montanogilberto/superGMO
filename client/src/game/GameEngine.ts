@@ -6,6 +6,7 @@ import { muzzleHeight,
 import type { settings as Settings } from '../utils/settings';
 import { loadSky } from './bakedSky';
 import { CameraRig } from './camera';
+import { Heading } from './Heading';
 import { ContactSpots } from './contact';
 import { Effects } from './effects';
 import { Glow, installGlowMask } from './Glow';
@@ -60,6 +61,7 @@ export class GameEngine {
   private readonly rig = new CameraRig(this.camera);
   /** Only in `shoulder` mode. */
   private readonly shoulder: ShoulderRig | null;
+  private readonly heading = new Heading();
   /** Enemies as drawn in the last frame. */
   private targets: Target[] = [];
   /** Inputs whose shot or reload the server has not confirmed yet: the ammunition shown by the state doesn't count them. */
@@ -267,7 +269,7 @@ export class GameEngine {
   }
 
   private syncWeapon(p: PlayerState): void {
-    if (!this.lookReady) { this.lookReady = true; this.input.look.yaw = p.facing; } // also after reloading the page
+    if (!this.lookReady) { this.lookReady = true; this.input.look.yaw = p.facing; this.heading.reset(p.facing); } // also after reloading the page
     this.unconfirmedShots = this.unconfirmedShots.filter((seq) => seq > p.lastSeq);
     if (p.reload > 0 && !this.reloading) this.sound.play('reload');
     this.reloading = p.reload > 0;
@@ -366,6 +368,7 @@ export class GameEngine {
       this.acc += dt;
       while (this.acc >= DT) { this.acc -= DT; this.tick(s, me); }
     } else if (this.wasControlling) { this.acc = 0; this.predictor.settle(); }
+    if (!controlling) this.input.forget();
     this.wasControlling = controlling;
     if (me && me.status !== 'alive') this.input.getUp(); // comes back on his feet
     if (me?.riding) this.input.getUp(); // nor lies down on getting off
@@ -377,16 +380,20 @@ export class GameEngine {
   /** One fixed step of the local player: read input, predict it, send it. */
   private tick(s: GameState, me: PlayerState): void {
     const i = this.input.read();
+    this.input.taken();
     const p = this.predictor.now;
     const seq = this.predictor.nextSeq();
     let wire: InputWire;
     if (this.shoulder) {
       const { yaw } = this.input.look;
       const aim = this.shoulder.aim(p, muzzleHeight({ crouch: i.crouch && p.grounded, prone: i.prone && p.grounded, riding: p.riding }), this.input.look, this.targets);
+      // The stick and the keys are relative to the view: up is where the player looks.
+      const mx = -i.mz * Math.cos(yaw) - i.mx * Math.sin(yaw);
+      const mz = -i.mz * Math.sin(yaw) + i.mx * Math.cos(yaw);
+      const facing = this.heading.next(aim.yaw, Math.hypot(mx, mz) > 0.1 ? Math.atan2(mz, mx) : null, i.fire || i.grenade, DT);
       wire = encodeInput({
-        // The stick and the keys are relative to the view: up is where the player looks.
-        seq, mx: -i.mz * Math.cos(yaw) - i.mx * Math.sin(yaw), mz: -i.mz * Math.sin(yaw) + i.mx * Math.cos(yaw),
-        jump: i.jump, crouch: i.crouch, fire: i.fire, aim: aim.yaw, pitch: aim.pitch, sprint: i.sprint, reload: i.reload, grenade: i.grenade, prone: i.prone, ride: i.ride,
+        seq, mx, mz,
+        jump: i.jump, crouch: i.crouch, fire: i.fire, aim: facing, pitch: aim.pitch, sprint: i.sprint, reload: i.reload, grenade: i.grenade, prone: i.prone, ride: i.ride,
       });
     } else {
       const aim = i.fire ? (i.mouseAim ? this.mouseAim(p.x, p.z) : this.autoAim(s, p.x, p.z)) : null;
@@ -473,6 +480,9 @@ export class GameEngine {
     const paused = s.phase === 'story' || s.phase === 'suspended' || s.phase === 'resuming' || !this.link.online();
     const tick = this.clock.tickAt(now) - (NET.interpolationMs / 1000) * TICK_RATE;
     const framed: { x: number; z: number }[] = [];
+    if (controlling) this.input.glide(dt);
+    const heading = this.heading.draw(dt);
+    const lean = this.input.look.pitch * this.heading.lean;
     /** Who the shoulder camera follows: me or, once I am out, my teammate. */
     let subject: Subject | null = null as Subject | null;
 
@@ -482,7 +492,7 @@ export class GameEngine {
       if (!node) return;
       const mine = key === this.link.sessionId;
       const pred = this.predictor.now;
-      const pose = mine ? { ...this.predictor.sample(this.wasControlling ? this.acc / DT : 1, dt), facing: this.shoulder && this.wasControlling ? this.input.look.yaw : pred.facing } : node.track.sample(tick);
+      const pose = mine ? { ...this.predictor.sample(this.wasControlling ? this.acc / DT : 1, dt), facing: this.shoulder && this.wasControlling ? heading : pred.facing } : node.track.sample(tick);
       if (!pose) return;
       const gone = p.status === 'respawning' || p.status === 'out';
       const { root } = node.actor;
@@ -498,9 +508,9 @@ export class GameEngine {
       root.rotation.y = -pose.facing;
       const airborne = mine ? !pred.grounded : !p.grounded;
       const moving = mine && this.wasControlling ? Math.abs(this.input.read().mx) + Math.abs(this.input.read().mz) > 0.1 : p.moving;
-      const mount = stance.riding ? this.drawMount(s, p.slot, pose, dt, { moving: moving && !paused, airborne, time, pitch: mine && this.shoulder ? this.input.look.pitch : 0 }) : null;
+      const mount = stance.riding ? this.drawMount(s, p.slot, pose, dt, { moving: moving && !paused, airborne, time, pitch: mine && this.shoulder ? lean : 0 }) : null;
       if (mount) { root.position.set(mount.actor.root.position.x, mount.actor.root.position.y, mount.actor.root.position.z); mount.actor.root.visible = root.visible; }
-      node.actor.animate({ saddle: mount?.actor.seat(), moving: moving && !paused, crouch: stance.crouch, prone: stance.prone, climbing: stance.climbing, airborne: !mount && airborne && p.status === 'alive', down: p.status === 'downed', windup: false, attack: false, time, pitch: mine && this.shoulder ? this.input.look.pitch : 0, weapon: p.weapon as WeaponId });
+      node.actor.animate({ saddle: mount?.actor.seat(), moving: moving && !paused, crouch: stance.crouch, prone: stance.prone, climbing: stance.climbing, airborne: !mount && airborne && p.status === 'alive', down: p.status === 'downed', windup: false, attack: false, time, pitch: mine && this.shoulder ? lean : 0, weapon: p.weapon as WeaponId });
       node.marker.root.position.set(pose.x, Math.max(0, pose.y), pose.z);
       node.marker.arrow.position.y = (p.status === 'downed' || stance.prone ? 1.3 : mount ? 3.75 : 2.35) + Math.sin(time * 4) * 0.07;
       node.marker.revive.visible = p.status === 'downed';
@@ -581,7 +591,7 @@ export class GameEngine {
     const head = (key: string) => { const v = this.players.get(key)?.actor.root.getObjectByName('Head')?.getWorldPosition(new Vector3()); return v && { height: v.y, ...screen(v.x, v.y, v.z) }; };
     return {
       tick: s.tick, phase: s.phase, mode: this.mode, level: this.level.id, look: { ...this.input.look }, sprint: this.sprint, mag: this.me()?.mag, reload: this.me()?.reload, grenades: this.me()?.grenades, flying: this.grenades.size, me: { x: this.predictor.now.x, z: this.predictor.now.z, y: this.predictor.now.y, pending: this.predictor.unacknowledged },
-      players: [...s.players.entries()].map(([key, p]) => ({ key, slot: p.slot, character: p.character, x: p.x, y: p.y, z: p.z, hp: p.hp, status: p.status, crouch: p.crouch, prone: p.prone, riding: p.riding, meat: p.meat, climbing: p.climbing, screen: screen(p.x, p.y + 1, p.z), head: head(key) })),
+      players: [...s.players.entries()].map(([key, p]) => ({ key, slot: p.slot, character: p.character, facing: p.facing, x: p.x, y: p.y, z: p.z, hp: p.hp, status: p.status, crouch: p.crouch, prone: p.prone, riding: p.riding, meat: p.meat, climbing: p.climbing, screen: screen(p.x, p.y + 1, p.z), head: head(key) })),
       mounts: [...s.mounts.entries()].map(([key, m]) => ({ key, rider: m.rider, hp: m.hp, tame: m.tame, x: m.x, y: m.y, z: m.z, drawn: this.mounts.get(key)?.actor.root.position.toArray() })),
       enemies: [...s.enemies.entries()].map(([key, e]) => ({ key, kind: e.kind, x: e.x, y: e.y, z: e.z, hp: e.hp, screen: screen(e.x, e.y + ENEMIES[e.kind as EnemyKind].height * 0.55, e.z), anim: e.anim })), score: s.score, zone: s.zone,
       bossScreen: [...s.enemies.values()].filter((e) => e.kind === 'boss').map((e) => screen(e.x, 2, e.z))[0],

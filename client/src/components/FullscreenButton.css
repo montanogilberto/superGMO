@@ -1,0 +1,9 @@
+.fullscreen { position: absolute; margin: 0; pointer-events: auto; top: calc(8px + var(--ion-safe-area-top, 0px)); right: calc(8px + var(--ion-safe-area-right, 0px)); }
+/* Over a video the right corner belongs to the skip button. */
+.opening .fullscreen { right: auto; left: calc(8px + var(--ion-safe-area-left, 0px)); }
+.hud .fullscreen { top: calc(92px + var(--ion-safe-area-top, 0px)); right: calc(6px + var(--ion-safe-area-right, 0px)); }
+/* The card above is taller while it shows the life of a T-Rex. */
+.hud .fullscreen-low { margin-top: 20px; }
+/* Above the touch pads. */
+@media (max-width: 700px) { .hud .fullscreen { top: auto; bottom: calc(215px + var(--ion-safe-area-bottom, 0px)); } }
+@media (max-height: 430px) { .hud .fullscreen { top: 72px; bottom: auto; } }

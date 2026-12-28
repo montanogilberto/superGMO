@@ -5,6 +5,7 @@ import posterUrl from '../assets/story/opening-poster.jpg';
 import videoUrl from '../assets/story/opening.mp4';
 import { useT } from '../i18n/useT';
 import { settings } from '../utils/settings';
+import { FullscreenButton } from './FullscreenButton';
 import './Opening.css';
 
 interface Props { /** Start at once: the player has just asked for it. */ autoStart: boolean; onDone: () => void; onError: () => void }
@@ -47,6 +48,7 @@ export function Opening({ autoStart, onDone, onError }: Props) {
       {/* A phone pauses the video when the player leaves the browser: the button lets them continue. */}
       <video ref={video} src={videoUrl} poster={posterUrl} preload="metadata" playsInline onClick={() => { if (state === 'idle' && !leaving) play(); }}
         onPlaying={() => setState('playing')} onWaiting={() => setState('loading')} onPause={() => setState('idle')} onEnded={finish} onError={onError} />
+      <FullscreenButton />
       <IonButton className="opening-skip" size="small" fill="clear" disabled={leaving} onClick={finish} data-testid="opening-skip">{t('skipOpening')}<IonIcon slot="end" icon={playSkipForward} aria-hidden="true" /></IonButton>
       {state === 'loading' && !leaving && <div className="opening-loading" role="status"><IonSpinner name="crescent" color="primary" /><p>{t('loading')}</p></div>}
       {state === 'idle' && !leaving && <IonButton className="opening-start" size="large" onClick={play} data-testid="opening-start"><IonIcon slot="start" icon={playIcon} aria-hidden="true" />{t('playOpening')}</IonButton>}

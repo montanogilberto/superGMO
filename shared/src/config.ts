@@ -124,6 +124,8 @@ export const MOUNT = {
   /** What hits below the saddle hurts the T-Rex; above it, the rider. Enemies that aim from above aim at `riderAim`. */
   saddle: 1.65, riderAim: 2.1,
   hp: 250,
+  /** How close a player gets its meat: enough to take it from beside the crate it is on. */
+  meatReach: 1.8,
   /** Seconds a dead T-Rex stays on the ground, and that its rider can't be hurt after falling off. */
   corpse: 5, fallInvulnerable: 1.5,
   /** Seconds before the same player can climb on again, so getting off is not undone at once. */

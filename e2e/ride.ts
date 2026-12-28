@@ -96,12 +96,13 @@ async function side() {
   check((await rider(p)).riding, 'once tame, it needs no more meat');
   const a = await dbg(p);
   await p.keyboard.down('KeyD'); await sleep(300); await shot(p, 'side-4-running');
-  await p.keyboard.press('Space', { delay: 80 }); await sleep(500);
+  await p.keyboard.press('Space', { delay: 80 }); await sleep(200);
   await p.keyboard.up('KeyD');
   const b = await dbg(p);
   check(b.me.x > a.me.x + 4, `it runs (${(b.me.x - a.me.x).toFixed(1)} units)`);
   await sleep(300);
-  await goTo(p, SIDE, 51, -5);
+  // Before the enemies come: which of them the cannons killed would decide whether the T-Rex dies later.
+  await goTo(p, SIDE, 46, -4.5);
   await p.keyboard.down('KeyJ'); await sleep(120); await shot(p, 'side-5-cannon'); await sleep(700); await shot(p, 'side-6-cannon'); await p.keyboard.up('KeyJ');
   check(await p.getByTestId('hud-0').getAttribute('data-weapon') === 'cannon', 'the weapon shown is its cannons');
   const c = await dbg(p);
