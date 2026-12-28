@@ -51,6 +51,6 @@ export interface Level {
   zones: Zone[];
   hazards: Hazard[];
   strike: Strike | null;
-  /** Where each T-Rex waits, `ahead` of where the players start. There is one per player. */
-  mounts: { ahead: number; z: number }[];
+  /** Where each T-Rex waits, in pairs: a player alone finds only the first of each pair. */
+  mounts: { x: number; z: number }[];
 }

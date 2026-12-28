@@ -28,7 +28,7 @@ export interface LevelSpec {
   /** How many of each hazard, and seconds between strikes. */
   pools?: number; pushes?: number; pulses?: number; strikeEvery?: number;
   /** Hand-made parts, in place of the generated ones. */
-  custom?: Pick<Level, 'length' | 'boxes' | 'zones'>;
+  custom?: Pick<Level, 'length' | 'boxes' | 'zones' | 'mounts'>;
 }
 
 export interface WorldSpec {
@@ -42,7 +42,8 @@ export interface WorldSpec {
   hazards: { pool?: Template<'pool'>; push?: Template<'push'>; pulse?: Template<'pulse'>; strike?: Omit<Strike, 'every'> };
   levels: LevelSpec[];
   reward: Partial<Perks>;
-  mounts?: Level['mounts'];
+  /** A pair of T-Rex waits after the first zone, which has the meat to tame them. */
+  trex?: boolean;
 }
 
 export interface World {
@@ -136,6 +137,8 @@ export function defineWorld(w: WorldSpec): World {
   const levels = w.levels.map((spec, i): Level => {
     const rand = seededRandom(spec.seed);
     const zones = spec.custom?.zones ?? layZones(spec, w.enemies);
+    const mounts = spec.custom?.mounts ?? (w.trex ? [-4.5, 4.5].map((z) => ({ x: zones[0]!.gateX + 3, z })) : []);
+    if (w.trex && !spec.custom) zones[0]!.pickups.push(...[-3, 3].map((z): Zone['pickups'][number] => ({ kind: 'meat', x: zones[0]!.triggerX + 11, z })));
     const length = spec.custom?.length ?? zones.at(-1)!.gateX + 3;
     const boxes = spec.custom?.boxes ?? layBoxes(rand, zones, length);
     const base = { length, halfWidth: 7, boxes, zones };
@@ -143,7 +146,7 @@ export function defineWorld(w: WorldSpec): World {
     if ((zones.at(-1)!.id === 'boss') !== (i === LEVELS_PER_WORLD - 1)) fail('the boss belongs at the end of the last level, and only there');
     const { strike } = w.hazards;
     return {
-      ...base, id: `${w.id}-${i + 1}`, spawnX: 3, gravity: w.gravity ?? 1, threat: w.threat + i * 0.03, mounts: w.mounts ?? [],
+      ...base, id: `${w.id}-${i + 1}`, spawnX: 3, gravity: w.gravity ?? 1, threat: w.threat + i * 0.03, mounts,
       hazards: layHazards(rand, w, spec, base), strike: strike && spec.strikeEvery ? { ...strike, every: spec.strikeEvery } : null,
     };
   });

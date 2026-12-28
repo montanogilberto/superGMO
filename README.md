@@ -34,13 +34,14 @@ Abre `http://localhost:5174`. Para probar con un teléfono en la misma red, abre
 | `npx tsx e2e/shoulder.ts` | Chrome juega el modo en tercera persona: apuntar, correr, recargar y partida de dos. Requiere `npm run build` |
 | `npx tsx e2e/worlds.ts` | Abre los 10 mundos y sus jefes en Chrome y los fotografía. Con `previews` renueva las imágenes del menú |
 | `npx tsx e2e/story.ts` | Recorre la historia en Chrome: prólogo, omitir entre los dos, radio y presentación del último jefe |
-| `npx tsx e2e/ride.ts` | Monta al T-Rex en Chrome: modo clásico, tercera persona y teléfono. Requiere `npm run build` |
+| `npx tsx e2e/ride.ts` | Doma al T-Rex con carne, lo monta, dispara sus cañones y lo ve morir, en Chrome: modo clásico, tercera persona y teléfono. Requiere `npm run build` |
 | `npx tsx e2e/training.ts` | Chrome completa el entrenamiento militar: correr, trepar y pelear |
 | `npx tsx e2e/opening.ts` | Cinemática inicial: empezar, omitir, volver a verla y no estorbar a los invitados |
 | `npx tsx e2e/weapons.ts` | Elegir arma en el menú y en la sala, y jugar con ella. Requiere `npm run build` |
 | `npx tsx e2e/videos.ts` | Videos de cada etapa en Chrome: se reproducen, se omiten entre los dos y continúan la partida. Requiere `npm run build` |
 | `npm run make:videos` | Vuelve a grabar los videos de las etapas con el motor del juego. Diálogos y cámaras en `tools/stage-videos/scenes.ts`. Requiere Chrome y ffmpeg, en macOS |
 | `npm run make:videos:sound` | Cambia solo el sonido de esos videos (voces, música y efectos), sin volver a grabar la imagen. Para usar voces propias: `tools/stage-videos/voices/README.md` |
+| `npx tsx e2e/buttons.ts` | Pulsa los demás botones: opciones, cómo jugar, invitación, sala de dos, controles táctiles, salir y jugar de nuevo. Requiere `npm run build` |
 | `npx tsx e2e/voice.ts` | Dos ventanas de Chrome conectan el chat de voz con micrófonos simulados. Requiere `npm run build` |
 | `npm run e2e -- play` | Dos ventanas de Chrome juegan de verdad. Escenarios: `play`, `network`, `boss`, `invites`, `campaign`. Requiere `npm run build` y Google Chrome |
 

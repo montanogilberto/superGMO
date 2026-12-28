@@ -1,4 +1,4 @@
-import { DT, PLAYER, moveHorizontal, type Brain, type EnemyDef, type EnemyState, type PlayerState } from '@sgmo/shared';
+import { DT, MOUNT, PLAYER, moveHorizontal, type Brain, type EnemyDef, type EnemyState, type PlayerState } from '@sgmo/shared';
 import { bossBrain } from './boss.ts';
 import type { GameSim } from './GameSim.ts';
 
@@ -15,7 +15,7 @@ export interface Target { p: PlayerState; key: string; dist: number; dx: number;
 export interface Turn { sim: GameSim; e: EnemyState; key: string; meta: EnemyMeta; def: EnemyDef; target: Target }
 
 /** Where those who shoot from above aim on a player's body: lying down is no shelter from them. */
-export const aimedHeight = (p: PlayerState): number => (p.prone ? PLAYER.proneHeight / 2 : 0.8);
+export const aimedHeight = (p: PlayerState): number => (p.riding ? MOUNT.riderAim : p.prone ? PLAYER.proneHeight / 2 : 0.8);
 
 const DASH_SPEED = 13;
 

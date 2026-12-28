@@ -5,7 +5,7 @@ import { SLOT_COLORS } from './models';
 import { Sprites } from './sprites';
 
 type Shot = Extract<Fx, { t: 'shot' }>;
-interface Tracer { id: number | null; x: number; y: number; z: number; vx: number; vy: number; vz: number; ttl: number; owner: number; size: number; born: number; /** Drawn this far from its path, less and less as it ages. */ age: number; offX: number; offY: number; offZ: number }
+interface Tracer { id: number | null; x: number; y: number; z: number; vx: number; vy: number; vz: number; ttl: number; owner: number; wide: number; size: number; born: number; /** Drawn this far from its path, less and less as it ages. */ age: number; offX: number; offY: number; offZ: number }
 interface Bit { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; max: number; size: number; color: Color }
 interface Blast { mesh: Mesh; age: number; dur: number; from: number; to: number }
 /** Fire or smoke. `wait`: seconds before it shows. */
@@ -61,7 +61,7 @@ export class Effects {
   }
 
   /** Draws the local player's shot at once; `confirmShot` later ties it to the server's projectile. */
-  predictShot(s: Omit<Shot, 't' | 'id'>): void { this.addTracer({ ...s, t: 'shot', id: -1 }, null); }
+  predictShot(s: Omit<Shot, 't' | 'id'>, from?: { x: number; y: number; z: number }): void { this.addTracer({ ...s, t: 'shot', id: -1 }, null, from); }
 
   confirmShot(s: Shot): void {
     const t = this.tracers.find((x) => x.id === null && x.owner === s.owner);
@@ -73,11 +73,12 @@ export class Effects {
     if (this.tracers.length >= MAX_TRACERS) this.tracers.shift();
     this.tracers.push({
       id, x: s.x, y: s.y, z: s.z, vx: s.vx, vy: s.vy, vz: s.vz, ttl: s.ttl, born: performance.now(),
-      owner: s.owner, size: s.w === 'laser' ? 2.2 : s.w === 'enemy' ? 0.32 : 0.8,
+      owner: s.owner, wide: s.w === 'cannon' ? 0.62 : 0.3, size: s.w === 'laser' ? 2.2 : s.w === 'cannon' ? 1.3 : s.w === 'enemy' ? 0.32 : 0.8,
       age: 0, offX: from.x - s.x, offY: from.y - s.y, offZ: from.z - s.z,
     });
     this.burst(from.x, from.y, from.z, 3, 2.5, 0xfff0b0, 0.1);
-    this.spot(from.x, from.y, from.z, 0.06, 0.4, MUZZLE);
+    this.spot(from.x, from.y, from.z, s.w === 'cannon' ? 0.1 : 0.06, s.w === 'cannon' ? 1.1 : 0.4, MUZZLE);
+    if (s.w === 'cannon') for (let i = Math.round(3 * this.fire); i > 0; i--) this.puff(from.x, from.y, from.z, 0.7, true);
   }
 
   endShot(id: number, x: number, y: number, z: number, hit: 'enemy' | 'player' | 'wall'): void {
@@ -148,7 +149,7 @@ export class Effects {
       const off = Math.max(0, 1 - t.age / JOIN) ** 2;
       if (t.owner < 0) { this.light.put(t.x + t.offX * off, t.y + t.offY * off, t.z + t.offZ * off, 0.5, ENEMY_SHOT, 1, -0.4); continue; }
       const k = t.size / 2 / Math.hypot(t.vx, t.vy, t.vz);
-      this.light.put(t.x, t.y, t.z, 0.3, SHOT[t.owner]!, 1, -0.24, t.vx * k, t.vy * k, t.vz * k);
+      this.light.put(t.x + t.offX * off, t.y + t.offY * off, t.z + t.offZ * off, t.wide, SHOT[t.owner]!, 1, -0.24, t.vx * k, t.vy * k, t.vz * k);
     }
     this.bits = this.bits.filter((b) => (b.life -= dt) > 0);
     for (const b of this.bits) {

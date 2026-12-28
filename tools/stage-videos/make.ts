@@ -46,9 +46,19 @@ try {
     }, campaignToken({ world: 'jungle', level: 5 }));
     // The free camera needs the third-person jungle, which has trees on both sides.
     await page.route('**/api/rooms', (r) => r.continue({ postData: JSON.stringify({ ...r.request().postDataJSON(), name: 'Cine', mode: 'shoulder', training: scene.level === 'bootcamp' }) }));
-    await page.goto(`http://localhost:${PORT}`);
-    await startMatch(page, 'solo');
-    await page.waitForFunction(() => 'sgmoEngine' in window, null, { timeout: 60_000 });
+    // The game uses simple figures when a model takes too long to load, which a busy computer can cause: never film those.
+    let missing = '';
+    page.on('console', (m) => { if (m.text().includes('model not available')) missing = m.text(); });
+    for (let attempt = 1; ; attempt++) {
+      missing = '';
+      await page.goto(`http://localhost:${PORT}`);
+      await page.evaluate(() => sessionStorage.clear());
+      await page.reload();
+      await startMatch(page, 'solo');
+      await page.waitForFunction(() => 'sgmoEngine' in window, null, { timeout: 60_000 });
+      if (!missing) break;
+      if (attempt === 3) throw new Error(`${scene.id}: ${missing}`);
+    }
     await page.addScriptTag({ content: director });
     const frames = await page.evaluate((id) => (window as any).film(id) as number, scene.id);
     const shoot = async (i: number) => Buffer.from((await page.evaluate((n) => (window as any).frame(n) as string, i)).split(',')[1]!, 'base64');

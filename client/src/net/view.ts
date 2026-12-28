@@ -1,10 +1,10 @@
-import { ENEMIES, MOUNT, TICK_RATE, characterOf, loadoutOf, playedLevel, weaponFor, type CharacterId, type Connection, type GameMode, type GameState, type LoadoutId, type Phase, type PlayerStatus, type SceneId, type VoiceState, type WeaponId, type WorldId, type Zone } from '@sgmo/shared';
+import { ENEMIES, MOUNT, TICK_RATE, characterOf, heldWeapon, loadoutOf, playedLevel, weaponFor, type CharacterId, type Connection, type GameMode, type GameState, type LoadoutId, type Phase, type PlayerStatus, type SceneId, type VoiceState, type WeaponId, type WorldId, type Zone } from '@sgmo/shared';
 
 export interface PlayerView {
   /** Voice chat. */
   voice: VoiceState;
   slot: number; name: string; character: CharacterId; loadout: LoadoutId; me: boolean; host: boolean; ready: boolean; skip: boolean; connection: Connection; latency: number;
-  status: PlayerStatus; prone: boolean; riding: boolean; /** A free T-Rex is within reach. */ canRide: boolean; hp: number; lives: number; weapon: WeaponId; ammo: number; mag: number; grenades: number; /** 0..1 while reloading, otherwise null. */ reload: number | null; timer: number; revive: number; kills: number;
+  status: PlayerStatus; prone: boolean; riding: boolean; /** A free T-Rex is within reach. */ canRide: boolean; /** The T-Rex within reach has to be fed first, and this player carries no meat. */ needsMeat: boolean; meat: number; /** 0..1: life of the T-Rex this player rides, or null. */ mountHp: number | null; hp: number; lives: number; weapon: WeaponId; ammo: number; mag: number; grenades: number; /** 0..1 while reloading, otherwise null. */ reload: number | null; timer: number; revive: number; kills: number;
 }
 /** What React shows. Rounded, so it changes a few times per second instead of 30. */
 export interface GameView {
@@ -13,20 +13,29 @@ export interface GameView {
   /** Scene on screen, and its line. */ scene: SceneId | null; line: number; countdown: number; bossHp: number | null; players: PlayerView[];
 }
 
-/** The same reach the server checks when the button is pressed. */
-function freeMountNear(s: GameState, p: { x: number; y: number; z: number }): boolean {
-  for (const m of s.mounts.values()) if (m.rider < 0 && m.x >= s.minX && m.x <= s.maxX && Math.hypot(m.x - p.x, m.z - p.z) < MOUNT.reach && Math.abs(m.y - p.y) <= MOUNT.landTo) return true;
+/** The same reach the server checks when the button is pressed. `fed`: only those this player can ride now. */
+function freeMountNear(s: GameState, p: { x: number; y: number; z: number; meat: number }, fed: boolean): boolean {
+  for (const m of s.mounts.values()) if (m.rider < 0 && m.hp > 0 && (!fed || m.tame || p.meat > 0) && m.x >= s.minX && m.x <= s.maxX && Math.hypot(m.x - p.x, m.z - p.z) < MOUNT.reach && Math.abs(m.y - p.y) <= MOUNT.landTo) return true;
   return false;
+}
+
+function mountHp(s: GameState, slot: number): number | null {
+  for (const m of s.mounts.values()) if (m.rider === slot) return Math.round((m.hp / MOUNT.hp) * 100) / 100;
+  return null;
 }
 
 export function toView(s: GameState, me: string, meConnection: Connection): GameView {
   const players: PlayerView[] = [];
-  s.players.forEach((p, key) => players.push({
+  s.players.forEach((p, key) => {
+    const canMount = p.status === 'alive' && !p.riding;
+    const canRide = canMount && freeMountNear(s, p, true);
+    players.push({
     voice: p.voice as VoiceState, slot: p.slot, name: p.name, character: characterOf(p.character, p.slot), loadout: loadoutOf(p.loadout), me: key === me, host: p.host, ready: p.ready, skip: p.skip, connection: key === me ? meConnection : p.connection as Connection,
-    latency: Math.round(p.latency / 10) * 10, status: p.status as PlayerStatus, prone: p.prone, riding: p.riding, canRide: p.status === 'alive' && !p.riding && freeMountNear(s, p), hp: p.hp, lives: p.lives, weapon: p.weapon as WeaponId, ammo: p.ammo, mag: p.mag, grenades: p.grenades,
-    reload: p.reload > 0 ? Math.round((1 - p.reload / weaponFor(s.mode as GameMode, p.weapon as WeaponId).reload) * 10) / 10 : null,
+    latency: Math.round(p.latency / 10) * 10, status: p.status as PlayerStatus, prone: p.prone, riding: p.riding, canRide, needsMeat: canMount && !canRide && freeMountNear(s, p, false), meat: p.meat, mountHp: p.riding ? mountHp(s, p.slot) : null, hp: p.hp, lives: p.lives, weapon: heldWeapon(p), ammo: p.riding ? -1 : p.ammo, mag: p.mag, grenades: p.grenades,
+    reload: p.reload > 0 && !p.riding ? Math.round((1 - p.reload / weaponFor(s.mode as GameMode, p.weapon as WeaponId).reload) * 10) / 10 : null,
     timer: Math.ceil(p.timer), revive: Math.round(p.revive * 10) / 10, kills: p.kills,
-  }));
+    });
+  });
   players.sort((a, b) => a.slot - b.slot);
   let bossHp: number | null = null;
   s.enemies.forEach((e) => { if (ENEMIES[e.kind]?.brain === 'boss') bossHp = Math.round((e.hp / e.maxHp) * 100) / 100; });

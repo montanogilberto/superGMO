@@ -36,7 +36,8 @@ async function open(o: BrowserContextOptions = {}): Promise<Page> {
   const p = await ctx.newPage();
   p.setDefaultTimeout(12_000);
   p.on('pageerror', (e) => errors.push(e.message));
-  p.on('console', (m) => { if ((m.type() === 'error' && !/Failed to load/.test(m.text())) || m.text().includes('[voice]')) errors.push(m.text()); });
+  // This script cuts the network on purpose: the retries that fail meanwhile are expected.
+  p.on('console', (m) => { if ((m.type() === 'error' && !/Failed to load|ERR_INTERNET_DISCONNECTED/.test(m.text())) || m.text().includes('[voice]')) errors.push(m.text()); });
   return p;
 }
 const see = (p: Page, t: string) => p.locator(`.ion-page:not(.ion-page-hidden) [data-testid="${t}"]`);
