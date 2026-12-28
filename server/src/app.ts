@@ -4,16 +4,17 @@ import { join } from 'node:path';
 import express, { type Request, type Response } from 'express';
 import { Server, matchMaker } from '@colyseus/core';
 import { WebSocketTransport } from '@colyseus/ws-transport';
-import { MAX_PLAYERS, type ApiErrorCode } from '@sgmo/shared';
+import { MAX_PLAYERS, emptyProgress, levelUnlocked, parseMission, type ApiErrorCode, type Progress } from '@sgmo/shared';
 import type { GameEnv } from './env.ts';
 import { TicketVerifier, type Account } from './identity.ts';
 import { InviteError, InviteService } from './InviteService.ts';
+import { ProgressVault } from './ProgressVault.ts';
 import { rateLimit } from './rateLimit.ts';
 import { RoomQuota, visitorKey } from './RoomQuota.ts';
 import { CoopRoom } from './rooms/CoopRoom.ts';
 
 const HTTP_STATUS: Partial<Record<ApiErrorCode, number>> = {
-  BAD_REQUEST: 400, AUTH_REQUIRED: 401, AUTH_INVALID: 401, INVITE_INVALID: 404, INVITE_EXPIRED: 410, INVITE_USED: 409, INVITE_CANCELLED: 410, ROOM_FULL: 409, ROOM_GONE: 410, SERVER_BUSY: 503, TOO_MANY_ROOMS: 429,
+  BAD_REQUEST: 400, AUTH_REQUIRED: 401, AUTH_INVALID: 401, LEVEL_LOCKED: 403, PROGRESS_INVALID: 409, INVITE_INVALID: 404, INVITE_EXPIRED: 410, INVITE_USED: 409, INVITE_CANCELLED: 410, ROOM_FULL: 409, ROOM_GONE: 410, SERVER_BUSY: 503, TOO_MANY_ROOMS: 429,
 };
 const fail = (res: Response, code: ApiErrorCode) => { res.status(HTTP_STATUS[code] ?? 500).json({ error: code }); };
 
@@ -22,7 +23,8 @@ export interface AppOptions { env: GameEnv; /** Folder with the built client; sk
 export function createApp({ env, clientDir, trustProxy = 0, latencyMs = 0 }: AppOptions): Server {
   const invites = new InviteService();
   const quota = new RoomQuota();
-  CoopRoom.deps = { env, invites, quota };
+  const vault = new ProgressVault(env.progressSecret);
+  CoopRoom.deps = { env, invites, quota, vault };
   const tickets = env.ticketPublicKey ? new TicketVerifier(env.ticketPublicKey) : null;
 
   /** Who is calling: a verified account, null for a guest, or an error code. */
@@ -34,6 +36,9 @@ export function createApp({ env, clientDir, trustProxy = 0, latencyMs = 0 }: App
     }
     return env.allowGuests ? { account: null } : { error: 'AUTH_REQUIRED' };
   };
+
+  /** Campaign progress the browser kept: a new player's when there is none, null when it was altered or signed by another server. */
+  const readProgress = (token: unknown, account: Account | null): Progress | null => (token === undefined || token === null ? emptyProgress() : vault.open(token, account?.userId ?? null));
 
   // Rooms are only reachable through the two endpoints below. Colyseus' own create/join/joinById
   // routes stay closed; `reconnect` is needed by the client SDK and requires a reconnection token.
@@ -58,9 +63,14 @@ export function createApp({ env, clientDir, trustProxy = 0, latencyMs = 0 }: App
         try {
           const rooms = await matchMaker.query({ name: 'coop' });
           if (rooms.length >= env.maxRooms) return fail(res, 'SERVER_BUSY');
-          const body = (req.body ?? {}) as { name?: unknown; solo?: unknown; mode?: unknown; character?: unknown };
+          const body = (req.body ?? {}) as { name?: unknown; solo?: unknown; mode?: unknown; character?: unknown; progress?: unknown; mission?: unknown };
+          const progress = readProgress(body.progress, who.account);
+          if (!progress) return fail(res, 'PROGRESS_INVALID');
+          const mission = body.mission === undefined ? null : parseMission(body.mission);
+          if (body.mission !== undefined && !mission) return fail(res, 'BAD_REQUEST');
+          if (mission && !levelUnlocked(progress, mission)) return fail(res, 'LEVEL_LOCKED');
           const seat = await quota.open(visitorKey(req.ip), env.maxRoomsPerIp,
-            () => matchMaker.create('coop', { solo: body.solo === true, mode: body.mode === 'shoulder' ? 'shoulder' : 'side', name: body.name, character: body.character, account: who.account }));
+            () => matchMaker.create('coop', { solo: body.solo === true, mode: body.mode === 'shoulder' ? 'shoulder' : 'side', name: body.name, character: body.character, account: who.account, progress, mission }));
           if (!seat) return fail(res, 'TOO_MANY_ROOMS');
           res.status(201).json(seat);
         } catch (e) {
@@ -72,8 +82,10 @@ export function createApp({ env, clientDir, trustProxy = 0, latencyMs = 0 }: App
       app.post('/api/invites/redeem', rateLimit(env.redeemLimit), express.json({ limit: '2kb' }), async (req, res) => {
         const who = identify(req);
         if ('error' in who) return fail(res, who.error);
-        const { invite, name, character } = (req.body ?? {}) as { invite?: unknown; name?: unknown; character?: unknown };
+        const { invite, name, character, progress: token } = (req.body ?? {}) as { invite?: unknown; name?: unknown; character?: unknown; progress?: unknown };
         if (typeof invite !== 'string' || invite.length < 6 || invite.length > 100) return fail(res, 'BAD_REQUEST');
+        const progress = readProgress(token, who.account);
+        if (!progress) return fail(res, 'PROGRESS_INVALID');
         let grant: string | null = null;
         try {
           const claim = invites.claim(invite);
@@ -81,7 +93,7 @@ export function createApp({ env, clientDir, trustProxy = 0, latencyMs = 0 }: App
           const room = await matchMaker.getRoomById(claim.roomId);
           if (!room) throw new InviteError('ROOM_GONE');
           if (room.clients >= MAX_PLAYERS) throw new InviteError('ROOM_FULL');
-          res.json(await matchMaker.joinById(claim.roomId, { grant, name, character, account: who.account }));
+          res.json(await matchMaker.joinById(claim.roomId, { grant, name, character, account: who.account, progress }));
         } catch (e) {
           if (grant) invites.release(grant);
           if (e instanceof InviteError) return fail(res, e.code);

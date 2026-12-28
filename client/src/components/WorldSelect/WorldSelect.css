@@ -1,0 +1,68 @@
+.ws { flex: 1; min-height: 0; display: grid; grid-template-rows: minmax(150px, 1fr) auto auto; gap: 10px; width: 100%; max-width: 1100px; margin: 0 auto; }
+.ws button { font: inherit; color: inherit; }
+.ws button:focus-visible { outline: 3px solid var(--ion-color-primary); outline-offset: 2px; }
+.ws-stage { position: relative; min-width: 0; min-height: 0; overflow: hidden; border-radius: var(--app-radius-lg); touch-action: pan-y; cursor: grab; }
+.ws-stage canvas { position: absolute; inset: 0; display: block; touch-action: pan-y; }
+.ws-loading { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; color: var(--app-muted); }
+.ws-flat { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.ws-arrow { position: absolute; z-index: 1; top: 50%; transform: translateY(-50%); width: 48px; height: 48px; border-radius: 50%; border: 1px solid var(--app-line); background: #0b1a12c7; display: grid; place-items: center; font-size: 24px; cursor: pointer; }
+.ws-arrow:disabled { opacity: 0.3; cursor: default; }
+.ws-prev { left: 6px; }
+.ws-next { right: 6px; }
+.ws-rank { position: absolute; z-index: 1; top: 8px; right: 12px; margin: 0; color: var(--app-muted); font-weight: 600; pointer-events: none; }
+.ws-rank b { color: var(--ion-color-primary); }
+.ws-detail { background: var(--app-panel); border: 1px solid var(--app-line); border-radius: var(--app-radius-lg); padding: 12px 16px; display: grid; gap: 8px; min-width: 0; }
+.ws-detail header { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+.ws-detail h2 { margin: 0; font-family: var(--app-font-display); font-weight: 400; font-size: 32px; line-height: 1; }
+.ws-stars { display: inline-flex; gap: 1px; color: var(--ion-color-primary); }
+.ws-tag { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; font-weight: 700; color: var(--ion-color-success); font-variant-numeric: tabular-nums; }
+.ws-tag.is-locked { color: var(--app-muted); }
+.ws-levels { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.ws-levels button { display: grid; justify-items: center; align-content: center; gap: 2px; min-height: 58px; padding: 6px 4px; border-radius: var(--app-radius-md); border: 2px solid var(--app-line); background: #0b1a12; font-size: 20px; font-weight: 800; cursor: pointer; }
+.ws-levels button span { font-size: 12px; font-weight: 600; line-height: 1.15; color: var(--app-muted); text-align: center; }
+.ws-levels .done { border-color: var(--ion-color-success); }
+.ws-levels .now { border-color: var(--ion-color-primary); background: #3a2a08; }
+.ws-levels .now span { color: var(--ion-text-color); }
+.ws-levels button:disabled { opacity: 0.5; cursor: default; }
+.ws-facts { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 14px; color: var(--app-muted); }
+.ws-facts .is-beaten { color: var(--ion-color-success); }
+.ws-facts ion-icon, .ws-boss ion-icon, .ws-hint ion-icon { vertical-align: -2px; }
+.ws-detail ion-button { margin: 0; }
+.ws-hint { margin: 0; min-height: 48px; display: flex; align-items: center; justify-content: center; gap: 6px; font-weight: 600; color: var(--ion-color-warning); }
+.ws-strip { position: relative; display: flex; gap: 10px; overflow-x: auto; padding: 4px 4px 10px; scrollbar-width: thin; scrollbar-color: var(--app-line) transparent; }
+.ws-card { flex: 0 0 148px; display: grid; gap: 3px; align-content: start; text-align: left; padding: 6px 6px 8px; border-radius: var(--app-radius-md); border: 2px solid var(--app-line); background: var(--app-panel); cursor: pointer; font-size: 13px; }
+.ws-card.is-selected { border-color: var(--ion-color-primary); }
+.ws-card strong { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ws-preview { position: relative; display: block; aspect-ratio: 16 / 9; border-radius: 7px; overflow: hidden; background: #0b1a12; }
+.ws-preview img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.is-locked .ws-preview img { filter: grayscale(0.85) brightness(0.45); }
+.ws-lock { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: 26px; }
+.ws-state { position: absolute; right: 4px; bottom: 4px; padding: 1px 6px; border-radius: 6px; background: #0b1a12d9; font-size: 12px; font-weight: 700; }
+.ws-bar { display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; }
+.ws-bar i { height: 5px; border-radius: 3px; background: #000000a6; }
+.ws-bar .done { background: var(--ion-color-success); }
+.ws-boss { font-size: 12px; color: var(--app-muted); }
+.ws-boss.is-beaten { color: var(--ion-color-success); }
+
+.screen.worlds { max-width: 1140px; height: 100%; min-height: 560px; justify-content: flex-start; gap: 8px; padding-top: calc(10px + var(--ion-safe-area-top, 0px)); padding-bottom: calc(8px + var(--ion-safe-area-bottom, 0px)); }
+.worlds-head { display: flex; align-items: center; gap: 12px; }
+.worlds-head ion-button { margin: 0; }
+.worlds-head h1 { font-size: 28px; }
+.worlds-over { position: absolute; inset: 0; z-index: 10; overflow: auto; background: radial-gradient(120% 70% at 50% 110%, #2d6b3f 0%, #143321 45%, #0b1a12 100%); }
+
+/* Phones held sideways: the 3D view beside the details. */
+@media (max-height: 520px) and (min-width: 640px) {
+  .screen.worlds { min-height: 0; height: auto; }
+  .ws { grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); grid-template-rows: auto auto; }
+  .ws-strip { grid-column: 1 / -1; }
+  .ws-detail { padding: 8px 12px; gap: 6px; }
+  .ws-detail h2 { font-size: 24px; }
+  .ws-detail > .muted, .ws-facts { font-size: 12px; }
+  .ws-levels button { min-height: 44px; }
+  .worlds-head h1 { font-size: 22px; }
+}
+@media (max-width: 480px) {
+  .screen.worlds { min-height: 720px; padding-left: 12px; padding-right: 12px; }
+  .ws-levels button span { font-size: 11px; }
+  .ws-levels { gap: 4px; }
+}

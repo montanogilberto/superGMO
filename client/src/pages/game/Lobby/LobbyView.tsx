@@ -1,8 +1,10 @@
 import { IonButton, IonContent, IonIcon, IonImg, IonPage, IonSpinner } from '@ionic/react';
-import { arrowBack, checkmarkCircle, copyOutline, ellipseOutline, logoWhatsapp, play, refresh } from 'ionicons/icons';
+import { arrowBack, checkmarkCircle, copyOutline, ellipseOutline, logoWhatsapp, planet, play, refresh } from 'ionicons/icons';
 import { BusyButton } from '../../../components/BusyButton';
 import { ConnectionBadge } from '../../../components/ConnectionBadge';
 import { Loader } from '../../../components/Loader';
+import { WorldSelect } from '../../../components/WorldSelect/WorldSelect';
+import { PREVIEWS } from '../../../components/WorldSelect/WorldSelectLogic';
 import { ROSTER } from '../../../game/roster';
 import { useLobby, type LobbyVM } from './LobbyLogic';
 
@@ -52,6 +54,22 @@ function Invitation({ vm }: { vm: LobbyVM }) {
   );
 }
 
+/** Where both are going. Only the host can change it. */
+function MissionCard({ vm }: { vm: LobbyVM }) {
+  const { t, mission, me } = vm;
+  if (!mission) return null;
+  const text = vm.worldText(mission.world);
+  const preview = PREVIEWS[`../../assets/worlds/${mission.world}.jpg`];
+  return (
+    <section className="mission-card" data-testid="mission" data-mission={`${mission.world}-${mission.level}`}>
+      {preview && <img src={preview} alt="" />}
+      <div><p className="muted">{t('mission')}</p><h2>{text.name} {mission.level}: {text.levels[mission.level - 1]}</h2></div>
+      {me?.host && <BusyButton size="small" fill="outline" icon={planet} disabled={!vm.online} onClick={vm.openWorlds} testId="change-mission">{t('changeMission')}</BusyButton>}
+      {vm.lockedForMe && <p className="mission-note">{t('lockedForMe')}</p>}
+    </section>
+  );
+}
+
 export function LobbyView() {
   const vm = useLobby();
   const { t, me } = vm;
@@ -65,13 +83,21 @@ export function LobbyView() {
               <h1>{t('lobby')}</h1>
             </header>
             {vm.mode === 'shoulder' && <p className="muted hint" data-testid="lobby-mode">{t('mode')}: {t('mode_shoulder')}</p>}
-            <div className="seats"><Seat vm={vm} slot={0} /><Seat vm={vm} slot={1} /></div>
+            <div className="seats"><Seat vm={vm} slot={0} /><Seat vm={vm} slot={1} /><MissionCard vm={vm} /></div>
             {me.host && vm.players.length < 2 && <Invitation vm={vm} />}
             <div className="lobby-actions">
               <BusyButton expand="block" size="large" color={me.ready ? 'light' : 'success'} disabled={!vm.online} onClick={vm.toggleReady} testId="ready">{me.ready ? t('notYet') : t('imReady')}</BusyButton>
               {me.host && <BusyButton expand="block" size="large" icon={play} disabled={!vm.canStart || !vm.online} onClick={vm.start} testId="start">{t('start')}</BusyButton>}
               {vm.players.length === 2 && <p className="muted hint">{!vm.canStart ? t('waitReady') : me.host ? '' : t('waitHost')}</p>}
               <BusyButton expand="block" fill="outline" busy={vm.leaving} onClick={vm.exit} testId="cancel">{me.host ? t('cancelSession') : t('leave')}</BusyButton>
+            </div>
+          </div>
+        )}
+        {me?.host && vm.choosing && vm.mission && (
+          <div className="worlds-over" role="dialog" aria-label={t('worlds')} data-testid="worlds-over">
+            <div className="screen worlds">
+              <header className="worlds-head"><BusyButton fill="clear" color="light" icon={arrowBack} onClick={vm.closeWorlds} testId="worlds-close">{t('back')}</BusyButton><h1>{t('worlds')}</h1></header>
+              <WorldSelect initial={vm.mission} busy={!vm.online} action="chooseLevel" onPlay={vm.choose} />
             </div>
           </div>
         )}

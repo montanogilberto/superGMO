@@ -1,22 +1,24 @@
 import { CloseCode, Room, ServerError, type Client } from '@colyseus/core';
 import {
-  CLOSE, GameState, JUNGLE, MAX_PLAYERS, PlayerState, TICK_RATE, DT, characterOf,
-  type Fx, type GameMode, type InviteMessage, type Phase,
+  CLOSE, GameState, LevelManager, MAX_PLAYERS, PlayerState, TICK_RATE, DT, applyVictory, characterOf, emptyProgress, perksOf,
+  type Fx, type GameMode, type InviteMessage, type Mission, type Phase, type Progress, type ProgressMessage,
 } from '@sgmo/shared';
 import type { GameEnv } from '../env.ts';
 import type { Account } from '../identity.ts';
 import type { InviteService } from '../InviteService.ts';
+import type { ProgressVault } from '../ProgressVault.ts';
 import type { RoomQuota } from '../RoomQuota.ts';
 import { GameSim } from '../sim/GameSim.ts';
+import { StoryDirector } from '../StoryDirector.ts';
 
 const TICK_MS = 1000 / TICK_RATE;
 /** After a server hitch, simulate at most this much; the rest is dropped. */
 const MAX_CATCHUP_TICKS = 5;
 
-export interface RoomDeps { env: GameEnv; invites: InviteService; quota: RoomQuota }
+export interface RoomDeps { env: GameEnv; invites: InviteService; quota: RoomQuota; vault: ProgressVault }
 /** Seat options are always written by app.ts, never by the browser: the public join routes are closed. */
-interface CreateOptions { solo?: boolean; mode?: GameMode }
-interface JoinOptions { grant?: string; name?: string; character?: unknown; account?: Account | null }
+interface CreateOptions { solo?: boolean; mode?: GameMode; mission?: Mission | null; progress?: Progress }
+interface JoinOptions { grant?: string; name?: string; character?: unknown; account?: Account | null; progress?: Progress }
 
 export function cleanName(raw: unknown, fallback: string): string {
   if (typeof raw !== 'string') return fallback;
@@ -36,6 +38,8 @@ export class CoopRoom extends Room<{ state: GameState }> {
 
   private readonly deps = CoopRoom.deps;
   private sim!: GameSim;
+  private campaign!: LevelManager;
+  private story!: StoryDirector;
   private fx: Fx[] = [];
   private inviteExpiresAtTick: number | null = null;
   private lobbySinceTick = 0;
@@ -43,6 +47,10 @@ export class CoopRoom extends Room<{ state: GameState }> {
   private readonly dropped = new Map<string, number>();
   /** Session id -> verified backend account. Server-only: user ids are never synchronized to clients. */
   private readonly accounts = new Map<string, Account>();
+  /** Session id -> campaign progress. Each player only receives their own. */
+  private readonly progress = new Map<string, Progress>();
+  /** Session ids whose screen still has to show the level. */
+  private readonly loading = new Set<string>();
   private closing = false;
 
   override onCreate(options: CreateOptions): void {
@@ -50,7 +58,12 @@ export class CoopRoom extends Room<{ state: GameState }> {
     this.state.solo = options.solo === true;
     if (options.mode) this.state.mode = options.mode;
     if (this.state.solo) this.maxClients = 1;
-    this.sim = new GameSim(this.state, JUNGLE, (fx) => this.fx.push(fx));
+    const leader = options.progress ?? emptyProgress();
+    this.campaign = new LevelManager(leader);
+    if (options.mission) this.campaign.select(options.mission, leader);
+    this.sim = new GameSim(this.state, this.campaign.level, (fx) => this.fx.push(fx));
+    this.story = new StoryDirector(this.state, this.deps.env.story);
+    this.showMission();
 
     this.onMessage('in', (client, raw) => { if (this.state.phase === 'playing') this.sim.pushInput(client.sessionId, raw); });
     this.onMessage('ready', (client, value) => {
@@ -62,7 +75,26 @@ export class CoopRoom extends Room<{ state: GameState }> {
       if (p && this.state.phase === 'lobby') p.character = characterOf(value, p.slot);
     });
     this.onMessage('start', (client) => { if (this.isHost(client)) this.startMatch(); });
-    this.onMessage('rematch', () => this.backToLobby());
+    this.onMessage('rematch', () => this.playAgain());
+    this.onMessage('mission', (client, raw) => {
+      if (!this.isHost(client) || this.state.phase !== 'lobby' || !this.campaign.select(raw, this.progressOf(client.sessionId))) return;
+      this.showMission();
+      this.state.players.forEach((p) => { p.ready = false; }); // they had agreed to another level
+    });
+    this.onMessage('next', (client) => {
+      if (!this.isHost(client) || this.state.phase !== 'victory' || !this.campaign.advance(this.progressOf(client.sessionId))) return;
+      this.showMission();
+      this.beginMatch();
+    });
+    this.onMessage('loaded', (client, id) => {
+      if (this.state.phase !== 'loading' || id !== this.campaign.level.id) return;
+      this.loading.delete(client.sessionId);
+      if (this.loading.size === 0) this.proceed();
+    });
+    this.onMessage('skip', (client) => {
+      const p = this.player(client);
+      if (p && this.state.phase === 'story') p.skip = true;
+    });
     this.onMessage('latency', (client, ms) => {
       const p = this.player(client);
       if (p && typeof ms === 'number' && Number.isFinite(ms)) p.latency = Math.max(0, Math.min(9999, Math.round(ms)));
@@ -97,9 +129,10 @@ export class CoopRoom extends Room<{ state: GameState }> {
     }
     const slot = [...players.values()].some((p) => p.slot === 0) ? 1 : 0;
     if (options.account) this.accounts.set(client.sessionId, options.account);
+    this.progress.set(client.sessionId, options.progress ?? emptyProgress());
     players.set(client.sessionId, new PlayerState({ slot, character: characterOf(options.character, slot), name: cleanName(options.account?.name || options.name, `Jugador ${slot + 1}`), host: first }));
 
-    if (this.state.solo) { this.sim.start(this.deps.env.startZone); this.setPhase('playing'); return; }
+    if (this.state.solo) { this.beginMatch(); return; }
     if (first) this.issueInvite();
     else { this.inviteExpiresAtTick = null; this.sendInvite({ status: 'used' }); }
   }
@@ -164,14 +197,29 @@ export class CoopRoom extends Room<{ state: GameState }> {
     const s = this.state;
     s.tick += 1;
     if (s.phase === 'playing') {
+      const fighting = s.zoneActive;
       this.sim.tick();
+      const bossArrived = !fighting && s.zoneActive && this.sim.level.zones[s.zone]?.id === 'boss';
       if (s.phase !== ('playing' as string)) this.sim.clearInputs();
+      if (s.phase === ('victory' as string)) {
+        this.giveRewards();
+        this.story.closing(this.campaign.mission);
+        this.proceed();
+      } else if (bossArrived && s.phase === 'playing') {
+        this.story.boss(this.campaign.mission);
+        if (this.story.pending) this.proceed();
+      }
+    } else if (s.phase === 'story') {
+      if (!this.story.tick()) this.proceed();
+    } else if (s.phase === 'loading') {
+      s.countdown = Math.max(0, s.countdown - DT);
+      if (s.countdown === 0) this.proceed(); // one slow phone can't hold the other player for ever
     } else if (s.phase === 'suspended') {
       const ends = [...this.dropped.values()];
       s.countdown = ends.length ? Math.max(0, (Math.min(...ends) - s.tick) / TICK_RATE) : 0;
     } else if (s.phase === 'resuming') {
       s.countdown = Math.max(0, s.countdown - DT);
-      if (s.countdown === 0) this.setPhase('playing');
+      if (s.countdown === 0) this.proceed();
     }
 
     if (this.inviteExpiresAtTick !== null && s.tick >= this.inviteExpiresAtTick) this.cancelInvite('expired');
@@ -189,12 +237,19 @@ export class CoopRoom extends Room<{ state: GameState }> {
   private setPhase(phase: Phase): void {
     this.state.phase = phase;
     if (phase !== 'playing') this.sim.clearInputs();
+    if (phase === 'loading') this.state.countdown = this.deps.env.loadSeconds;
     if (phase === 'resuming') this.state.countdown = this.deps.env.resumeSeconds;
     if (phase === 'lobby') this.lobbySinceTick = this.state.tick;
   }
 
+  /** After loading, a scene or a pause: tells what is left of the story, then plays or shows the result. */
+  private proceed(): void {
+    if (this.story.pending) { this.story.begin(); this.setPhase('story'); return; }
+    this.setPhase(this.sim.won ? 'victory' : 'playing');
+  }
+
   private inMatch(): boolean {
-    return ['playing', 'suspended', 'resuming'].includes(this.state.phase);
+    return ['loading', 'story', 'playing', 'suspended', 'resuming'].includes(this.state.phase);
   }
 
   private resumeIfPossible(): void {
@@ -205,13 +260,43 @@ export class CoopRoom extends Room<{ state: GameState }> {
     const players = [...this.state.players.values()];
     if (this.state.phase !== 'lobby' || players.length !== MAX_PLAYERS) return;
     if (!players.every((p) => p.ready && p.connection === 'CONNECTED')) return;
-    this.sim.start(this.deps.env.startZone);
-    this.setPhase('playing');
+    this.beginMatch();
   }
 
-  private backToLobby(): void {
+  /** Same world, same level for everyone. Nothing moves until every screen shows it. */
+  private beginMatch(): void {
+    this.sim.level = this.campaign.level;
+    this.sim.start(this.deps.env.startZone, new Map([...this.progress].map(([key, p]) => [key, perksOf(p)])));
+    this.story.reset();
+    this.story.opening(this.campaign.mission);
+    this.loading.clear();
+    for (const key of this.state.players.keys()) this.loading.add(key);
+    this.setPhase('loading');
+  }
+
+  private showMission(): void {
+    const { world, level } = this.campaign.mission;
+    this.state.world = world;
+    this.state.level = level;
+  }
+
+  private progressOf(key: string): Progress { return this.progress.get(key) ?? emptyProgress(); }
+
+  /** Everyone still in the match advances their own campaign and takes their own reward. */
+  private giveRewards(): void {
+    for (const client of this.clients) {
+      const key = client.sessionId;
+      if (!this.player(client)) continue;
+      const { progress, reward } = applyVictory(this.progressOf(key), this.campaign.mission, this.sim.performance(key));
+      this.progress.set(key, progress);
+      const message: ProgressMessage = { token: this.deps.vault.seal(progress, this.accounts.get(key)?.userId ?? null), reward };
+      client.send('progress', message);
+    }
+  }
+
+  private playAgain(): void {
     if (this.state.phase !== 'gameover' && this.state.phase !== 'victory') return;
-    if (this.state.solo) { this.sim.start(this.deps.env.startZone); this.setPhase('playing'); return; }
+    if (this.state.solo) { this.beginMatch(); return; }
     this.state.players.forEach((p) => { p.ready = false; });
     this.state.enemies.clear();
     this.state.pickups.clear();
@@ -227,6 +312,8 @@ export class CoopRoom extends Room<{ state: GameState }> {
   private removePlayer(key: string): void {
     this.state.players.delete(key);
     this.accounts.delete(key);
+    this.progress.delete(key);
+    this.loading.delete(key);
     this.sim.removePlayer(key);
   }
 

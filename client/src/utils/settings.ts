@@ -2,9 +2,9 @@ import type { CharacterId } from '@sgmo/shared';
 import type { Lang } from '../i18n/strings';
 import { Store } from './store';
 
-export interface Settings { lang: Lang; name: string; /** null = never chosen. */ character: CharacterId | null; volume: number; quality: 'low' | 'medium' | 'high' }
+export interface Settings { lang: Lang; name: string; /** null = never chosen. */ character: CharacterId | null; volume: number; music: number; quality: 'low' | 'medium' | 'high' }
 const KEY = 'sgmo.settings';
-const defaults: Settings = { lang: 'es', name: '', character: null, volume: 0.6, quality: matchMedia('(pointer: coarse)').matches ? 'low' : 'high' };
+const defaults: Settings = { lang: 'es', name: '', character: null, volume: 0.6, music: 0.5, quality: matchMedia('(pointer: coarse)').matches ? 'low' : 'high' };
 
 function load(): Settings {
   try { return { ...defaults, ...(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Settings>) }; } catch { return defaults; }
