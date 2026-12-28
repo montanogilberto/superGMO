@@ -5,7 +5,7 @@ import { SLOT_COLORS } from './models';
 import { Sprites } from './sprites';
 
 type Shot = Extract<Fx, { t: 'shot' }>;
-interface Tracer { id: number | null; x: number; y: number; z: number; vx: number; vy: number; vz: number; ttl: number; owner: number; size: number; born: number }
+interface Tracer { id: number | null; x: number; y: number; z: number; vx: number; vy: number; vz: number; ttl: number; owner: number; size: number; born: number; /** Drawn this far from its path, less and less as it ages. */ age: number; offX: number; offY: number; offZ: number }
 interface Bit { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; max: number; size: number; color: Color }
 interface Blast { mesh: Mesh; age: number; dur: number; from: number; to: number }
 /** Fire or smoke. `wait`: seconds before it shows. */
@@ -20,6 +20,8 @@ const MAX_SPOTS = 40;
 /** Linear colours above 1 stay bright through tone mapping. */
 const hot = (hex: number, k: number) => new Color(hex).multiplyScalar(k);
 const SHOT = SLOT_COLORS.map((c) => hot(c, 1.3));
+/** Seconds a shot takes to go from where it is seen to come out to its real path. */
+const JOIN = 0.35;
 const ENEMY_SHOT = hot(0xff7010, 1.1);
 const MUZZLE = hot(0xffc060, 0.8);
 const BLAST = hot(0xff9a40, 0.9);
@@ -66,14 +68,16 @@ export class Effects {
     if (t) { t.id = s.id; t.vx = s.vx; t.vy = s.vy; t.vz = s.vz; } else this.addTracer(s, s.id);
   }
 
-  addTracer(s: Shot, id: number | null = s.id): void {
+  /** `from`: where it is seen to come out, if not exactly where it starts. It joins its real path at once. */
+  addTracer(s: Shot, id: number | null = s.id, from: { x: number; y: number; z: number } = s): void {
     if (this.tracers.length >= MAX_TRACERS) this.tracers.shift();
     this.tracers.push({
       id, x: s.x, y: s.y, z: s.z, vx: s.vx, vy: s.vy, vz: s.vz, ttl: s.ttl, born: performance.now(),
       owner: s.owner, size: s.w === 'laser' ? 2.2 : s.w === 'enemy' ? 0.32 : 0.8,
+      age: 0, offX: from.x - s.x, offY: from.y - s.y, offZ: from.z - s.z,
     });
-    this.burst(s.x, s.y, s.z, 3, 2.5, 0xfff0b0, 0.1);
-    this.spot(s.x, s.y, s.z, 0.06, 0.4, MUZZLE);
+    this.burst(from.x, from.y, from.z, 3, 2.5, 0xfff0b0, 0.1);
+    this.spot(from.x, from.y, from.z, 0.06, 0.4, MUZZLE);
   }
 
   endShot(id: number, x: number, y: number, z: number, hit: 'enemy' | 'player' | 'wall'): void {
@@ -140,7 +144,9 @@ export class Effects {
     this.smoke.begin();
     for (const t of this.tracers) {
       t.x += t.vx * step; t.y += t.vy * step; t.z += t.vz * step;
-      if (t.owner < 0) { this.light.put(t.x, t.y, t.z, 0.5, ENEMY_SHOT, 1, -0.4); continue; }
+      t.age += step;
+      const off = Math.max(0, 1 - t.age / JOIN) ** 2;
+      if (t.owner < 0) { this.light.put(t.x + t.offX * off, t.y + t.offY * off, t.z + t.offZ * off, 0.5, ENEMY_SHOT, 1, -0.4); continue; }
       const k = t.size / 2 / Math.hypot(t.vx, t.vy, t.vz);
       this.light.put(t.x, t.y, t.z, 0.3, SHOT[t.owner]!, 1, -0.24, t.vx * k, t.vy * k, t.vz * k);
     }

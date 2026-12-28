@@ -1,7 +1,7 @@
 import { schema, t, type SchemaType } from '@colyseus/schema';
-import type { EnemyKind, PickupKind, WeaponId } from './config.ts';
+import { PLAYER, type EnemyKind, type PickupKind, type WeaponId } from './config.ts';
 
-export type Phase = 'lobby' | 'playing' | 'suspended' | 'resuming' | 'gameover' | 'victory';
+export type Phase = 'lobby' | 'story' | 'playing' | 'suspended' | 'resuming' | 'gameover' | 'victory';
 export type PlayerStatus = 'alive' | 'downed' | 'respawning' | 'out';
 export type Connection = 'CONNECTING' | 'CONNECTED' | 'RECONNECTING' | 'DISCONNECTED';
 /** Voice chat: '' = not using it. */
@@ -16,8 +16,12 @@ export const PlayerState = schema({
   name: t.string(),
   /** CharacterId. */
   character: t.string().default('gael'),
+  /** LoadoutId: the weapon this player starts with and returns to. */
+  loadout: t.string().default('rifle'),
   host: t.boolean().default(false),
   ready: t.boolean().default(false),
+  /** Has finished the video on screen, or wants to skip it. */
+  skip: t.boolean().default(false),
   connection: t.string().default('CONNECTED'),
   latency: t.uint16().default(0),
   /** VoiceState. The audio itself never passes through the server. */
@@ -39,7 +43,7 @@ export const PlayerState = schema({
   riding: t.boolean().default(false),
   invulnerable: t.boolean().default(false),
   hp: t.uint8().default(100),
-  lives: t.uint8().default(3),
+  lives: t.uint8().default(PLAYER.lives),
   weapon: t.string().default('rifle'),
   /** -1 = unlimited. In `shoulder` mode, the rounds outside the magazine. */
   ammo: t.int16().default(-1),
@@ -99,7 +103,9 @@ export const GameState = schema({
   zoneTotal: t.uint16().default(0),
   minX: t.float32().default(0),
   maxX: t.float32().default(0),
-  /** Seconds left to reconnect (suspended) or until play resumes (resuming). */
+  /** SceneId of the video on screen, or ''. */
+  scene: t.string().default(''),
+  /** Seconds left to reconnect (suspended), until play resumes (resuming) or until the video is given up (story). */
   countdown: t.float32().default(0),
   players: t.map(PlayerState),
   enemies: t.map(EnemyState),

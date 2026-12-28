@@ -58,9 +58,9 @@ export function createApp({ env, clientDir, trustProxy = 0, latencyMs = 0 }: App
         try {
           const rooms = await matchMaker.query({ name: 'coop' });
           if (rooms.length >= env.maxRooms) return fail(res, 'SERVER_BUSY');
-          const body = (req.body ?? {}) as { name?: unknown; solo?: unknown; mode?: unknown; level?: unknown; character?: unknown };
+          const body = (req.body ?? {}) as { name?: unknown; solo?: unknown; mode?: unknown; level?: unknown; character?: unknown; loadout?: unknown };
           const seat = await quota.open(visitorKey(req.ip), env.maxRoomsPerIp,
-            () => matchMaker.create('coop', { solo: body.solo === true, mode: body.mode === 'shoulder' ? 'shoulder' : 'side', level: levelIdOf(body.level), name: body.name, character: body.character, account: who.account }));
+            () => matchMaker.create('coop', { solo: body.solo === true, mode: body.mode === 'shoulder' ? 'shoulder' : 'side', level: levelIdOf(body.level), name: body.name, character: body.character, loadout: body.loadout, account: who.account }));
           if (!seat) return fail(res, 'TOO_MANY_ROOMS');
           res.status(201).json(seat);
         } catch (e) {
@@ -72,7 +72,7 @@ export function createApp({ env, clientDir, trustProxy = 0, latencyMs = 0 }: App
       app.post('/api/invites/redeem', rateLimit(env.redeemLimit), express.json({ limit: '2kb' }), async (req, res) => {
         const who = identify(req);
         if ('error' in who) return fail(res, who.error);
-        const { invite, name, character } = (req.body ?? {}) as { invite?: unknown; name?: unknown; character?: unknown };
+        const { invite, name, character, loadout } = (req.body ?? {}) as { invite?: unknown; name?: unknown; character?: unknown; loadout?: unknown };
         if (typeof invite !== 'string' || invite.length < 6 || invite.length > 100) return fail(res, 'BAD_REQUEST');
         let grant: string | null = null;
         try {
@@ -81,7 +81,7 @@ export function createApp({ env, clientDir, trustProxy = 0, latencyMs = 0 }: App
           const room = await matchMaker.getRoomById(claim.roomId);
           if (!room) throw new InviteError('ROOM_GONE');
           if (room.clients >= MAX_PLAYERS) throw new InviteError('ROOM_FULL');
-          res.json(await matchMaker.joinById(claim.roomId, { grant, name, character, account: who.account }));
+          res.json(await matchMaker.joinById(claim.roomId, { grant, name, character, loadout, account: who.account }));
         } catch (e) {
           if (grant) invites.release(grant);
           if (e instanceof InviteError) return fail(res, e.code);

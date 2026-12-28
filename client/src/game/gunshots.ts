@@ -1,5 +1,5 @@
 /** Realistic shots and explosions, computed once from noise: no audio files to download. */
-export type Blast = 'rifle' | 'spread' | 'enemy' | 'boom' | 'bigBoom' | 'reload';
+export type Blast = 'rifle' | 'heavy' | 'spread' | 'enemy' | 'boom' | 'bigBoom' | 'reload';
 
 /** Noise between `lo` and `hi` Hz that starts at `at` and falls to 37 % every `fall` seconds. */
 interface Layer { at: number; rise: number; fall: number; lo: number; hi: number; vol: number }
@@ -28,6 +28,18 @@ const RECIPES: Record<Blast, Recipe> = {
     thump: { from: 190, to: 58, drop: 0.022, fall: 0.045, vol: 0.9 },
     clicks: [[0.052, 3100, 0.09], [0.078, 2300, 0.07]],
     echoes: [[0.083, 0.16], [0.141, 0.1], [0.227, 0.06]],
+  },
+  // Deeper and longer than the rifle.
+  heavy: {
+    seconds: 0.95, drive: 3,
+    layers: [
+      { at: 0, rise: 0.0002, fall: 0.005, lo: 1300, hi: 11000, vol: 1.2 },
+      { at: 0.001, rise: 0.001, fall: 0.034, lo: 160, hi: 3000, vol: 1.4 },
+      { at: 0.013, rise: 0.025, fall: 0.17, lo: 90, hi: 900, vol: 0.12 },
+    ],
+    thump: { from: 150, to: 44, drop: 0.03, fall: 0.055, vol: 1 },
+    clicks: [[0.075, 2100, 0.1], [0.12, 1600, 0.08]],
+    echoes: [[0.09, 0.18], [0.155, 0.12], [0.25, 0.07]],
   },
   spread: {
     seconds: 1.1, drive: 3.2,

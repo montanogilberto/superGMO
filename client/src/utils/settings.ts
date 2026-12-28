@@ -1,10 +1,10 @@
-import type { CharacterId } from '@sgmo/shared';
+import type { CharacterId, LoadoutId } from '@sgmo/shared';
 import type { Lang } from '../i18n/strings';
 import { Store } from './store';
 
-export interface Settings { lang: Lang; name: string; /** null = never chosen. */ character: CharacterId | null; volume: number; voiceVolume: number; quality: 'low' | 'medium' | 'high' }
+export interface Settings { lang: Lang; name: string; /** null = never chosen. */ character: CharacterId | null; loadout: LoadoutId; /** Has entered a game with a character and a weapon: the menu doesn't ask for them again. */ equipped: boolean; volume: number; voiceVolume: number; quality: 'low' | 'medium' | 'high' }
 const KEY = 'sgmo.settings';
-const defaults: Settings = { lang: 'es', name: '', character: null, volume: 0.6, voiceVolume: 1, quality: matchMedia('(pointer: coarse)').matches ? 'low' : 'high' };
+const defaults: Settings = { lang: 'es', name: '', character: null, loadout: 'rifle', equipped: false, volume: 0.6, voiceVolume: 1, quality: matchMedia('(pointer: coarse)').matches ? 'low' : 'high' };
 
 function load(): Settings {
   try { return { ...defaults, ...(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Settings>) }; } catch { return defaults; }

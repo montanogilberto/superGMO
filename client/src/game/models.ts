@@ -1,8 +1,8 @@
 import {
   BoxGeometry, CapsuleGeometry, CircleGeometry, ConeGeometry, CylinderGeometry, DodecahedronGeometry, Group, IcosahedronGeometry, Mesh, MeshBasicMaterial,
-  MeshStandardMaterial, OctahedronGeometry, RingGeometry, SphereGeometry, TorusGeometry, type BufferGeometry, type Material, type Object3D,
+  MeshStandardMaterial, OctahedronGeometry, RingGeometry, SphereGeometry, TorusGeometry, type BufferGeometry, type Material, type Object3D, type Vector3,
 } from 'three';
-import type { EnemyKind, PickupKind } from '@sgmo/shared';
+import type { EnemyKind, PickupKind, WeaponId } from '@sgmo/shared';
 
 export const SLOT_COLORS = [0x3b8cff, 0xff4d4d] as const;
 
@@ -17,8 +17,8 @@ function part(parent: Object3D, geo: BufferGeometry, material: Material, x = 0, 
   return m;
 }
 
-export interface Pose { moving: boolean; crouch: boolean; /** Lying face down. */ prone: boolean; airborne: boolean; down: boolean; windup: boolean; attack: boolean; time: number; /** On a T-Rex: height of its saddle over its feet, which are where `root` is. */ saddle?: number; /** Going up a wall. */ climbing?: boolean; /** Aiming up (+) or down, in radians. */ pitch?: number }
-export interface Actor { root: Group; animate(p: Pose): void; flash(): void; dispose(): void }
+export interface Pose { moving: boolean; crouch: boolean; /** Lying face down. */ prone: boolean; airborne: boolean; down: boolean; windup: boolean; attack: boolean; time: number; /** On a T-Rex: height of its saddle over its feet, which are where `root` is. */ saddle?: number; /** Going up a wall. */ climbing?: boolean; /** Aiming up (+) or down, in radians. */ pitch?: number; /** What a player carries. */ weapon?: WeaponId }
+export interface Actor { root: Group; animate(p: Pose): void; flash(): void; dispose(): void; /** Where its shots come out, in the world. */ muzzle?(): Vector3 }
 
 export function disposeTree(root: Object3D): void {
   root.traverse((o) => { if (o instanceof Mesh) { o.geometry.dispose(); (Array.isArray(o.material) ? o.material : [o.material]).forEach((m: Material) => m.dispose()); } });
@@ -34,6 +34,8 @@ export function flasher(root: Object3D) {
   let until = 0;
   let on = false;
   return {
+    /** Showing white right now. */
+    get lit() { return on; },
     hit: () => { until = performance.now() + 70; },
     tick: () => {
       const want = performance.now() < until;
@@ -155,6 +157,7 @@ export function softFlasher(root: Object3D) {
   for (const m of mats) m.emissive.setHex(0xffb890);
   let from = -1e9;
   return {
+    lit: false,
     // One pulse ends before the next begins, so steady fire reads as separate hits.
     hit: () => { if (performance.now() - from > 170) from = performance.now(); },
     tick: () => { const k = Math.max(0, 1 - (performance.now() - from) / 170); for (const m of mats) m.emissiveIntensity = 0.22 * hitFlash.strength * k * k; },

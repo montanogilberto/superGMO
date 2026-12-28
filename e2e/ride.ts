@@ -5,13 +5,14 @@
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { chromium, type Page } from 'playwright-core';
+import { startMatch } from './menu.ts';
 
 const PORT = 28011;
 const OUT = 'e2e/artifacts';
 mkdirSync(OUT, { recursive: true });
 const check = (ok: boolean, what: string) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}`); if (!ok) process.exitCode = 1; };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const server = spawn('node', ['server/dist/index.js'], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, PORT: String(PORT), SIMULATE_LATENCY_MS: '60' } });
+const server = spawn('node', ['server/dist/index.js'], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, PORT: String(PORT), STORY: 'off', SIMULATE_LATENCY_MS: '60' } });
 await new Promise<void>((r) => server.stdout.on('data', (d: Buffer) => { if (String(d).includes('listening')) r(); }));
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
 const errors: string[] = [];
@@ -25,8 +26,7 @@ async function enter(name: string, mode: 'side' | 'shoulder', phone = false): Pr
   p.on('pageerror', (e) => errors.push(`${name}: ${e.message}`));
   p.on('console', (m) => { if (/error|warning/.test(m.type()) && !/Failed to load|GPU stall|ReadPixels/.test(m.text())) errors.push(`${name}: ${m.text()}`); });
   await p.goto(`http://localhost:${PORT}`);
-  if (mode === 'shoulder') await p.getByTestId('mode-shoulder').click();
-  await p.getByTestId('menu-solo').click();
+  await startMatch(p, 'solo', { mode });
   await p.waitForFunction(() => (window as any).sgmo?.()?.phase === 'playing', null, { timeout: 60_000 });
   return p;
 }

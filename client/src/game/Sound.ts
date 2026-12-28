@@ -1,11 +1,12 @@
 import { settings } from '../utils/settings';
 import { renderBlast, type Blast } from './gunshots';
 
-type Name = 'roar' | 'rifle' | 'spread' | 'laser' | 'enemy' | 'boom' | 'bigBoom' | 'hurt' | 'pickup' | 'jump' | 'bonus' | 'wave' | 'reload' | 'throw' | 'hit' | 'headshot' | 'kill';
+type Name = 'roar' | 'rifle' | 'heavy' | 'spread' | 'laser' | 'enemy' | 'boom' | 'bigBoom' | 'hurt' | 'pickup' | 'jump' | 'bonus' | 'wave' | 'reload' | 'throw' | 'hit' | 'headshot' | 'kill';
 
 /** How loud each recording plays, and how many different takes there are of it. */
 const BLASTS: Record<Blast, { vol: number; takes: number }> = {
   rifle: { vol: 0.5, takes: 4 },
+  heavy: { vol: 0.65, takes: 3 },
   spread: { vol: 0.75, takes: 2 },
   enemy: { vol: 0.4, takes: 3 },
   boom: { vol: 0.85, takes: 1 },
@@ -28,7 +29,7 @@ function record(ctx: AudioContext, name: Blast): AudioBuffer {
 /** Computes the recordings one at a time, so the page never freezes. First one of each, then the other takes. */
 function prepare(ctx: AudioContext): void {
   if (store?.rate === ctx.sampleRate) return;
-  const takes: Record<Blast, AudioBuffer[]> = { rifle: [], spread: [], enemy: [], boom: [], bigBoom: [], reload: [] };
+  const takes: Record<Blast, AudioBuffer[]> = { rifle: [], heavy: [], spread: [], enemy: [], boom: [], bigBoom: [], reload: [] };
   store = { rate: ctx.sampleRate, takes };
   const names = Object.keys(BLASTS) as Blast[];
   const next = (): void => {

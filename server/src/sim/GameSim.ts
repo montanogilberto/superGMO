@@ -1,6 +1,6 @@
 import { bodyHeight, muzzleHeight,
-  CAMERA, DT, ENEMIES, EnemyState, GameState, GRENADE, HEADS, HEADSHOT, MOUNT, MountState, MOVE, MUZZLE_FORWARD, NET, PickupState, PLAYER, PlayerState, RESPAWN, SCORE, SOLO_HP_FACTOR,
-  decodeInput, groundHeight, moveHorizontal, stepGrenade, stepMovement, weaponFor, wrapAngle,
+  BOSS_CANNON, CAMERA, DT, ENEMIES, EnemyState, GameState, GRENADE, HEADS, HEADSHOT, MOUNT, MountState, MOVE, MUZZLE_FORWARD, NET, PickupState, PLAYER, PlayerState, RESPAWN, SCORE, SOLO_HP_FACTOR,
+  decodeInput, groundHeight, loadoutOf, moveHorizontal, stepGrenade, stepMovement, weaponFor, wrapAngle,
   type EnemyKind, type Flying, type Fx, type GameMode, type Level, type PickupKind, type PlayerInput, type WeaponId,
 } from '@sgmo/shared';
 
@@ -87,7 +87,7 @@ export class GameSim {
         x: spawnX, y: 0, z: p.slot === 0 ? -1.5 : 1.5, vy: 0, facing: 0, crouch: false, prone: false, grounded: true, climbing: false, moving: false, riding: false,
         hp: PLAYER.maxHp, lives: PLAYER.lives, status: 'alive', timer: 0, revive: 0, kills: 0, invulnerable: false,
       });
-      this.equip(p, 'rifle');
+      this.equip(p, loadoutOf(p.loadout));
       this.refillGrenades(p);
     });
     for (const zone of this.level.zones) for (const p of zone.pickups) this.addPickup(p.kind, p.x, p.z, Infinity);
@@ -118,6 +118,9 @@ export class GameSim {
     if (meta.queue.length > NET.maxQueuedInputs) meta.queue.shift();
     return true;
   }
+
+  /** Every zone is cleared. */
+  get won(): boolean { return this.state.zone >= this.level.zones.length; }
 
   /** Advances the game one fixed step. Only call while the phase is 'playing'. */
   tick(): void {
@@ -318,10 +321,10 @@ export class GameSim {
       this.shoot(p.slot, key, p.weapon as WeaponId, x, y, z, Math.cos(a) * flat * weapon.speed, rise * weapon.speed, Math.sin(a) * flat * weapon.speed,
         weapon.ttl, weapon.damage, weapon.pierce);
     }
-    if (!free) { if (p.ammo > 0 && --p.ammo === 0) this.equip(p, 'rifle'); return; }
+    if (!free) { if (p.ammo > 0 && --p.ammo === 0) this.equip(p, loadoutOf(p.loadout)); return; }
     p.mag -= 1;
     if (p.mag > 0) return;
-    if (p.ammo === 0) this.equip(p, 'rifle'); else this.startReload(p);
+    if (p.ammo === 0) this.equip(p, loadoutOf(p.loadout)); else this.startReload(p);
   }
 
   /** Bends shots slightly towards an enemy near the line of fire: touch screens can't aim finely. */
@@ -388,7 +391,7 @@ export class GameSim {
     p.vy = 0;
     p.grounded = false;
     p.hp = PLAYER.maxHp;
-    this.equip(p, 'rifle');
+    this.equip(p, loadoutOf(p.loadout));
     this.refillGrenades(p);
     p.timer = 0;
     p.status = 'alive';
@@ -513,7 +516,7 @@ export class GameSim {
     this.state.enemies.forEach((o) => {
       if (o === e || o.kind === 'drone' !== (e.kind === 'drone')) return;
       const d = Math.hypot(e.x - o.x, e.z - o.z);
-      if (d > 0.01 && d < 1.4) { sx += (e.x - o.x) / d; sz += (e.z - o.z) / d; }
+      if (d > 0.01 && d < 1.6) { sx += (e.x - o.x) / d; sz += (e.z - o.z) / d; }
     });
     const vx = (dx / len + sx * 0.6) * speed * DT;
     const vz = (dz / len + sz * 0.6) * speed * DT;
@@ -555,7 +558,7 @@ export class GameSim {
       } else if (e.kind === 'gunner') {
         const y = meta.low ? 0.45 : 1.35;
         meta.low = !meta.low;
-        this.enemyShot(e.x + Math.cos(e.facing) * 0.7, y, e.z + Math.sin(e.facing) * 0.7, e.facing, 0, 10, 12);
+        this.enemyShot(e.x + Math.cos(e.facing) * 0.7, y, e.z + Math.sin(e.facing) * 0.7, e.facing, 0, 10, 12, true);
         meta.cooldown = 1.7 + this.rng() * 0.8;
       } else {
         this.enemyShot(e.x, e.y, e.z, e.facing, (p.y + aimedHeight(p) - e.y) / Math.max(1, dist), 9, 9);
@@ -613,7 +616,7 @@ export class GameSim {
       meta.cooldown = 0;
     } else if (meta.move === 'sweep') { // chest-high fan: crouch
       const n = angry ? 13 : 9;
-      for (let i = 0; i < n; i++) this.enemyShot(e.x, 1.4, e.z, e.facing + (i / (n - 1) - 0.5) * 2, 0, 9, 15);
+      for (let i = 0; i < n; i++) this.enemyShot(e.x, 1.4, e.z, e.facing + (i / (n - 1) - 0.5) * 2, 0, 9, 15, true);
     } else if (meta.move === 'slam') { // ground ring: jump
       this.waves.push({ x: e.x, z: e.z, r: 1.5, speed: 9, max: 22, hit: new Set() });
       this.emit({ t: 'wave', x: e.x, z: e.z, speed: 9, max: 22 });
@@ -624,25 +627,29 @@ export class GameSim {
   }
 
   private bossVolley(e: EnemyState, meta: EnemyMeta, p: PlayerState): void {
-    const y = 3;
-    const dist = Math.hypot(p.x - e.x, p.z - e.z);
-    for (const off of [-0.16, 0, 0.16]) this.enemyShot(e.x, y, e.z, e.facing + off, (p.y + aimedHeight(p) - y) / Math.max(2, dist), 12, 12);
+    const { forward, left, height } = BOSS_CANNON;
+    const [cos, sin] = [Math.cos(e.facing), Math.sin(e.facing)];
+    // The cannon is off to one side, so its aim turns inwards to meet the line the boss faces. Never closer than just past the muzzle.
+    const dist = Math.max(forward + 2, Math.hypot(p.x - e.x, p.z - e.z));
+    const yaw = e.facing + Math.atan2(left, dist - forward);
+    const slope = (p.y + aimedHeight(p) - height) / Math.hypot(left, dist - forward);
+    for (const off of [-0.16, 0, 0.16]) this.enemyShot(e.x + cos * forward + sin * left, height, e.z + sin * forward - cos * left, yaw + off, slope, 12, 12, true);
     meta.shots -= 1;
     meta.cooldown = meta.shots > 0 ? 0.35 : e.hp < e.maxHp / 2 ? 1.3 : 2;
   }
 
   // ---------------------------------------------------------------- projectiles
 
-  private enemyShot(x: number, y: number, z: number, yaw: number, slope: number, speed: number, damage: number): void {
-    this.shoot(-1, null, 'enemy', x, y, z, Math.cos(yaw) * speed, slope * speed, Math.sin(yaw) * speed, 2.6, damage, false);
+  private enemyShot(x: number, y: number, z: number, yaw: number, slope: number, speed: number, damage: number, cannon = false): void {
+    this.shoot(-1, null, 'enemy', x, y, z, Math.cos(yaw) * speed, slope * speed, Math.sin(yaw) * speed, 2.6, damage, false, cannon);
   }
 
   private shoot(owner: number, ownerKey: string | null, w: WeaponId | 'enemy', x: number, y: number, z: number,
-    vx: number, vy: number, vz: number, ttl: number, damage: number, pierce: boolean): void {
+    vx: number, vy: number, vz: number, ttl: number, damage: number, pierce: boolean, cannon = false): void {
     const id = this.nextId++;
     this.projectiles.push({ id, owner, ownerKey, x, y, z, vx, vy, vz, ttl, damage, pierce, hit: new Set() });
     const r = (n: number) => Math.round(n * 100) / 100;
-    this.emit({ t: 'shot', id, owner, w, x: r(x), y: r(y), z: r(z), vx: r(vx), vy: r(vy), vz: r(vz), ttl });
+    this.emit({ t: 'shot', id, owner, w, x: r(x), y: r(y), z: r(z), vx: r(vx), vy: r(vy), vz: r(vz), ttl, ...(cannon && { cannon }) });
   }
 
   private updateProjectiles(): void {

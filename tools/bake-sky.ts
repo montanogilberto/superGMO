@@ -2,11 +2,12 @@
 import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { chromium } from 'playwright-core';
+import { startMatch } from '../e2e/menu.ts';
 
 const PORT = 28900;
 /** Its own build, so it never disturbs `client/dist`. */
 const BUILD = 'node_modules/bake-sky-build';
-const server = spawn('node', ['--import', 'tsx', 'server/src/index.ts'], { env: { ...process.env, PORT: String(PORT), CLIENT_DIR: BUILD }, stdio: ['ignore', 'pipe', 'inherit'] });
+const server = spawn('node', ['--import', 'tsx', 'server/src/index.ts'], { env: { ...process.env, PORT: String(PORT), CLIENT_DIR: BUILD, STORY: 'off' }, stdio: ['ignore', 'pipe', 'inherit'] });
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
 try {
   await new Promise<void>((r) => server.stdout.on('data', (d: Buffer) => { if (String(d).includes('listening')) r(); }));
@@ -16,7 +17,7 @@ try {
   await page.route(/sky.*\.bin/, (r) => r.abort()); // without the file, the game makes the reflections itself
   await page.addInitScript(() => { localStorage.setItem('sgmo.debug', '1'); localStorage.setItem('sgmo.opening', 'seen'); });
   await page.goto(`http://localhost:${PORT}`);
-  await page.getByTestId('menu-solo').click();
+  await startMatch(page, 'solo');
   await page.waitForFunction(() => 'sgmoEngine' in window, null, { timeout: 60_000 });
   const { key, levels } = await page.evaluate(() => {
     const { renderer, scene, lighting } = (window as unknown as { sgmoEngine: any }).sgmoEngine;

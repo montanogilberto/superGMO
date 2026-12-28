@@ -16,6 +16,16 @@ describe('InviteService', () => {
     expect(i.code).toMatch(/^[A-HJKMNP-Z2-9]{6}$/);
   });
 
+  it('reports an invitation as expired exactly when it stops opening', () => {
+    const { s, pass } = make();
+    const i = s.issue('r', 1000);
+    pass(999);
+    expect(s.hasExpired(i.code)).toBe(false);
+    pass(1);
+    expect(s.hasExpired(i.code)).toBe(true);
+    expect(() => s.claim(i.token)).toThrow('INVITE_EXPIRED');
+  });
+
   it('is single-use, by token and by code', () => {
     const { s } = make();
     const i = s.issue('r', 1000);

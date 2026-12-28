@@ -1,32 +1,45 @@
-import { useIonRouter, useIonViewWillEnter, useIonViewWillLeave } from '@ionic/react';
+import { useIonRouter, useIonViewDidLeave, useIonViewWillEnter, useIonViewWillLeave } from '@ionic/react';
 import { useCallback, useState } from 'react';
-import type { CharacterId, GameMode, LevelId } from '@sgmo/shared';
+import type { CharacterId, GameMode, LevelId, LoadoutId } from '@sgmo/shared';
 import { createRoom } from '../../../api/roomsApi';
 import { useT } from '../../../i18n/useT';
 import { session } from '../../../net/GameSession';
-import { markOpeningSeen, openingSeen } from '../../../utils/openingSeen';
 import { settings, updateSettings } from '../../../utils/settings';
 import { useStore } from '../../../utils/store';
 import { useNotify } from '../../../utils/useNotify';
 
 /** A guest who opens an invitation goes straight to the game: no cinematic for them, not even when they reach the menu later. */
 const openedOnMenu = window.location.pathname === '/';
+/** The automated scripts in e2e/ and tools/ go straight to the menu. */
+function isScripted(): boolean {
+  try { return localStorage.getItem('sgmo.debug') === '1' && localStorage.getItem('sgmo.opening') === 'seen'; } catch { return false; }
+}
+/** Every visit starts with the story, but coming back from a match doesn't repeat it. */
+let openingPending = openedOnMenu && !isScripted();
+
+/** What is decided before a match, one screen each. */
+export const WIZARD_STEPS = ['character', 'weapon', 'mission'] as const;
+type Players = 'solo' | 'online';
 
 export function useMenu() {
   const t = useT();
   const router = useIonRouter();
   const notify = useNotify();
-  const [busy, setBusy] = useState<'solo' | 'online' | null>(null);
+  const [busy, setBusy] = useState<Players | null>(null);
+  /** null = the main menu. */
+  const [wizard, setWizard] = useState<{ players: Players; step: number } | null>(null);
 
-  const character = useStore(settings).character ?? 'gael';
+  const { character: chosen, loadout, equipped } = useStore(settings);
+  const character = chosen ?? 'gael';
   const [mode, setMode] = useState<GameMode>('side');
   const [level, setLevel] = useState<LevelId>('jungle');
   const [restoring, setRestoring] = useState(session.canRestore);
 
   /** 'first' waits for a tap; 'replay' was asked for from the menu. A match to return to goes first. */
-  const [opening, setOpening] = useState<'first' | 'replay' | null>(() => (openedOnMenu && !session.canRestore && !openingSeen() ? 'first' : null));
-  const closeOpening = useCallback(() => { markOpeningSeen(); setOpening(null); }, []);
-  useIonViewWillLeave(() => setOpening(null));
+  const [opening, setOpening] = useState<'first' | 'replay' | null>(() => (openingPending && !session.canRestore ? 'first' : null));
+  const closeOpening = useCallback(() => { openingPending = false; setOpening(null); }, []);
+  useIonViewWillLeave(closeOpening);
+  useIonViewDidLeave(() => setWizard(null)); // after the transition, so the menu doesn't flash
 
   // A reload in the middle of a match returns to it. Nothing else can start meanwhile.
   useIonViewWillEnter(() => {
@@ -34,11 +47,17 @@ export function useMenu() {
     if (!session.active) void session.restore().finally(() => setRestoring(false));
   });
 
-  const create = async (solo: boolean) => {
-    if (busy || restoring) return;
-    setBusy(solo ? 'solo' : 'online');
-    try { await session.join(await createRoom(settings.get().name, solo, mode, level, character)); } catch (e) { notify.error(e); } finally { setBusy(null); }
+  const play = async () => {
+    if (busy || restoring || !wizard) return;
+    setBusy(wizard.players);
+    try { await session.join(await createRoom(settings.get().name, wizard.players === 'solo', mode, level, character, loadout)); updateSettings({ character, equipped: true }); } catch (e) { notify.error(e); } finally { setBusy(null); }
   };
-  return { t, opening, closeOpening, openingFailed: () => { setOpening(null); notify.say('openingFailed', 'danger'); }, watchOpening: () => setOpening('replay'), busy, restoring, mode, setMode, level, setLevel, character, setCharacter: (c: CharacterId) => updateSettings({ character: c }), playSolo: () => create(true), playOnline: () => create(false), go: (path: string) => router.push(path) };
+  return {
+    t, opening, closeOpening, openingFailed: () => { closeOpening(); notify.say('openingFailed', 'danger'); }, watchOpening: () => setOpening('replay'), busy, restoring, mode, setMode, level, setLevel, character, setCharacter: (c: CharacterId) => updateSettings({ character: c }), loadout, setLoadout: (w: LoadoutId) => updateSettings({ loadout: w }),
+    wizard, prepare: (players: Players) => setWizard({ players, step: equipped ? WIZARD_STEPS.indexOf('mission') : 0 }), play,
+    nextStep: () => setWizard((w) => w && { ...w, step: Math.min(w.step + 1, WIZARD_STEPS.length - 1) }),
+    previousStep: () => setWizard((w) => (w && w.step > 0 ? { ...w, step: w.step - 1 } : null)),
+    go: (path: string) => router.push(path),
+  };
 }
 export type MenuVM = ReturnType<typeof useMenu>;

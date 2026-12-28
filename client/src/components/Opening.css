@@ -8,3 +8,12 @@
 .opening-loading p, .opening-rotate { margin: 0; }
 .opening-rotate { display: none; position: absolute; left: 20px; right: 20px; top: 72%; text-align: center; color: var(--app-muted); }
 @media (pointer: coarse) and (orientation: portrait) { .opening-rotate { display: block; } }
+.opening-first { transition: opacity 0.35s ease-in; }
+.opening-first.is-leaving { opacity: 0; pointer-events: none; }
+.opening-first video { animation: opening-in 0.8s ease-out; }
+.opening-first .opening-skip { --background: rgb(0 0 0 / 45%); --background-hover: #000; --color: #f1f6eccc; --border-radius: 999px; --padding-start: 16px; --padding-end: 14px; min-height: 44px; font-size: 14px; }
+.opening-first .opening-skip ion-icon { font-size: 14px; }
+.opening-first .opening-start { --padding-start: 34px; --padding-end: 38px; --box-shadow: 0 8px 30px rgb(0 0 0 / 60%); animation: opening-pulse 2s ease-in-out infinite; }
+@keyframes opening-in { from { opacity: 0; } }
+@keyframes opening-pulse { 50% { filter: brightness(1.18); } }
+@media (prefers-reduced-motion: reduce) { .opening-first video, .opening-first .opening-start { animation: none; } }

@@ -79,6 +79,12 @@ export class InviteService {
     }
   }
 
+  /** The room asks this instead of timing the invite itself, so "expired" on the host's screen means it no longer opens. */
+  hasExpired(code: string): boolean {
+    const invite = this.byCode.get(code);
+    return !invite || this.now() >= invite.expiresAt;
+  }
+
   cancel(roomId: string): void {
     for (const invite of this.byToken.values()) {
       if (invite.roomId === roomId && invite.status !== 'used') { invite.status = 'cancelled'; invite.grant = null; }

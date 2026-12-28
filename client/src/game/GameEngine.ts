@@ -14,8 +14,8 @@ import { graphicsFor, textureSizeFor, type Graphics } from './graphics';
 import { Input } from './Input';
 import { ServerClock, Track } from './interpolation';
 import { buildLighting, type Lighting } from './lighting';
-import { hitFlash as enemyFlash, disposeTree, makeEnemy, makeGrenade, makeMarker, makePickup, type Actor } from './models';
-import { loadBoss, makeBoss } from './monster';
+import { hitFlash as enemyFlash, disposeTree, makeGrenade, makeMarker, makePickup, type Actor } from './models';
+import { loadMonsters, makeFoe } from './monster';
 import { loadPlayers, makePlayer } from './players';
 import { Predictor } from './Predictor';
 import { loadTrex, makeTrex, type Trex } from './trex';
@@ -39,7 +39,7 @@ interface MountNode { actor: Trex; x: number; y: number; z: number; dx: number; 
 interface EnemyNode { actor: Actor; track: Track; hp: number }
 
 /** Kick of each shot, in radians: always up, and to a random side. */
-const RECOIL: Record<WeaponId, { up: number; side: number }> = { rifle: { up: 0.0075, side: 0.004 }, spread: { up: 0.035, side: 0.01 }, laser: { up: 0.013, side: 0.004 } };
+const RECOIL: Record<WeaponId, { up: number; side: number }> = { rifle: { up: 0.0075, side: 0.004 }, heavy: { up: 0.016, side: 0.006 }, spread: { up: 0.035, side: 0.01 }, laser: { up: 0.013, side: 0.004 } };
 interface Subject { pose: { x: number; y: number; z: number }; crouch: boolean; prone: boolean; riding: boolean }
 const CROUCH_RECOIL = 0.6;
 const PRONE_RECOIL = 0.35;
@@ -126,7 +126,11 @@ export class GameEngine {
     this.surfaces = new Surfaces(g.textureSize, Math.min(8, this.renderer.capabilities.getMaxAnisotropy()));
     this.world = buildWorld(this.scene, this.level, g, this.surfaces, this.shoulder !== null);
     this.fx = new Effects(this.scene, g.lamps);
-    this.boss = this.level.zones.some((z) => z.waves.some((w) => w.includes('boss'))) ? makeBoss() : null;
+    this.boss = this.level.zones.some((z) => z.waves.some((w) => w.includes('boss'))) ? makeFoe('boss') : null;
+    // Never shown: it keeps the shaders of the small monsters ready.
+    const standby = makeFoe('gunner').root;
+    standby.visible = false;
+    this.scene.add(standby);
     if (this.boss) { this.boss.root.visible = false; this.scene.add(this.boss.root); }
     this.applyGraphics();
     this.input = new Input(this.renderer.domElement, this.shoulder !== null);
@@ -159,7 +163,7 @@ export class GameEngine {
   }
 
   /** Downloads what must be ready before the first frame. */
-  static async load(quality: ReturnType<typeof Settings.get>['quality']): Promise<void> { await Promise.all([loadPlayers(), loadBoss(), loadTrex(), loadSky(), loadSurfaces(textureSizeFor(quality))]); }
+  static async load(quality: ReturnType<typeof Settings.get>['quality']): Promise<void> { await Promise.all([loadPlayers(), loadMonsters(), loadTrex(), loadSky(), loadSurfaces(textureSizeFor(quality))]); }
 
   dispose(): void {
     this.disposed = true;
@@ -221,12 +225,12 @@ export class GameEngine {
     });
     for (const [key, node] of this.players) if (!s.players.has(key)) { this.scene.remove(node.actor.root, node.marker.root); node.actor.dispose(); this.players.delete(key); }
 
-    if (s.phase === 'victory' || s.phase === 'gameover') this.input.release();
+    if (s.phase === 'victory' || s.phase === 'gameover' || s.phase === 'story') this.input.release();
 
     s.enemies.forEach((e, key) => {
       let node = this.enemies.get(key);
       if (!node) {
-        node = { actor: (e.kind === 'boss' && this.boss) || makeEnemy(e.kind as EnemyKind), track: new Track(), hp: e.hp };
+        node = { actor: (e.kind === 'boss' && this.boss) || makeFoe(e.kind as EnemyKind), track: new Track(), hp: e.hp };
         node.actor.root.visible = true;
         this.scene.add(node.actor.root);
         this.enemies.set(key, node);
@@ -287,7 +291,7 @@ export class GameEngine {
 
   private playFx(e: Fx): void {
     switch (e.t) {
-      case 'shot': this.fx.addTracer(e); this.sound.play(e.w, this.placeOf(e)); break;
+      case 'shot': this.fx.addTracer(e, e.id, e.cannon ? this.muzzleNear(e) : undefined); this.sound.play(e.w, this.placeOf(e)); break;
       case 'end': this.fx.endShot(e.id, e.x, e.y, e.z, e.hit); break;
       case 'grenade': this.addGrenade(e); break;
       case 'boom': if (e.id !== undefined) this.removeGrenade(e.id); this.fx.explode(e.x, e.y, e.z, e.size); this.sound.play(e.size > 3 ? 'bigBoom' : 'boom', this.placeOf(e)); break;
@@ -431,6 +435,17 @@ export class GameEngine {
     return hit ? Math.atan2(hit.z - z, hit.x - x) : this.predictor.now.facing;
   }
 
+  /** End of the cannon, as drawn, of the monster that fired from here. */
+  private muzzleNear(at: { x: number; z: number }): Vector3 | undefined {
+    let near = 4;
+    let found: Actor | null = null;
+    for (const { actor } of this.enemies.values()) {
+      const d = Math.hypot(actor.root.position.x - at.x, actor.root.position.z - at.z);
+      if (actor.muzzle && d < near) { near = d; found = actor; }
+    }
+    return found?.muzzle?.();
+  }
+
   /** Keyboard and touch fire at the nearest enemy, so players can retreat while shooting. */
   private autoAim(s: GameState, x: number, z: number): number | null {
     let best: number | null = null;
@@ -444,7 +459,7 @@ export class GameEngine {
 
   private draw(s: GameState, now: number, dt: number, controlling: boolean): void {
     const time = now / 1000;
-    const paused = s.phase === 'suspended' || s.phase === 'resuming' || !this.link.online();
+    const paused = s.phase === 'story' || s.phase === 'suspended' || s.phase === 'resuming' || !this.link.online();
     const tick = this.clock.tickAt(now) - (NET.interpolationMs / 1000) * TICK_RATE;
     const framed: { x: number; z: number }[] = [];
     /** Who the shoulder camera follows: me or, once I am out, my teammate. */
@@ -474,7 +489,7 @@ export class GameEngine {
       const moving = mine && this.wasControlling ? Math.abs(this.input.read().mx) + Math.abs(this.input.read().mz) > 0.1 : p.moving;
       const mount = stance.riding ? this.drawMount(s, p.slot, pose, dt, { moving: moving && !paused, airborne, time }) : null;
       if (mount) { root.position.set(mount.actor.root.position.x, mount.actor.root.position.y, mount.actor.root.position.z); mount.actor.root.visible = root.visible; }
-      node.actor.animate({ saddle: mount?.actor.seat(), moving: moving && !paused, crouch: stance.crouch, prone: stance.prone, climbing: stance.climbing, airborne: !mount && airborne && p.status === 'alive', down: p.status === 'downed', windup: false, attack: false, time, pitch: mine && this.shoulder ? this.input.look.pitch : 0 });
+      node.actor.animate({ saddle: mount?.actor.seat(), moving: moving && !paused, crouch: stance.crouch, prone: stance.prone, climbing: stance.climbing, airborne: !mount && airborne && p.status === 'alive', down: p.status === 'downed', windup: false, attack: false, time, pitch: mine && this.shoulder ? this.input.look.pitch : 0, weapon: p.weapon as WeaponId });
       node.marker.root.position.set(pose.x, Math.max(0, pose.y), pose.z);
       node.marker.arrow.position.y = (p.status === 'downed' || stance.prone ? 1.3 : mount ? 3.75 : 2.35) + Math.sin(time * 4) * 0.07;
       node.marker.revive.visible = p.status === 'downed';

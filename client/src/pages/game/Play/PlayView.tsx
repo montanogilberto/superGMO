@@ -4,6 +4,7 @@ import { PLAYER } from '@sgmo/shared';
 import { BusyButton } from '../../../components/BusyButton';
 import { ConnectionBadge } from '../../../components/ConnectionBadge';
 import { Loader } from '../../../components/Loader';
+import { StageVideo } from '../../../components/StageVideo';
 import { VoiceControl, VoiceMark } from '../../../components/VoiceControl';
 import type { StringKey } from '../../../i18n/strings';
 import type { PlayerView } from '../../../net/view';
@@ -102,6 +103,9 @@ export function PlayView() {
             <Result vm={vm} />
             {!view.solo && <VoiceControl mate={vm.mate} compact active={vm.visible} disabled={vm.connection !== 'CONNECTED'} />}
           </div>
+        )}
+        {view?.scene && vm.connection === 'CONNECTED' && (
+          <StageVideo key={view.scene} scene={view.scene} left={view.countdown} votes={view.players.filter((p) => p.skip).length} players={view.players.filter((p) => p.connection !== 'DISCONNECTED').length} mine={vm.me?.skip === true} onDone={vm.skip} />
         )}
       </IonContent>
     </IonPage>
