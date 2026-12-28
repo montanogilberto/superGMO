@@ -1,5 +1,5 @@
 /** Realistic shots and explosions, computed once from noise: no audio files to download. */
-export type Blast = 'rifle' | 'heavy' | 'spread' | 'enemy' | 'boom' | 'bigBoom' | 'reload';
+export type Blast = 'rifle' | 'heavy' | 'spread' | 'cannon' | 'enemy' | 'boom' | 'bigBoom' | 'reload';
 
 /** Noise between `lo` and `hi` Hz that starts at `at` and falls to 37 % every `fall` seconds. */
 interface Layer { at: number; rise: number; fall: number; lo: number; hi: number; vol: number }
@@ -51,6 +51,18 @@ const RECIPES: Record<Blast, Recipe> = {
     thump: { from: 140, to: 40, drop: 0.035, fall: 0.045, vol: 1 },
     clicks: [[0.19, 1500, 0.1], [0.275, 2000, 0.12]], // pump
     echoes: [[0.095, 0.2], [0.168, 0.13], [0.27, 0.08]],
+  },
+  // The T-Rex's: a dull, deep boom with little crack.
+  cannon: {
+    seconds: 1.5, drive: 3.4,
+    layers: [
+      { at: 0, rise: 0.0004, fall: 0.009, lo: 600, hi: 7000, vol: 0.9 },
+      { at: 0.001, rise: 0.002, fall: 0.07, lo: 70, hi: 1800, vol: 1.2 },
+      { at: 0.02, rise: 0.04, fall: 0.24, lo: 50, hi: 600, vol: 0.14 },
+    ],
+    thump: { from: 110, to: 34, drop: 0.045, fall: 0.1, vol: 1.1 },
+    clicks: [[0.21, 1100, 0.1], [0.3, 1500, 0.1]],
+    echoes: [[0.11, 0.2], [0.19, 0.13], [0.31, 0.08]],
   },
   // Heard from in front and farther away: less crack, more echo.
   enemy: {

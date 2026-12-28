@@ -18,6 +18,10 @@ export type Fx =
   | { t: 'hurt'; slot: number }
   /** Someone climbed on a T-Rex (`on`) or got off. */
   | { t: 'ride'; slot: number; on: boolean }
+  /** The T-Rex ridden by `slot` was hit. */
+  | { t: 'mountHurt'; slot: number }
+  /** A T-Rex died. */
+  | { t: 'mountDown'; x: number; y: number; z: number }
   | { t: 'pickup'; slot: number; kind: string }
   | { t: 'bonus'; key: 'teamwork' | 'revive' | 'fullSquad' | 'zone' | 'stage'; points: number };
 

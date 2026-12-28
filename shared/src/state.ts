@@ -1,5 +1,5 @@
 import { schema, t, type SchemaType } from '@colyseus/schema';
-import { PLAYER, type EnemyKind, type PickupKind, type WeaponId } from './config.ts';
+import { MOUNT, PLAYER, type EnemyKind, type PickupKind, type WeaponId } from './config.ts';
 
 export type Phase = 'lobby' | 'story' | 'playing' | 'suspended' | 'resuming' | 'gameover' | 'victory';
 export type PlayerStatus = 'alive' | 'downed' | 'respawning' | 'out';
@@ -51,6 +51,8 @@ export const PlayerState = schema({
   mag: t.uint8().default(0),
   reload: t.float32().default(0),
   grenades: t.uint8().default(0),
+  /** Pieces of meat carried, to tame a T-Rex. */
+  meat: t.uint8().default(0),
   /** Seconds left for the current downed / respawning status. */
   timer: t.float32().default(0),
   /** 0..1 */
@@ -84,6 +86,10 @@ export const MountState = schema({
   facing: t.float32().default(0),
   /** Slot of the rider, or -1. */
   rider: t.int8().default(-1),
+  /** 0 = dead; it is removed shortly after. */
+  hp: t.uint16().default(MOUNT.hp),
+  /** Has been fed: anyone can ride it. */
+  tame: t.boolean().default(false),
 }, 'MountState');
 export type MountState = SchemaType<typeof MountState>;
 

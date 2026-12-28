@@ -186,6 +186,26 @@ async function hostLeaves(): Promise<void> {
   await host.context().close(); await guest.context().close();
 }
 
+/** Third person: the captured mouse must be given back, or the exit button could not be reached. */
+async function thirdPerson(): Promise<void> {
+  const { host, guest } = await pair('third person', { mode: 'shoulder' });
+  await begin(host, guest);
+  await host.mouse.click(640, 360);
+  check(await becomes(host, 'document.pointerLockElement !== null'), 'third person, two players: a click captures the mouse');
+  await host.evaluate(() => document.exitPointerLock()); // what Esc does; a scripted Esc doesn't reach the browser itself
+  await see(host, 'aim-hint').waitFor();
+  await page(host).locator('.exit').click(); await answer(host, 'Sí, salir');
+  await see(host, 'menu-online').waitFor();
+  await page(guest).getByText('Tu compañero salió de la partida').waitFor();
+  await guest.keyboard.down('KeyW');
+  check(await becomes(guest, `sgmo().me.x > ${(await dbg(guest)).me.x + 1.5}`), 'third person, two players: the host leaves and the guest goes on');
+  await guest.keyboard.up('KeyW');
+  await page(guest).locator('.exit').click(); await answer(guest, 'Sí, salir');
+  await see(guest, 'menu-online').waitFor();
+  check(true, 'third person, two players: the last one leaves too');
+  await host.context().close(); await guest.context().close();
+}
+
 /** Every touch pad, in both cameras. */
 async function pads(mode: 'side' | 'shoulder'): Promise<void> {
   const p = await open(`pads ${mode}`, phone);
@@ -237,10 +257,10 @@ async function defeat(): Promise<void> {
   await p.context().close();
 }
 
-const runs = { menus, invitation, lobby, hostLeaves, side: () => pads('side'), shoulder: () => pads('shoulder'), defeat };
+const runs = { menus, invitation, lobby, hostLeaves, thirdPerson, side: () => pads('side'), shoulder: () => pads('shoulder'), defeat };
 const only = process.argv[2];
 // A few at a time: every match draws in 3D.
-for (const group of [['menus', 'invitation', 'hostLeaves'], ['lobby', 'defeat'], ['side', 'shoulder']] as (keyof typeof runs)[][]) {
+for (const group of [['menus', 'invitation', 'hostLeaves'], ['lobby', 'defeat'], ['side', 'shoulder'], ['thirdPerson']] as (keyof typeof runs)[][]) {
   await Promise.all(group.filter((n) => !only || n === only).map((n) => runs[n]().catch(async (e: Error) => {
     check(false, `${n} crashed: ${e.message.split('\n').slice(0, 4).join(' ')}`);
     for (const [i, p] of browser.contexts().flatMap((c) => c.pages()).entries()) await p.screenshot({ path: `${OUT}/buttons-crash-${n}-${i}.png` }).catch(() => undefined);

@@ -1,13 +1,13 @@
 import { bodyHeight, muzzleHeight,
-  BOSS_CANNON, CAMERA, DT, ENEMIES, EnemyState, GameState, GRENADE, HEADS, HEADSHOT, MOUNT, MountState, MOVE, MUZZLE_FORWARD, NET, PickupState, PLAYER, PlayerState, RESPAWN, SCORE, SOLO_HP_FACTOR,
-  decodeInput, groundHeight, loadoutOf, moveHorizontal, stepGrenade, stepMovement, weaponFor, wrapAngle,
+  BOSS_CANNON, CAMERA, DT, ENEMIES, EnemyState, GameState, GRENADE, HEADS, HEADSHOT, MAX_PLAYERS, MOUNT, MountState, MOVE, MUZZLE_FORWARD, NET, PickupState, PLAYER, PlayerState, RESPAWN, SCORE, SHELL, SOLO_HP_FACTOR,
+  decodeInput, groundHeight, heldWeapon, loadoutOf, moveHorizontal, stepGrenade, stepMovement, weaponFor, wrapAngle,
   type EnemyKind, type Flying, type Fx, type GameMode, type Level, type PickupKind, type PlayerInput, type WeaponId,
 } from '@sgmo/shared';
 
 interface Projectile {
   id: number; owner: number; ownerKey: string | null;
   x: number; y: number; z: number; vx: number; vy: number; vz: number;
-  ttl: number; damage: number; pierce: boolean; hit: Set<string>;
+  ttl: number; damage: number; pierce: boolean; /** Explodes where it hits. */ shell: boolean; hit: Set<string>;
 }
 
 interface Grenade extends Flying { id: number; ownerKey: string; fuse: number }
@@ -49,6 +49,8 @@ export class GameSim {
   private waves: Shockwave[] = [];
   /** Vertical speed of each T-Rex without a rider. */
   private readonly mountFall = new Map<string, number>();
+  /** Seconds each dead T-Rex stays on the ground. */
+  private readonly corpses = new Map<string, number>();
   private nextId = 1;
   private waveIndex = 0;
   /** Fixed when the room is created. */
@@ -70,6 +72,7 @@ export class GameSim {
     s.pickups.clear();
     s.mounts.clear();
     this.mountFall.clear();
+    this.corpses.clear();
     this.enemies.clear();
     this.pickupTtl.clear();
     this.projectiles = [];
@@ -82,17 +85,18 @@ export class GameSim {
     s.zoneKills = 0;
     s.zoneTotal = 0;
     s.players.forEach((p, key) => {
+      const z = p.slot === 0 ? -1.5 : 1.5;
       this.players.set(key, { queue: [], budget: 0, starved: 0, lastQueuedSeq: p.lastSeq, cooldown: 0, invulnerable: 0, jumpHeld: false, grenadeHeld: false, grenadeCooldown: 0, rideHeld: false, rideCooldown: 0 });
       Object.assign(p, {
-        x: spawnX, y: 0, z: p.slot === 0 ? -1.5 : 1.5, vy: 0, facing: 0, crouch: false, prone: false, grounded: true, climbing: false, moving: false, riding: false,
-        hp: PLAYER.maxHp, lives: PLAYER.lives, status: 'alive', timer: 0, revive: 0, kills: 0, invulnerable: false,
+        x: spawnX, y: groundHeight(spawnX, z, 99, PLAYER.radius, this.level), z, vy: 0, facing: 0, crouch: false, prone: false, grounded: true, climbing: false, moving: false, riding: false,
+        hp: PLAYER.maxHp, lives: PLAYER.lives, status: 'alive', timer: 0, revive: 0, kills: 0, invulnerable: false, meat: 0,
       });
       this.equip(p, loadoutOf(p.loadout));
       this.refillGrenades(p);
     });
     for (const zone of this.level.zones) for (const p of zone.pickups) this.addPickup(p.kind, p.x, p.z, Infinity);
-    this.level.mounts.slice(0, s.players.size).forEach(({ ahead, z }, i) => {
-      const x = spawnX + ahead;
+    this.level.mounts.forEach(({ x, z }, i) => {
+      if (i % MAX_PLAYERS >= s.players.size) return;
       s.mounts.set(String(i), new MountState({ x, y: groundHeight(x, z, 99, PLAYER.radius, this.level), z, facing: 0, rider: -1 }));
     });
     this.updateBounds();
@@ -226,13 +230,14 @@ export class GameSim {
     let min: number = pressed ? MOUNT.reach : MOUNT.landRadius;
     this.state.mounts.forEach((m) => {
       const above = p.y - m.y;
-      if (m.rider >= 0 || Math.abs(above) > MOUNT.landTo || (!pressed && above < MOUNT.landFrom)) return;
+      if (m.rider >= 0 || m.hp === 0 || (!m.tame && p.meat === 0) || Math.abs(above) > MOUNT.landTo || (!pressed && above < MOUNT.landFrom)) return;
       // Out of the limits of the shared camera: the player could not go there on foot either.
       if (m.x < this.state.minX || m.x > this.state.maxX) return;
       const d = Math.hypot(m.x - p.x, m.z - p.z);
       if (d < min) { min = d; best = m; }
     });
     if (!best) return;
+    if (!best.tame) { best.tame = true; p.meat -= 1; }
     best.rider = p.slot;
     Object.assign(p, { x: best.x, y: best.y, z: best.z, vy: 0, crouch: false, prone: false, grounded: true, riding: true });
     this.emit({ t: 'ride', slot: p.slot, on: true });
@@ -265,7 +270,29 @@ export class GameSim {
     Object.assign(p, { x: to.x, z: to.z, vy: MOUNT.exitHop, grounded: false });
   }
 
+  /** The T-Rex takes the hit instead of its rider. When it dies, the rider falls off and goes on on foot. */
+  private hurtMount(p: PlayerState, meta: PlayerMeta, damage: number): void {
+    this.state.mounts.forEach((m, key) => {
+      if (m.rider !== p.slot) return;
+      m.hp = Math.max(0, m.hp - damage);
+      this.emit({ t: 'mountHurt', slot: p.slot });
+      if (m.hp > 0) return;
+      this.dismount(p);
+      this.stepAside(p);
+      meta.rideCooldown = MOUNT.cooldown;
+      meta.invulnerable = MOUNT.fallInvulnerable;
+      this.corpses.set(key, MOUNT.corpse);
+      this.emit({ t: 'mountDown', x: m.x, y: m.y, z: m.z });
+    });
+  }
+
   private updateMounts(): void {
+    for (const [key, left] of this.corpses) {
+      if (left > DT) { this.corpses.set(key, left - DT); continue; }
+      this.corpses.delete(key);
+      this.mountFall.delete(key);
+      this.state.mounts.delete(key);
+    }
     const riders = new Map([...this.state.players.values()].filter((p) => p.riding).map((p) => [p.slot, p]));
     this.state.mounts.forEach((m, key) => {
       const p = riders.get(m.rider);
@@ -290,6 +317,7 @@ export class GameSim {
   }
 
   private startReload(p: PlayerState): void {
+    if (p.riding) return; // the cannons need none
     const { mag, reload } = weaponFor(this.mode, p.weapon as WeaponId);
     if (p.reload === 0 && p.mag < mag && p.ammo !== 0) p.reload = reload;
   }
@@ -305,9 +333,10 @@ export class GameSim {
   }
 
   private fire(p: PlayerState, key: string, meta: PlayerMeta, pitch: number): void {
-    const weapon = weaponFor(this.mode, p.weapon as WeaponId);
+    const id = heldWeapon(p);
+    const weapon = weaponFor(this.mode, id);
     const free = this.mode === 'shoulder';
-    if (free && (p.reload > 0 || p.mag === 0)) { this.startReload(p); return; }
+    if (free && !p.riding && (p.reload > 0 || p.mag === 0)) { this.startReload(p); return; }
     meta.cooldown = weapon.cooldown;
     const y = p.y + muzzleHeight(p);
     const target = free ? null : this.aimAssist(p, y);
@@ -318,9 +347,10 @@ export class GameSim {
       const a = yaw + (weapon.pellets > 1 ? (i / (weapon.pellets - 1) - 0.5) * weapon.arc : 0);
       const x = p.x + Math.cos(a) * MUZZLE_FORWARD;
       const z = p.z + Math.sin(a) * MUZZLE_FORWARD;
-      this.shoot(p.slot, key, p.weapon as WeaponId, x, y, z, Math.cos(a) * flat * weapon.speed, rise * weapon.speed, Math.sin(a) * flat * weapon.speed,
+      this.shoot(p.slot, key, id, x, y, z, Math.cos(a) * flat * weapon.speed, rise * weapon.speed, Math.sin(a) * flat * weapon.speed,
         weapon.ttl, weapon.damage, weapon.pierce);
     }
+    if (p.riding) return; // the cannons never run out
     if (!free) { if (p.ammo > 0 && --p.ammo === 0) this.equip(p, loadoutOf(p.loadout)); return; }
     p.mag -= 1;
     if (p.mag > 0) return;
@@ -347,10 +377,12 @@ export class GameSim {
     return best;
   }
 
-  private hurtPlayer(key: string, damage: number): void {
+  /** `height`: where it hits, over the player's feet. On a T-Rex, low hits are for the T-Rex. */
+  private hurtPlayer(key: string, damage: number, height = 0): void {
     const p = this.state.players.get(key);
     const meta = this.players.get(key);
     if (!p || !meta || p.status !== 'alive' || meta.invulnerable > 0) return;
+    if (p.riding && height < MOUNT.saddle) { this.hurtMount(p, meta, damage); return; }
     p.hp = Math.max(0, p.hp - damage);
     this.emit({ t: 'hurt', slot: p.slot });
     if (p.hp > 0) return;
@@ -647,7 +679,7 @@ export class GameSim {
   private shoot(owner: number, ownerKey: string | null, w: WeaponId | 'enemy', x: number, y: number, z: number,
     vx: number, vy: number, vz: number, ttl: number, damage: number, pierce: boolean, cannon = false): void {
     const id = this.nextId++;
-    this.projectiles.push({ id, owner, ownerKey, x, y, z, vx, vy, vz, ttl, damage, pierce, hit: new Set() });
+    this.projectiles.push({ id, owner, ownerKey, x, y, z, vx, vy, vz, ttl, damage, pierce, shell: w === 'cannon', hit: new Set() });
     const r = (n: number) => Math.round(n * 100) / 100;
     this.emit({ t: 'shot', id, owner, w, x: r(x), y: r(y), z: r(z), vx: r(vx), vy: r(vy), vz: r(vz), ttl, ...(cannon && { cannon }) });
   }
@@ -670,7 +702,14 @@ export class GameSim {
     b.y += b.vy * dt;
     b.z += b.vz * dt;
     b.ttl -= dt;
-    const end = (hit: 'enemy' | 'player' | 'wall') => { this.emit({ t: 'end', id: b.id, x: b.x, y: b.y, z: b.z, hit }); return false; };
+    const end = (hit: 'enemy' | 'player' | 'wall') => {
+      this.emit({ t: 'end', id: b.id, x: b.x, y: b.y, z: b.z, hit });
+      if (b.shell) {
+        this.emit({ t: 'boom', x: b.x, y: b.y, z: b.z, size: 1.8 });
+        this.blast(b, SHELL, b.ownerKey!, b.hit);
+      }
+      return false;
+    };
 
     if (b.y < 0 || this.level.boxes.some((k) => b.y < k.h && Math.abs(b.x - k.x) < k.w / 2 && Math.abs(b.z - k.z) < k.d / 2)) return end('wall');
 
@@ -687,7 +726,7 @@ export class GameSim {
     } else {
       for (const [key, p] of this.state.players.entries()) {
         if (p.status !== 'alive' || !sweepHits(x0, y0, z0, b, p, PLAYER.radius, bodyHeight(p))) continue;
-        this.hurtPlayer(key, b.damage);
+        this.hurtPlayer(key, b.damage, b.y - p.y);
         return end('player');
       }
     }
@@ -702,7 +741,7 @@ export class GameSim {
     const flat = Math.cos(pitch) * GRENADE.speed;
     // Rounded first, so the server flies exactly what the browsers were told.
     const path: Flying = {
-      x: r(p.x), y: r(p.y + (p.crouch || p.prone || p.riding ? muzzleHeight(p) : GRENADE.height)), z: r(p.z),
+      x: r(p.x), y: r(p.y + (p.riding ? MOUNT.hand : p.crouch || p.prone ? muzzleHeight(p) : GRENADE.height)), z: r(p.z),
       vx: r(Math.cos(p.facing) * flat), vy: r(Math.sin(pitch) * GRENADE.speed + GRENADE.lift), vz: r(Math.sin(p.facing) * flat),
     };
     const id = this.nextId++;
@@ -716,21 +755,27 @@ export class GameSim {
       g.fuse -= DT;
       if (g.fuse > 0) return true;
       this.emit({ t: 'boom', x: g.x, y: g.y, z: g.z, size: 3, id: g.id });
-      let hits = 0;
-      let kill = false;
-      for (const [key, e] of [...this.state.enemies.entries()]) {
-        const def = ENEMIES[e.kind as EnemyKind];
-        // To the nearest point of the body, so big enemies are not harder to hit.
-        const dist = Math.hypot(Math.max(0, Math.hypot(e.x - g.x, e.z - g.z) - def.radius), Math.max(0, e.y - g.y, g.y - e.y - def.height));
-        if (dist > GRENADE.blast) continue;
-        this.hurtEnemy(key, e, Math.round(GRENADE.damage + (GRENADE.edgeDamage - GRENADE.damage) * (dist / GRENADE.blast)), g.ownerKey);
-        hits += 1;
-        kill ||= e.hp === 0;
-      }
-      const owner = this.state.players.get(g.ownerKey);
-      if (hits > 0 && owner) this.emit({ t: 'hit', slot: owner.slot, head: false, kill });
+      this.blast(g, GRENADE, g.ownerKey);
       return false;
     });
+  }
+
+  /** Hurts the enemies around an explosion, except those in `spared`. */
+  private blast(at: { x: number; y: number; z: number }, { blast, damage, edgeDamage }: { blast: number; damage: number; edgeDamage: number }, by: string, spared?: Set<string>): void {
+    let hits = 0;
+    let kill = false;
+    for (const [key, e] of [...this.state.enemies.entries()]) {
+      if (spared?.has(key)) continue;
+      const def = ENEMIES[e.kind as EnemyKind];
+      // To the nearest point of the body, so big enemies are not harder to hit.
+      const dist = Math.hypot(Math.max(0, Math.hypot(e.x - at.x, e.z - at.z) - def.radius), Math.max(0, e.y - at.y, at.y - e.y - def.height));
+      if (dist > blast) continue;
+      this.hurtEnemy(key, e, Math.round(damage + (edgeDamage - damage) * (dist / blast)), by);
+      hits += 1;
+      kill ||= e.hp === 0;
+    }
+    const owner = this.state.players.get(by);
+    if (this.mode === 'shoulder' && hits > 0 && owner) this.emit({ t: 'hit', slot: owner.slot, head: false, kill });
   }
 
   private hurtEnemy(key: string, e: EnemyState, damage: number, by: string): void {
@@ -793,6 +838,9 @@ export class GameSim {
           p.hp = Math.min(PLAYER.maxHp, p.hp + 40);
         } else if (item.kind === 'life') {
           p.lives = Math.min(9, p.lives + 1);
+        } else if (item.kind === 'meat') {
+          if (p.meat > 0) continue; // the other piece is for the teammate
+          p.meat = 1;
         } else {
           const id = item.kind as WeaponId;
           const { ammo } = weaponFor(this.mode, id);
@@ -807,7 +855,7 @@ export class GameSim {
 }
 
 /** Where drones and the boss aim on a player's body: they shoot from above, so lying down is no shelter from them. */
-const aimedHeight = (p: PlayerState): number => p.prone ? PLAYER.proneHeight / 2 : 0.8;
+const aimedHeight = (p: PlayerState): number => p.riding ? MOUNT.riderAim : p.prone ? PLAYER.proneHeight / 2 : 0.8;
 
 /** Segment (previous position -> current) against an upright cylinder, so fast bullets never tunnel. */
 function sweepHits(x0: number, y0: number, z0: number, b: { x: number; y: number; z: number }, t: { x: number; y: number; z: number }, r: number, h: number): boolean {
