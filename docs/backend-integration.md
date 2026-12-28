@@ -119,18 +119,20 @@ Las tablas y procedimientos no se definen aquí a propósito: salen del flujo PR
 
 | Ruta | Cuerpo | Respuesta |
 |---|---|---|
-| `POST /api/rooms` | `{name, solo}` | 201 con reserva de lugar |
-| `POST /api/invites/redeem` | `{invite, name}`; token o código | 200 con reserva de lugar |
+| `POST /api/rooms` | `{name, solo, mode?, character?, progress?, mission?}`; `mission` es `{world, level}` | 201 con reserva de lugar |
+| `POST /api/invites/redeem` | `{invite, name, character?, progress?}`; token o código | 200 con reserva de lugar |
 | `GET /health` | | `{status: "ok"}` |
 
 Errores `{error}`: `INVITE_INVALID`, `INVITE_EXPIRED`, `INVITE_USED`, `INVITE_CANCELLED`, `ROOM_FULL`, `ROOM_GONE`, `RATE_LIMITED`,
-`AUTH_REQUIRED`, `AUTH_INVALID`, `SERVER_BUSY`, `TOO_MANY_ROOMS`, `BAD_REQUEST`, `SERVER_ERROR`. La reserva abre el WebSocket y vence en 15 s.
+`AUTH_REQUIRED`, `AUTH_INVALID`, `SERVER_BUSY`, `TOO_MANY_ROOMS`, `BAD_REQUEST`, `SERVER_ERROR`,
+`LEVEL_LOCKED`, `PROGRESS_INVALID`. `progress` es el avance firmado que el servidor entregó antes (ver [worlds.md](worlds.md)). La reserva abre el WebSocket y vence en 15 s.
 
 ## 6. Variables de entorno
 
 | Dónde | Variable | Secreta | Estado |
 |---|---|---|---|
 | Servidor de juego | Ver [.env.example](../.env.example) | No | Existe |
+| Servidor de juego | `PROGRESS_SECRET` | **Sí** | Existe |
 | Servidor de juego | `GAME_TICKET_PUBLIC_KEY` | No, es pública | Existe |
 | Servidor de juego | `BACKEND_API_URL`, `GAME_SERVER_KEY` | La segunda, sí | Propuesta |
 | Backend | `GAME_TICKET_PRIVATE_KEY`, `GAME_SERVER_KEY` | **Sí** | Propuesta |

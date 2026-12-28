@@ -1,0 +1,55 @@
+.speech { --who: var(--ion-text-color); display: flex; align-items: center; gap: 12px; text-align: left; animation: speech-in 0.25s ease-out; }
+.speech p { margin: 0; text-wrap: pretty; }
+.speech strong { display: block; color: var(--who); font-size: 0.8em; }
+.speech img { flex: none; width: 56px; height: 56px; object-fit: cover; border-radius: 50%; border: 2px solid var(--who); background: #13291c; }
+.speech .signal { flex: none; width: 56px; height: 56px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--who); background: repeating-linear-gradient(0deg, transparent 0 4px, var(--who) 4px 6px); opacity: 0.75; }
+.by-gael { --who: var(--app-p1); }
+.by-gilbertito { --who: var(--app-p2); }
+.by-commander { --who: var(--ion-color-primary); }
+.by-nebula { --who: #c79bff; }
+.by-unknown { --who: var(--ion-color-success); }
+.by-nebula p, .by-unknown p { font-family: ui-monospace, Menlo, Consolas, monospace; }
+@keyframes speech-in { from { opacity: 0; transform: translateY(6px); } }
+
+.play:has(.cutscene) .hud { visibility: hidden; }
+.cutscene { position: absolute; inset: 0; z-index: 2; overflow: hidden; pointer-events: auto; display: flex; flex-direction: column; justify-content: space-between; color: var(--ion-text-color);
+  background: radial-gradient(110% 80% at 50% 115%, #43331f 0%, #16202b 45%, #070b10 100%); }
+/* Until there is art: a night sky over the planet. */
+.sky { position: absolute; inset: 0; background: radial-gradient(1.5px 1.5px at 20% 30%, #fff, transparent), radial-gradient(1.5px 1.5px at 70% 18%, #fff, transparent), radial-gradient(1px 1px at 45% 60%, #cde, transparent), radial-gradient(2px 2px at 85% 45%, #fdb, transparent), radial-gradient(1px 1px at 10% 75%, #fff, transparent); background-size: 260px 210px, 340px 280px, 190px 170px, 430px 390px, 230px 250px; }
+.sky::after { content: ''; position: absolute; left: 50%; top: 52%; width: 190vmax; height: 190vmax; transform: translateX(-50%); border-radius: 50%; background: radial-gradient(circle at 50% 0, #28577a 0, #0d2233 22%, #060c13 45%); box-shadow: 0 0 70px 8px #63b8ff73; }
+.squad { position: relative; display: flex; justify-content: center; gap: clamp(20px, 8vw, 110px); }
+.squad img { width: min(200px, 26vh); height: auto; }
+/* The boss is on the field, so the game itself is the picture. */
+.cutscene.part-boss:not(.has-art), .cutscene.part-end:not(.has-art) { background: linear-gradient(#070b10d9, transparent 35% 60%, #070b10d9); }
+.cutscene .art, .cutscene video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.cutscene .art { animation: art-drift 24s ease-out both; }
+@keyframes art-drift { from { transform: scale(1.02); } to { transform: scale(1.12); } }
+.cutscene h1, .cutscene .caption { position: relative; }
+.cutscene h1 { margin: 0; padding: calc(22px + var(--ion-safe-area-top, 0px)) 24px 40px; font-family: var(--app-font-display); font-weight: 400; font-size: clamp(28px, 5vw, 52px); line-height: 1.05; text-align: center; text-wrap: balance; color: var(--ion-color-primary); background: linear-gradient(#070b10e6, transparent); animation: speech-in 0.5s ease-out; }
+.cutscene .caption { min-height: 132px; box-sizing: border-box; display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 16px 24px; background: #070b10e6;
+  padding: 16px calc(24px + var(--ion-safe-area-right, 0px)) calc(16px + var(--ion-safe-area-bottom, 0px)) calc(24px + var(--ion-safe-area-left, 0px)); }
+.cutscene .speech { max-width: 760px; margin: 0 auto; font-size: clamp(17px, 2.2vw, 22px); line-height: 1.4; }
+.cutscene .by-narrator { justify-content: center; }
+.cutscene .skip { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; font-size: 13px; color: var(--app-muted); font-variant-numeric: tabular-nums; }
+
+.radio { position: absolute; left: 50%; bottom: calc(18px + var(--ion-safe-area-bottom, 0px)); transform: translateX(-50%); width: min(480px, 90%); }
+.radio .speech { padding: 8px 14px 8px 8px; border-radius: var(--app-radius-md); background: #0b1a12e0; font-size: 15px; line-height: 1.35; }
+.radio .speech img, .radio .speech .signal { width: 42px; height: 42px; }
+@media (pointer: coarse) {
+  /* Between the stick and the buttons. */
+  .radio { left: calc(162px + var(--ion-safe-area-left, 0px)); right: calc(216px + var(--ion-safe-area-right, 0px)); width: auto; transform: none; }
+}
+@media (pointer: coarse) and (orientation: portrait) {
+  .radio { left: 4%; right: 4%; bottom: 236px; }
+}
+@media (max-width: 700px) {
+  .cutscene .caption { grid-template-columns: 1fr; }
+  .cutscene .skip { flex-direction: row; justify-content: flex-end; align-items: center; }
+}
+@media (max-height: 430px) {
+  .cutscene .caption { min-height: 92px; padding-top: 8px; }
+  .cutscene h1 { padding-top: 12px; }
+  .radio .speech { font-size: 13px; padding: 5px 10px 5px 5px; }
+  .radio .speech img, .radio .speech .signal { width: 32px; height: 32px; }
+}
+@media (prefers-reduced-motion: reduce) { .speech, .cutscene h1, .cutscene .art { animation: none; } }

@@ -1,0 +1,41 @@
+# Mundos y niveles
+
+La campaña tiene 10 mundos con 5 niveles cada uno. Las **reglas** de un mundo están en `shared/` y su **aspecto y sonido** en `client/`.
+El motor, el servidor y las pantallas no conocen ningún mundo en particular.
+
+| Pieza | Archivo | Qué hace |
+|---|---|---|
+| Mundo (reglas) | `shared/src/worlds/<mundo>.ts` | Enemigos, jefe, peligros, zonas de cada nivel, premio |
+| Mundo (aspecto) | `client/src/worlds/<mundo>.ts` | Terreno, escenario, luz, clima, música, modelos de enemigos |
+| `LevelManager` | `shared/src/LevelManager.ts` | Qué nivel se juega y a cuál se puede pasar. Lo usa el servidor |
+| `WorldManager` | `client/src/game/WorldManager.ts` | Descarga un mundo solo cuando se juega y lo pone en escena |
+| Progreso | `shared/src/progress.ts` | Qué está abierto, premios, experiencia |
+| Comportamientos | `server/src/sim/brains.ts`, `boss.ts` | Movimientos reutilizables de enemigos y ataques de jefe |
+| Peligros | `shared/src/hazards.ts`, `client/src/game/hazardView.ts` | Charcos, pulsos, corrientes de aire o agua y proyectiles del cielo |
+
+## Agregar un mundo
+
+TypeScript marca como error cualquier paso que falte, salvo la imagen.
+
+1. Agrega su nombre al tipo `WorldId`.
+2. Crea `shared/src/worlds/<mundo>.ts` con `defineWorld` y ponlo en `WORLDS` (`shared/src/worlds/index.ts`), en el lugar que le toca en la campaña.
+3. Crea `client/src/worlds/<mundo>.ts`, que exporta un `WorldModule`: un modelo por cada enemigo y un aspecto por cada peligro que usan las reglas.
+4. Regístralo en `MODULES` (`client/src/game/WorldManager.ts`).
+5. Agrega su isla en `client/src/game/dioramas.ts` y sus textos en `client/src/i18n/worlds.ts` (español e inglés).
+6. Comprueba que se puede ganar: `npx vitest run server/test/campaign.test.ts` (dos bots juegan cada nivel).
+7. Haz su imagen para el menú: `npm run build && npx tsx e2e/worlds.ts previews <mundo>`.
+
+### Zonas
+
+Cada zona es un texto: `'marine x2 crab | gull x3'` son dos oleadas. Si aparece el objetivo del mundo, la zona termina al destruirlo; si aparece el jefe, es la última.
+
+## Progreso
+
+- Ganar un nivel abre el siguiente. Ganar el quinto completa el mundo, abre el que sigue y da un premio permanente.
+- En pareja, el anfitrión elige entre los niveles que **él** tiene abiertos. Cada jugador recibe su propia experiencia y su propio avance.
+  Si el invitado aún no ha llegado a ese nivel, gana experiencia, pero su campaña no avanza.
+- La partida empieza cuando los dos navegadores terminaron de cargar el nivel, o tras `LOAD_SECONDS`.
+- El servidor firma el progreso y el navegador lo guarda. Nadie puede abrir mundos a mano, pero el progreso no pasa a otro dispositivo,
+  y quien tenga una copia anterior puede volver a ella.
+- **`PROGRESS_SECRET` debe ser fijo en cada ambiente.** Si cambia, los jugadores empiezan de nuevo.
+  `npm run dev` crea uno en `node_modules/.progress-secret`.

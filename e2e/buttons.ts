@@ -7,7 +7,7 @@ import { mkdirSync } from 'node:fs';
 import { chromium, type BrowserContextOptions, type Page } from 'playwright-core';
 import { startMatch, type MatchChoices } from './menu.ts';
 
-const PORT = 28050;
+const PORT = Number(process.env.E2E_PORT ?? 28050);
 const URL_ = `http://localhost:${PORT}`;
 const OUT = 'e2e/artifacts';
 mkdirSync(OUT, { recursive: true });
@@ -57,7 +57,7 @@ async function menus(): Promise<void> {
     await page(p).locator('ion-segment-button').filter({ hasText: text }).click();
     await becomes(p, `JSON.parse(localStorage.getItem('sgmo.settings')).quality === '${value}'`).then((ok) => check(ok, `options: quality ${text}`));
   }
-  for (const [i, key] of ['volume', 'voiceVolume'].entries()) {
+  for (const [i, key] of ['volume', 'music', 'voiceVolume'].entries()) {
     const box = (await page(p).locator('ion-range').nth(i).boundingBox())!;
     await p.mouse.click(box.x + box.width * 0.25, box.y + box.height - 18); await sleep(200);
     const value = (await saved(p))[key];
@@ -86,7 +86,7 @@ async function menus(): Promise<void> {
     for (const id of t === 'character' ? ['gilbertito', 'gael'] : ['heavy', 'rifle']) { await see(p, `${t}-${id}`).click(); check(await see(p, `${t}-${id}`).locator('input').isChecked(), `wizard: ${id} can be chosen`); }
     await see(p, 'wizard-next').click();
   }
-  for (const id of ['level-bootcamp', 'level-jungle', 'mode-shoulder', 'mode-side']) { await see(p, id).click(); check(await see(p, id).locator('input').isChecked(), `wizard: ${id} can be chosen`); }
+  for (const id of ['level-bootcamp', 'level-campaign', 'mode-shoulder', 'mode-side']) { await see(p, id).click(); check(await see(p, id).locator('input').isChecked(), `wizard: ${id} can be chosen`); }
   for (let i = 0; i < 3; i++) await see(p, 'wizard-back').click();
   await see(p, 'menu-solo').waitFor();
   check(true, 'wizard: Volver returns step by step to the menu');

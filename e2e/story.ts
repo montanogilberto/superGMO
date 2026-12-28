@@ -1,93 +1,91 @@
 /**
- * The videos between stages in real Chrome: every file plays with sound, the match waits, and both players must agree to skip.
- *   npx tsx e2e/story.ts    needs `npm run build`
+ * Goes through the story in a real Chrome: opening, votes to skip, radio, boss and world 10, and photographs it.
+ *   npx tsx e2e/story.ts [together|boss]      Requires `npm run build`.
  */
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { chromium, type Page } from 'playwright-core';
+import { campaignToken, TEST_SECRET } from './campaign.ts';
 import { startMatch } from './menu.ts';
 
 const OUT = 'e2e/artifacts';
 mkdirSync(OUT, { recursive: true });
-const check = (ok: boolean, what: string) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}  (${(performance.now() / 1000).toFixed(1)} s)`); if (!ok) process.exitCode = 1; };
-const start = async (port: number, env: object = {}) => {
-  const s = spawn('node', ['server/dist/index.js'], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, PORT: String(port), ...env } });
-  await new Promise<void>((r) => s.stdout.on('data', (d: Buffer) => { if (String(d).includes('listening')) r(); }));
-  return s;
-};
-const servers = await Promise.all([start(28040), start(28041, { DEBUG_START_ZONE: '3' })]);
+const PORT = Number(process.env.E2E_PORT ?? 28201);
+const url = (port: number) => `http://localhost:${port}`;
+/** One server where levels start at the beginning, another where they start at the boss. */
+const servers = [[PORT, '0'], [PORT + 1, '99']].map(([port, zone]) => spawn('node', ['server/dist/index.js'], {
+  stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, PORT: String(port), DEBUG_START_ZONE: String(zone), PROGRESS_SECRET: TEST_SECRET, CREATE_LIMIT_PER_MINUTE: '100', MAX_ROOMS_PER_IP: '100' },
+}));
+process.on('exit', () => { for (const s of servers) s.kill(); });
+await Promise.all(servers.map((s) => new Promise<void>((r) => s.stdout.on('data', (d: Buffer) => { if (String(d).includes('listening')) r(); }))));
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
+let failed = false;
+const check = (ok: boolean, what: string) => { if (!ok) failed = true; console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}`); };
+const visible = (p: Page, id: string) => p.locator(`[data-testid="${id}"]:visible`).first();
+const scene = (p: Page, id: string) => p.locator(`[data-testid="cutscene"][data-scene="${id}"]`).waitFor({ timeout: 25_000 });
+const shot = (p: Page, name: string) => p.screenshot({ path: `${OUT}/story-${name}.png` });
 const errors: string[] = [];
-async function open(port: number, path = '/', phone = false): Promise<Page> {
-  const ctx = await browser.newContext(phone ? { viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true } : { viewport: { width: 1280, height: 720 } });
-  await ctx.addInitScript(() => { localStorage.setItem('sgmo.debug', '1'); localStorage.setItem('sgmo.opening', 'seen'); localStorage.setItem('sgmo.settings', JSON.stringify({ quality: 'low' })); });
+
+async function open(size: { width: number; height: number }, token?: string, touch = false): Promise<Page> {
+  const ctx = await browser.newContext({ viewport: size, hasTouch: touch, isMobile: touch });
+  await ctx.addInitScript((t) => { localStorage.setItem('sgmo.debug', '1'); localStorage.setItem('sgmo.opening', 'seen'); if (t) localStorage.setItem('sgmo.progress', t); }, token);
   const p = await ctx.newPage();
-  p.setDefaultTimeout(30_000);
   p.on('pageerror', (e) => errors.push(e.message));
-  await p.goto(`http://localhost:${port}${path}`);
   return p;
 }
-const video = (p: Page) => p.getByTestId('stage-video');
-const scene = (p: Page) => video(p).getAttribute('data-scene');
-const playing = (p: Page) => p.waitForFunction(() => { const v = document.querySelector<HTMLVideoElement>('.stage-video video'); return !!v && v.currentTime > 0.5 && !v.paused && !v.muted && v.volume > 0; });
-const phase = (p: Page, want: string) => p.waitForFunction((w) => (window as any).sgmo?.()?.phase === w, want);
-const seek = (p: Page, left: number) => p.evaluate((l) => { const v = document.querySelector<HTMLVideoElement>('.stage-video video')!; v.currentTime = v.duration - l; }, left);
+async function enter(p: Page, port: number, world: string, level: number): Promise<void> {
+  await p.goto(`${url(port)}/worlds`);
+  await p.getByTestId(`world-${world}`).click();
+  await p.getByTestId(`level-${level}`).click();
+  await p.getByTestId('world-play').click();
+}
 
-try {
-  const solo = async () => {
-    const p = await open(28040);
-    await startMatch(p, 'solo');
-    await playing(p);
-    check(await scene(p) === 'jungle-patrol', 'solo: the match opens with the arrival video, with sound');
-    await p.evaluate(() => { document.querySelector<HTMLVideoElement>('.stage-video video')!.currentTime = 10; });
-    await p.waitForFunction(() => { const v = document.querySelector<HTMLVideoElement>('.stage-video video')!; return v.currentTime > 10.3 && v.readyState > 2; });
-    await p.screenshot({ path: `${OUT}/story-1-arrival.png` });
-    await p.reload();
-    await video(p).waitFor();
-    check(await scene(p) === 'jungle-patrol', 'solo: reloading the page returns to the video');
-    await p.waitForFunction(() => document.querySelector<HTMLVideoElement>('.stage-video video')!.currentTime > 0.5);
-    await seek(p, 0.7);
-    await phase(p, 'playing');
-    check(await video(p).count() === 0, 'solo: the match starts when it ends');
-    await p.screenshot({ path: `${OUT}/story-2-playing.png` });
-  };
+async function together(): Promise<void> {
+  const [a, b] = [await open({ width: 1280, height: 720 }), await open({ width: 812, height: 375 }, undefined, true)];
+  await a.goto(url(PORT)); await startMatch(a, 'online');
+  const code = (await visible(a, 'invite-code').textContent({ timeout: 20_000 }))!.replace(/\W/g, '');
+  await b.goto(`${url(PORT)}/join`); await b.waitForTimeout(800); /* the page clears the field as it enters */ await visible(b, 'code-input').locator('input').fill(code); await visible(b, 'join').click();
+  for (const p of [a, b]) await visible(p, 'ready').click();
+  await visible(a, 'start').click();
+  await Promise.all([scene(a, 'prologue'), scene(b, 'prologue')]);
+  await shot(a, 'prologue'); await shot(b, 'prologue-phone');
+  await visible(a, 'skip').click();
+  await b.waitForFunction(() => document.querySelector('[data-testid="skip-votes"]')?.textContent?.includes('1/2'));
+  await shot(a, 'waiting');
+  check(await b.locator('[data-scene="prologue"]').count() === 1, 'one vote does not skip the scene');
+  await visible(b, 'skip').click();
+  await Promise.all([scene(a, 'team'), scene(b, 'team')]);
+  check(true, 'two votes skip it on both screens');
+  await a.waitForTimeout(400); await shot(a, 'team');
+  for (const p of [a, b]) await visible(p, 'skip').click();
+  await scene(a, 'jungle-intro'); await a.waitForTimeout(900);
+  const caption = await a.locator('.cutscene .speech').innerText();
+  check(caption.includes('Perdimos contacto'), `the caption is on screen: ${caption.replace(/\n/g, ' ')}`);
+  await shot(a, 'jungle-intro');
+  for (const p of [a, b]) await visible(p, 'skip').click();
+  for (const p of [a, b]) await p.locator('[data-testid="radio"] .speech').waitFor({ timeout: 8000 });
+  check(true, 'the cousins talk on the radio when the level starts');
+  await a.waitForTimeout(500); await shot(a, 'radio'); await shot(b, 'radio-phone');
+}
 
-  const boss = async () => {
-    const p = await open(28041, '/', true);
-    await startMatch(p, 'solo');
-    await phase(p, 'playing');
-    await p.keyboard.down('KeyD');
-    await video(p).waitFor();
-    await p.keyboard.up('KeyD');
-    await playing(p);
-    check(await scene(p) === 'jungle-boss', 'boss: walking into the arena shows its video');
-    check(await p.evaluate(() => document.querySelector<HTMLVideoElement>('.stage-video video')!.currentTime < 6), 'boss: it starts from the beginning');
-    await p.screenshot({ path: `${OUT}/story-3-boss-phone.png` });
-    await p.getByTestId('stage-video-skip').click();
-    await phase(p, 'playing');
-    check(true, 'boss: skipping it starts the fight');
-  };
-
-  const pair = async () => {
-    const a = await open(28040);
-    await startMatch(a, 'online');
-    const code = (await a.getByTestId('invite-code').innerText()).replace(/\s/g, '');
-    const b = await open(28040, '/join');
-    await b.locator('[data-testid="code-input"] input').fill(code);
-    await b.getByTestId('join').click();
-    for (const p of [a, b]) await p.getByTestId('ready').click();
-    await a.getByTestId('start').click();
-    await Promise.all([playing(a), playing(b)]);
-    check(true, 'pair: both watch it');
-    await a.getByTestId('stage-video-skip').click();
-    await b.getByTestId('skip-votes').waitFor();
-    await b.screenshot({ path: `${OUT}/story-4-vote.png` });
-    check(await video(a).count() === 1 && await video(b).count() === 1, 'pair: one vote is not enough');
-    await b.getByTestId('stage-video-skip').click();
-    await Promise.all([phase(a, 'playing'), phase(b, 'playing')]);
-    check(true, 'pair: with both votes the match starts');
-  };
-
-  await Promise.all([solo(), boss(), pair()].map((run) => run.catch((e: unknown) => check(false, String(e)))));
-  check(errors.length === 0, `no page errors ${errors.join(' | ')}`);
-} finally { await browser.close(); for (const s of servers) s.kill(); }
+async function boss(): Promise<void> {
+  const p = await open({ width: 1280, height: 720 }, campaignToken('all'));
+  await enter(p, PORT + 1, 'space', 5);
+  await p.waitForFunction(() => (window as any).sgmo?.()?.phase === 'playing', null, { timeout: 90_000 })
+    .catch(async (e: unknown) => { await shot(p, 'space-stuck'); console.log(await p.evaluate(() => JSON.stringify((window as any).sgmo?.() ?? null)?.slice(0, 300))); throw e; });
+  // Jumps and changes lanes, so no crate holds the player back.
+  await p.keyboard.down('KeyD');
+  for (let i = 0; i < 60 && await p.locator('[data-scene="space-boss"]').count() === 0; i++) await Promise.all([p.keyboard.press('Space', { delay: 60 }), p.keyboard.press(Math.floor(i / 3) % 2 ? 'KeyW' : 'KeyS', { delay: 260 })]);
+  await p.keyboard.up('KeyD');
+  await scene(p, 'space-boss');
+  await p.waitForTimeout(500); await shot(p, 'space-boss');
+  await visible(p, 'skip').click();
+  await p.waitForFunction(() => (window as any).sgmo?.()?.phase === 'playing');
+  check(true, 'the last boss is presented, then the fight begins');
+}
+const only = process.argv[2];
+await Promise.all([...(only === 'boss' ? [] : [together()]), ...(only === 'together' ? [] : [boss()])].map((run) => run.catch((e: unknown) => check(false, (e as Error).message.split('\n').slice(0, 3).join(' ')))));
+check(errors.length === 0, `no errors on the page ${errors.slice(0, 2).join(' | ')}`);
+await browser.close();
+for (const s of servers) s.kill();
+process.exitCode = failed ? 1 : 0;

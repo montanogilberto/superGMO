@@ -1,4 +1,4 @@
-import { useIonRouter, useIonViewWillEnter } from '@ionic/react';
+import { useIonRouter, useIonViewDidLeave, useIonViewWillEnter } from '@ionic/react';
 import { CODE_LENGTH, type CharacterId, type LoadoutId } from '@sgmo/shared';
 import { useState } from 'react';
 import { useParams } from 'react-router-dom';
@@ -19,7 +19,8 @@ export function useJoin() {
   const { character: chosen, loadout } = useStore(settings);
   const character = chosen ?? 'gilbertito';
   const [busy, setBusy] = useState(false);
-  useIonViewWillEnter(() => { setName(settings.get().name); setCode(''); });
+  useIonViewWillEnter(() => setName(settings.get().name));
+  useIonViewDidLeave(() => setCode('')); // not on entering: a slow device would erase what was just typed
 
   // Joining takes a tap on purpose: link previews open pages in the background and would spend
   // the single-use invitation before the player arrives.

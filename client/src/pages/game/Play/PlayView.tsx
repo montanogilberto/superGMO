@@ -1,12 +1,15 @@
 import { IonButton, IonContent, IonIcon, IonPage, IonSpinner } from '@ionic/react';
 import { exitOutline, heart } from 'ionicons/icons';
-import { PLAYER } from '@sgmo/shared';
+import { LEVELS_PER_WORLD, PLAYER, WORLDS, isVideo, rankOf, worldIndex } from '@sgmo/shared';
 import { BusyButton } from '../../../components/BusyButton';
 import { ConnectionBadge } from '../../../components/ConnectionBadge';
 import { FullscreenButton } from '../../../components/FullscreenButton';
+import { Cutscene } from '../../../components/Story/Cutscene';
+import { Radio } from '../../../components/Story/Radio';
 import { Loader } from '../../../components/Loader';
 import { StageVideo } from '../../../components/StageVideo';
 import { VoiceControl, VoiceMark } from '../../../components/VoiceControl';
+import { PerkList } from '../../../components/PerkList';
 import type { StringKey } from '../../../i18n/strings';
 import type { PlayerView } from '../../../net/view';
 import { clockText } from '../../../utils/trainingRecord';
@@ -36,7 +39,7 @@ function Aim({ vm }: { vm: PlayVM }) {
   return (
     <>
       {me?.status === 'alive' && <div className="crosshair" data-testid="crosshair" aria-hidden="true"><i /><i /><i /><i /></div>}
-      {vm.hit && <div key={vm.hit.id} className={`hit${vm.hit.kill ? ' hit-kill' : vm.hit.head ? ' hit-head' : ''}`} data-testid="hit" aria-hidden="true"><i /><i /><i /><i /></div>}
+      {vm.hit && <div key={vm.hit.id} className={`hit${vm.hit.kill ? ' hit-kill' : vm.hit.head ? ' hit-head' : ''}`} data-testid="hit" data-head={vm.hit.head} aria-hidden="true"><i /><i /><i /><i /></div>}
       {me?.status === 'alive' && me.reload !== null && <div className="reloading" data-testid="reloading"><span>{t('reloading')}</span><Bar value={me.reload} className="mag" /></div>}
       {!vm.captured && <p className="notice aim-hint" data-testid="aim-hint"><b>{t('clickToAim')}</b><br />{t('shoulderKeys')}</p>}
     </>
@@ -47,6 +50,7 @@ function Notice({ vm }: { vm: PlayVM }) {
   const { t, view, me, mate, connection } = vm;
   if (!view) return null;
   if (connection !== 'CONNECTED') return <div className="notice big" role="alert" data-testid="notice-reconnecting"><IonSpinner name="crescent" /><h2>{t('suspended')}</h2><p>{t('meLost')}</p></div>;
+  if (view.phase === 'loading') return vm.loaded ? <div className="notice big" role="status" data-testid="notice-loading"><IonSpinner name="crescent" /><p>{t(view.solo ? 'waitStart' : 'waitMate')}</p></div> : null;
   if (view.phase === 'suspended') return <div className="notice big" role="alert" data-testid="notice-suspended"><h2>{t('suspended')}</h2><p>{t('peerLost')} <b>{view.countdown} s</b></p></div>;
   if (view.phase === 'resuming') return <div className="notice big"><h2>{t('resuming')}</h2><p className="count">{view.countdown}</p></div>;
   // The match is over: nobody is coming back, and nobody is still standing.
@@ -61,21 +65,56 @@ function Notice({ vm }: { vm: PlayVM }) {
   return null;
 }
 
+function RewardCard({ vm }: { vm: PlayVM }) {
+  const { t, reward } = vm;
+  if (!reward) return <p className="reward muted"><IonSpinner name="dots" /> {t('saveReward')}</p>;
+  return (
+    <div className="reward" data-testid="reward">
+      <p><b>+{reward.xp.toLocaleString('es-MX')}</b> {t('xp')} <span>{t('rank')} {rankOf(vm.progress.xp)}</span></p>
+      {reward.firstClear && <p>{t('firstClear')}</p>}
+      {reward.worldReward && <div className="world-reward"><strong>{t('worldReward')}</strong><PerkList perks={reward.worldReward} /></div>}
+    </div>
+  );
+}
+
 function Result({ vm }: { vm: PlayVM }) {
-  const { t, view } = vm;
+  const { t, view, following, me } = vm;
   if (view?.phase !== 'victory' && view?.phase !== 'gameover') return null;
+  const won = view.phase === 'victory';
+  const busy = vm.leaving || vm.asked !== null;
   return (
     <div className="result" data-testid={`result-${view.phase}`}>
       <div className="panel">
-        <h1>{t(vm.training && view.phase === 'victory' ? 'trainingDone' : view.phase)}</h1>
+        <h1>{t(vm.training && won ? 'trainingDone' : view.phase)}</h1>
+        {vm.text && <p className="muted">{vm.text.name} {view.level}: {vm.text.levels[view.level - 1]}</p>}
         {vm.best !== null && <p className="final num" data-testid="training-time">{clockText(view.seconds, true)} <small>{t('bestToday')}: {clockText(vm.best, true)}</small></p>}
         <p className="final num">{view.score.toLocaleString('es-MX')} <small>{t('score')}</small></p>
         <ul>{view.players.map((p) => <li key={p.slot} className={`name-${p.slot}`}><span>{p.name}</span><b>{p.kills} {t('kills')}</b></li>)}</ul>
-        <BusyButton expand="block" size="large" disabled={vm.leaving} onClick={vm.again} testId="again">{view.solo ? t('again') : t('toLobby')}</BusyButton>
-        <BusyButton expand="block" fill="outline" busy={vm.leaving} onClick={vm.leave}>{t('toMenu')}</BusyButton>
+        {won && !vm.training && view.level === LEVELS_PER_WORLD && <p className="core" data-testid="core">{t('coreRecovered')}: <b>{worldIndex(view.world) + 1} {t('of')} {WORLDS.length}</b></p>}
+        {won && !vm.training && <RewardCard vm={vm} />}
+        {won && vm.lastLevel && <p className="hint">{t('campaignDone')}</p>}
+        {won && following && <BusyButton expand="block" size="large" busy={vm.asked === 'next'} disabled={busy} onClick={vm.next} testId="next-level">{t('nextLevel')}: {vm.worldText(following.world).name} {following.level}</BusyButton>}
+        {won && !view.solo && !me?.host && !vm.training && !vm.lastLevel && <p className="hint muted">{t('waitHostNext')}</p>}
+        <BusyButton expand="block" size={won && following ? 'default' : 'large'} fill={won && following ? 'outline' : 'solid'} busy={vm.asked === 'again'} disabled={busy} onClick={vm.again} testId="again">{view.solo ? t('again') : t('toLobby')}</BusyButton>
+        <BusyButton expand="block" fill="outline" busy={vm.leaving} disabled={busy} onClick={vm.leave}>{t('toMenu')}</BusyButton>
       </div>
     </div>
   );
+}
+
+/** What to do now, in the words of this world. */
+function objective({ t, view, text, training }: PlayVM): string {
+  if (!view) return '';
+  if (view.phase === 'victory') return t('victory');
+  if (!view.zoneActive || !view.zoneId) return t(training ? 'advance_bootcamp' : 'advance');
+  if (text && view.zoneId === 'boss') return text.bossGoal;
+  return text && view.zoneId === 'generator' ? text.objective : t(`zone_${view.zoneId}` as StringKey);
+}
+
+/** Who wants to skip the scene. */
+function votes({ view, me }: PlayVM) {
+  const { players } = view!;
+  return { votes: players.filter((p) => p.skip).length, players: players.filter((p) => p.connection !== 'DISCONNECTED').length, mine: me?.skip === true };
 }
 
 export function PlayView() {
@@ -85,7 +124,7 @@ export function PlayView() {
     <IonPage>
       <IonContent scrollY={false} className="play">
         <div className="stage" ref={vm.stage} />
-        {!view ? <Loader text={t('reconnectingGame')} /> : !vm.loaded && !vm.failed && <Loader text={t('loading')} />}
+        {!view ? <Loader text={t('reconnectingGame')} /> : !vm.loaded && !vm.failed && <div className="level-loader"><Loader text={vm.text ? `${vm.text.name} ${view.level}: ${vm.text.levels[view.level - 1]}` : t('level_bootcamp')} />{vm.text && <p>{vm.text.tip}</p>}</div>}
         {vm.failed && <p className="notice big">{t('noWebgl')}</p>}
         {view && (
           <div className="hud">
@@ -94,15 +133,16 @@ export function PlayView() {
               <div className="mission">
                 <p className="score num" data-testid="score">{view.score.toLocaleString('es-MX')}</p>
                 {vm.training && <p className="num" data-testid="clock">{clockText(view.seconds)}</p>}
-                <p data-testid="objective">{view.zoneActive && view.zoneId ? t(`zone_${view.zoneId}` as StringKey) : view.phase === 'victory' ? t('victory') : t(vm.training ? 'advance_bootcamp' : 'advance')}{view.zoneActive && view.zoneId !== 'boss' && view.zoneTotal > 0 && <b className="num"> {view.zoneKills}/{view.zoneTotal}</b>}</p>
-                <div className="zones" aria-hidden="true">{Array.from({ length: view.zoneCount }, (_, i) => <i key={i} className={i < view.zone ? 'done' : i === view.zone ? 'now' : ''} />)}</div>
+                <p data-testid="objective">{objective(vm)}{view.zoneActive && view.zoneId !== 'boss' && view.zoneTotal > 0 && <b className="num"> {view.zoneKills}/{view.zoneTotal}</b>}</p>
+                <div className="zones" aria-hidden="true">{Array.from({ length: view.zones }, (_, i) => <i key={i} className={i < view.zone ? 'done' : i === view.zone ? 'now' : ''} />)}</div>
               </div>
             </header>
-            {view.bossHp !== null && <div className="boss-bar" data-testid="boss"><span>{t('boss')}</span><Bar value={view.bossHp} className="boss" /></div>}
+            {view.bossHp !== null && <div className="boss-bar" data-testid="boss"><span>{vm.text?.boss}</span><Bar value={view.bossHp} className="boss" /></div>}
             <div className="bonuses" aria-live="polite">{vm.bonuses.map((b) => <p key={b.id}>{t(`bonus_${b.key}`)} <b>+{b.points}</b></p>)}</div>
             {/* Before the other buttons: its zones must not cover them. */}
             <TouchControls vm={vm} />
             <Aim vm={vm} />
+            <Radio view={view} />
             <Notice vm={vm} />
             <IonButton className={vm.view?.players[0]?.mountHp != null ? 'exit exit-low' : 'exit'} fill="clear" color="light" aria-label={t('leave')} onClick={vm.askLeave}><IonIcon slot="icon-only" icon={exitOutline} /></IonButton>
             <FullscreenButton className={view.players[1]?.mountHp != null ? 'fullscreen-low' : ''} />
@@ -111,8 +151,9 @@ export function PlayView() {
             {!view.solo && <VoiceControl mate={vm.mate} compact active={vm.visible} disabled={vm.connection !== 'CONNECTED'} />}
           </div>
         )}
-        {view?.scene && vm.connection === 'CONNECTED' && (
-          <StageVideo key={view.scene} scene={view.scene} left={view.countdown} votes={view.players.filter((p) => p.skip).length} players={view.players.filter((p) => p.connection !== 'DISCONNECTED').length} mine={vm.me?.skip === true} onDone={vm.skip} />
+        {view?.scene && vm.connection === 'CONNECTED' && (isVideo(view.scene)
+          ? <StageVideo key={view.scene} scene={view.scene} left={view.countdown} {...votes(vm)} onDone={vm.skip} />
+          : <Cutscene scene={view.scene} line={view.line} {...votes(vm)} onSkip={vm.skip} />
         )}
       </IonContent>
     </IonPage>

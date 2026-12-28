@@ -51,6 +51,16 @@
 .result li { display: flex; justify-content: space-between; }
 .name-0 span { color: var(--app-p1); font-weight: 700; }
 .name-1 span { color: var(--app-p2); font-weight: 700; }
+.level-loader { position: absolute; inset: 0; z-index: 1; display: grid; place-content: center; text-align: center; background: #0b1a12; color: var(--ion-text-color); padding: 20px; }
+.level-loader .center-loader { min-height: 0; color: var(--ion-text-color); font-size: 20px; font-weight: 700; }
+.level-loader > p { margin: 0; color: var(--app-muted); }
+.reward { margin: 0 0 14px; padding: 10px 12px; border-radius: var(--app-radius-md); background: #0b1a12; }
+.reward p { display: flex; gap: 6px; align-items: baseline; }
+.reward p span { margin-left: auto; color: var(--app-muted); }
+.reward b { color: var(--ion-color-primary); }
+.world-reward { margin-top: 8px; color: var(--ion-color-success); }
+.core { text-align: center; margin: 0 0 12px; color: var(--ion-color-success); }
+.result .hint { text-align: center; margin: 0 0 8px; }
 .crosshair { position: absolute; top: 50%; left: 50%; width: 0; height: 0; }
 .crosshair::after { content: ''; position: absolute; width: 3px; height: 3px; margin: -1.5px; border-radius: 50%; background: #fff; box-shadow: 0 0 2px #000; }
 .crosshair i { position: absolute; width: 9px; height: 2px; margin: -1px 0 0 7px; background: #fff; box-shadow: 0 0 2px #000; transform-origin: -7px 50%; }
