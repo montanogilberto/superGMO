@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { GameState, JUNGLE, MOUNT, PLAYER, PlayerState, TICK_RATE, encodeInput, type Fx, type GameMode, type PlayerInput } from '@sgmo/shared';
+import { GameState, MOUNT, PLAYER, PlayerState, TICK_RATE, encodeInput, levelOf, type Fx, type GameMode, type PlayerInput } from '@sgmo/shared';
 import { GameSim } from '../src/sim/GameSim.ts';
 
+const JUNGLE = levelOf({ world: 'jungle', level: 5 });
 function setup(players = 2, mode: GameMode = 'side') {
   const state = new GameState();
   state.mode = mode;

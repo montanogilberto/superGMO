@@ -5,7 +5,7 @@
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { chromium, type BrowserContextOptions, type Page } from 'playwright-core';
-import { prepareMatch, startMatch } from './menu.ts';
+import { confirmMatch, prepareMatch, startMatch } from './menu.ts';
 
 const PORT = 28030;
 const URL_ = `http://localhost:${PORT}`;
@@ -45,7 +45,7 @@ async function solo(mode: 'side' | 'shoulder', character: 'gael' | 'gilbertito')
   check(await visible(p, 'weapon-heavy').locator('input').isChecked(), `${mode}: going back a step keeps the choice`);
   await visible(p, 'wizard-next').click();
   await visible(p, `mode-${mode}`).click();
-  await visible(p, 'wizard-start').click();
+  await confirmMatch(p, 'solo');
   await playing(p); await sleep(700);
   check(await p.getByTestId('hud-0').getAttribute('data-weapon') === 'heavy', `${mode}: the match starts with the heavy rifle`);
   await shot(p, `${mode}-1-stand`);

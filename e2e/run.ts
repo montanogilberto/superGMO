@@ -1,16 +1,17 @@
 /**
  * Drives the built game in real Chrome windows against a real server.
- *   npx tsx e2e/run.ts <scenario>    scenarios: play | network | boss | invites
+ *   npx tsx e2e/run.ts <scenario>    scenarios: play | network | boss | invites | campaign
  */
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import jsQR from 'jsqr';
 import { PNG } from 'pngjs';
+import { campaignToken, TEST_SECRET } from './campaign.ts';
 import { chromium, type Browser, type BrowserContextOptions, type Page } from 'playwright-core';
 import { startMatch } from './menu.ts';
 
 const scenario = process.argv[2] ?? 'play';
-const PORT = 28000 + ['play', 'network', 'boss', 'invites'].indexOf(scenario);
+const PORT = 28000 + ['play', 'network', 'boss', 'invites', 'campaign'].indexOf(scenario);
 /** Set E2E_URL to test a published game instead of starting a local server (play and network only). */
 const REMOTE = process.env.E2E_URL?.replace(/\/$/, '');
 const URL_ = REMOTE ?? `http://localhost:${PORT}`;
@@ -23,15 +24,20 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const server = REMOTE ? null : spawn('node', ['server/dist/index.js'], {
   stdio: ['ignore', 'pipe', 'inherit'],
-  env: { ...process.env, PORT: String(PORT), STORY: 'off', ...(scenario === 'boss' ? { DEBUG_START_ZONE: '3' } : {}), ...(scenario === 'invites' ? { INVITE_TTL_SECONDS: '12' } : {}),
+  env: { ...process.env, STORY: 'off', PORT: String(PORT), PROGRESS_SECRET: TEST_SECRET, ...(scenario === 'boss' || scenario === 'campaign' ? { DEBUG_START_ZONE: '99' } : {}), ...(scenario === 'invites' ? { INVITE_TTL_SECONDS: '12' } : {}),
     ...(scenario === 'play' ? { SIMULATE_LATENCY_MS: '80' } : {}) },
 });
 if (server) await new Promise<void>((r) => server.stdout!.on('data', (d: Buffer) => { if (String(d).includes('listening')) r(); }));
 
 const browser: Browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', ...(process.env.E2E_CHROME_ARGS?.split('|') ?? [])] });
 const errors: string[] = [];
+/** Campaign the host starts with. */
+const hostProgress = scenario === 'boss' ? campaignToken({ world: 'jungle', level: 5 }) : scenario === 'campaign' ? campaignToken({ world: 'beach', level: 5 }) : null;
 async function open(name: string, o: BrowserContextOptions = {}): Promise<Page> {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, ...o });
+  // This one checks rules, not looks (e2e/worlds.ts does).
+  if (scenario === 'campaign') await ctx.addInitScript(() => localStorage.setItem('sgmo.settings', JSON.stringify({ quality: 'low' })));
+  if (name === 'P1' && hostProgress) await ctx.addInitScript((t) => { if (!localStorage.getItem('sgmo.progress')) localStorage.setItem('sgmo.progress', t); }, hostProgress);
   await ctx.addInitScript(() => { localStorage.setItem('sgmo.debug', '1'); localStorage.setItem('sgmo.opening', 'seen'); });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(`${name}: ${e.message}`));
@@ -67,7 +73,7 @@ async function start(p1: Page, p2: Page) {
   await visible(p2, 'ready').click();
   await p1.waitForFunction(() => document.querySelectorAll('[data-ready="true"]').length === 2);
 }
-const inGame = async (...ps: Page[]) => { for (const p of ps) await p.waitForFunction(() => (window as any).sgmo?.()?.phase === 'playing', null, { timeout: 40_000 }); }; // the game itself may prepare its shaders for up to 30 s
+const inGame = async (...ps: Page[]) => { for (const p of ps) await p.waitForFunction(() => (window as any).sgmo?.()?.phase === 'playing', null, { timeout: 45_000 }); };
 
 try {
   if (scenario === 'play') {
@@ -190,11 +196,11 @@ try {
     for (const p of [p1, p2]) await p.keyboard.up('KeyD');
     check(await id(p2, 'boss').count() === 1, 'both see the shared boss bar');
     let shots = 0;
-    const end = Date.now() + 75_000;
+    const end = Date.now() + 110_000;
     let framed = 0; let inFrame = 0; let same = 0; let compared = 0;
     while (Date.now() < end) {
       const [a, b] = await Promise.all([dbg(p1), dbg(p2)]);
-      if (a.phase !== 'playing') break;
+      if (a?.phase !== 'playing' || b?.phase !== 'playing') break;
       const [ba, bb] = [a, b].map((d) => d.enemies.find((e: any) => e.kind === 'boss'));
       if (ba && a.players.every((p: any) => Math.abs(ba.x - p.x) < 24)) { framed++; if (a.bossScreen && Math.abs(a.bossScreen.x) < 0.95) inFrame++; }
       if (ba && bb) { compared++; if (Math.abs(ba.hp - bb.hp) < 150 && Math.abs(ba.x - bb.x) < 0.5) same++; }
@@ -220,6 +226,60 @@ try {
       await visible(p1, 'ready').waitFor();
       check(true, 'both return to the same lobby for a rematch');
     }
+  }
+
+  // Two players with different campaigns: choose a level together, win it, get a reward each and go on to the next world.
+  if (scenario === 'campaign') {
+    const { p1, p2 } = await lobby({});
+    await id(p2, 'join').click();
+    await visible(p2, 'mission').waitFor();
+    const mission = (p: Page) => visible(p, 'mission').getAttribute('data-mission');
+    check(await mission(p1) === 'beach-5' && await mission(p2) === 'beach-5', 'the room starts at the host\'s frontier, on both screens');
+    check(await visible(p2, 'change-mission').count() === 0, 'only the host can change the mission');
+    await visible(p2, 'ready').click();
+    await p1.waitForFunction(() => document.querySelectorAll('[data-ready="true"]').length === 1);
+    await visible(p1, 'change-mission').click();
+    await visible(p1, 'world-city').click();
+    await visible(p1, 'world-locked').waitFor();
+    check(await visible(p1, 'world-play').count() === 0, 'a locked world cannot be chosen');
+    await visible(p1, 'world-jungle').click();
+    await visible(p1, 'level-5').click();
+    await visible(p1, 'world-play').click();
+    await p2.waitForFunction(() => document.querySelector('[data-mission="jungle-5"]'));
+    check(await p1.locator('[data-ready="true"]').count() === 0, 'changing the mission asks both players again');
+    await visible(p1, 'change-mission').click(); await visible(p1, 'world-beach').click(); await visible(p1, 'level-5').click(); await visible(p1, 'world-play').click();
+    await p2.waitForFunction(() => document.querySelector('[data-mission="beach-5"]'));
+    await shot(p2, '1-guest-lobby');
+    await visible(p1, 'ready').click(); await visible(p2, 'ready').click();
+    await p1.waitForFunction(() => document.querySelectorAll('[data-ready="true"]').length === 2);
+    await visible(p1, 'start').click();
+    await inGame(p1, p2);
+    const [a, b] = await Promise.all([dbg(p1), dbg(p2)]);
+    check(a.level === 'beach-5' && b.level === 'beach-5', 'both load the same world and level');
+    // The fight itself is covered by the boss scenario: here the bots only need to win.
+    for (const p of [p1, p2]) await p.keyboard.down('KeyJ');
+    for (const end = Date.now() + 100_000; Date.now() < end;) {
+      const d = await dbg(p1);
+      if (d?.phase !== 'playing') break;
+      const boss = d.enemies.find((e: any) => e.kind === 'dreadcrab') ?? { x: 999 };
+      for (const [i, p] of [p1, p2].entries()) {
+        const far = boss.x - (d.players[i]?.x ?? 0);
+        void p.keyboard.press(far > 14 ? 'KeyD' : far < 9 ? 'KeyA' : Math.random() < 0.5 ? 'KeyW' : 'KeyS', { delay: 220 }).catch(() => undefined);
+        if (Math.random() < 0.45) void p.keyboard.press('Space', { delay: 60 }).catch(() => undefined);
+      }
+      await sleep(260);
+    }
+    for (const p of [p1, p2]) await p.keyboard.up('KeyJ');
+    await Promise.all([p1, p2].map((p) => id(p, 'reward').waitFor({ timeout: 10_000 })));
+    await sleep(400); await shot(p1, '2-result-host'); await shot(p2, '3-result-guest');
+    check(await id(p1, 'reward').locator('.world-reward').count() === 1, 'the host completes the world and gets its reward');
+    check(await id(p2, 'reward').locator('.world-reward').count() === 0, 'the guest, far behind, gets experience but not the world');
+    check(await id(p2, 'next-level').count() === 0, 'only the host can continue');
+    await id(p1, 'next-level').click();
+    await p1.waitForFunction(() => (window as any).sgmo?.()?.level === 'city-1', null, { timeout: 45_000 });
+    await inGame(p1, p2);
+    check((await dbg(p2)).level === 'city-1', 'both go on to the next world together');
+    await shot(p2, '4-next-world');
   }
 
   if (scenario === 'invites') {

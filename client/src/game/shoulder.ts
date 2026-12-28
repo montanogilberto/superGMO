@@ -1,5 +1,5 @@
 import { Vector3, type PerspectiveCamera } from 'three';
-import { ENEMIES, MUZZLE_FORWARD, type Box, type EnemyKind, type Level } from '@sgmo/shared';
+import { MUZZLE_FORWARD, enemyDef, type Box, type EnemyKind, type Level } from '@sgmo/shared';
 import type { Look } from './Input';
 
 const VIEW = {
@@ -127,7 +127,7 @@ export class ShoulderRig {
       if (hit && hit[1] > from) best = Math.min(best, Math.max(from, hit[0]));
     }
     for (const t of targets) {
-      const { radius, height } = ENEMIES[t.kind];
+      const { radius, height } = enemyDef(t.kind);
       const hit = crossBody(this.eye, d, t, radius, height);
       if (!hit || hit[1] < from || hit[0] > best) continue;
       best = Math.max(from, hit[0]);

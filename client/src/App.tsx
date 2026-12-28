@@ -10,6 +10,7 @@ import LobbyPage from './pages/game/LobbyPage';
 import MenuPage from './pages/game/MenuPage';
 import OptionsPage from './pages/game/OptionsPage';
 import PlayPage from './pages/game/PlayPage';
+import WorldsPage from './pages/game/WorldsPage';
 import { useStore } from './utils/store';
 import { useNotify } from './utils/useNotify';
 
@@ -49,6 +50,7 @@ export function App() {
           <Route path="/join" element={<JoinPage />} />
           <Route path="/join/:token" element={<JoinPage />} />
           <Route path="/play" element={<PlayPage />} />
+          <Route path="/worlds" element={<WorldsPage />} />
           <Route path="/how-to-play" element={<HowToPlayPage />} />
           <Route path="/options" element={<OptionsPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />

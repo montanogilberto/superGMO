@@ -1,4 +1,4 @@
-import { ENEMIES, LEVELS, levelIdOf, TICK_RATE, MOUNT, characterOf, loadoutOf, weaponFor, type CharacterId, type Connection, type GameMode, type GameState, type LevelId, type LoadoutId, type Phase, type PlayerStatus, type SceneId, type VoiceState, type WeaponId } from '@sgmo/shared';
+import { ENEMIES, MOUNT, TICK_RATE, characterOf, loadoutOf, playedLevel, weaponFor, type CharacterId, type Connection, type GameMode, type GameState, type LoadoutId, type Phase, type PlayerStatus, type SceneId, type VoiceState, type WeaponId, type WorldId, type Zone } from '@sgmo/shared';
 
 export interface PlayerView {
   /** Voice chat. */
@@ -8,9 +8,9 @@ export interface PlayerView {
 }
 /** What React shows. Rounded, so it changes a few times per second instead of 30. */
 export interface GameView {
-  level: LevelId; zoneCount: number; /** Seconds played; tenths once the match is over. */ seconds: number;
-  phase: Phase; mode: GameMode; solo: boolean; score: number; zone: number; zoneId: string | null; zoneActive: boolean; zoneKills: number; zoneTotal: number;
-  /** Video on screen. */ scene: SceneId | null; countdown: number; bossHp: number | null; players: PlayerView[];
+  /** Training instead of the campaign: `world` and `level` do not count. */ training: boolean; world: WorldId; level: number; zones: number; /** Seconds played; tenths once the match is over. */ seconds: number;
+  phase: Phase; mode: GameMode; solo: boolean; score: number; zone: number; zoneId: Zone['id'] | null; zoneActive: boolean; zoneKills: number; zoneTotal: number;
+  /** Scene on screen, and its line. */ scene: SceneId | null; line: number; countdown: number; bossHp: number | null; players: PlayerView[];
 }
 
 /** The same reach the server checks when the button is pressed. */
@@ -29,12 +29,12 @@ export function toView(s: GameState, me: string, meConnection: Connection): Game
   }));
   players.sort((a, b) => a.slot - b.slot);
   let bossHp: number | null = null;
-  s.enemies.forEach((e) => { if (e.kind === 'boss' && ENEMIES.boss) bossHp = Math.round((e.hp / e.maxHp) * 100) / 100; });
-  const zones = LEVELS[levelIdOf(s.level)].zones;
+  s.enemies.forEach((e) => { if (ENEMIES[e.kind]?.brain === 'boss') bossHp = Math.round((e.hp / e.maxHp) * 100) / 100; });
+  const zones = playedLevel(s)?.zones ?? [];
   const over = s.phase === 'victory' || s.phase === 'gameover';
   return {
-    level: levelIdOf(s.level), zoneCount: zones.length, seconds: over ? Math.round((s.played / TICK_RATE) * 10) / 10 : Math.floor(s.played / TICK_RATE),
+    training: s.training, world: s.world as WorldId, level: s.level, zones: zones.length, seconds: over ? Math.round((s.played / TICK_RATE) * 10) / 10 : Math.floor(s.played / TICK_RATE),
     phase: s.phase as Phase, mode: s.mode as GameMode, solo: s.solo, score: s.score, zone: s.zone, zoneId: zones[s.zone]?.id ?? null, zoneActive: s.zoneActive,
-    zoneKills: s.zoneKills, zoneTotal: s.zoneTotal, scene: s.phase === 'story' && s.scene ? s.scene as SceneId : null, countdown: Math.ceil(s.countdown), bossHp, players,
+    zoneKills: s.zoneKills, zoneTotal: s.zoneTotal, scene: s.phase === 'story' && s.scene ? s.scene as SceneId : null, line: s.line, countdown: Math.ceil(s.countdown), bossHp, players,
   };
 }

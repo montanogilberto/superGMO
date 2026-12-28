@@ -1,42 +1,41 @@
 import { Group, HalfFloatType, PCFShadowMap, PerspectiveCamera, Plane, Raycaster, Scene, SRGBColorSpace, Vector2, Vector3, UnsignedByteType, WebGLRenderer, ACESFilmicToneMapping } from 'three';
 import { muzzleHeight,
-  characterOf, DT, ENEMIES, GRENADE, LEVELS, MOVE, MUZZLE_FORWARD, NET, TICK_RATE, decodeInput, encodeInput, sprinting, stepGrenade, weaponFor,
-  type EnemyKind, type Flying, type Fx, type GameMode, type GameState, type InputWire, type MountState, type Level, type LevelId, type PickupKind, type PlayerState, type WeaponId,
+  characterOf, DT, GRENADE, MOVE, MUZZLE_FORWARD, NET, TICK_RATE, decodeInput, encodeInput, enemyDef, sprinting, stepGrenade, weaponFor,
+  type Flying, type Fx, type GameMode, type GameState, type InputWire, type Level, type MountState, type PickupKind, type PlayerState, type WeaponId, type WorldId,
 } from '@sgmo/shared';
 import type { settings as Settings } from '../utils/settings';
-import { loadSky } from './bakedSky';
 import { CameraRig } from './camera';
-import { ContactSpots } from './contact';
 import { Effects } from './effects';
 import { Glow, installGlowMask } from './Glow';
 import { GpuTimer } from './GpuTimer';
 import { graphicsFor, textureSizeFor, type Graphics } from './graphics';
 import { Input } from './Input';
 import { ServerClock, Track } from './interpolation';
-import { buildLighting, type Lighting } from './lighting';
 import { hitFlash as enemyFlash, disposeTree, makeGrenade, makeMarker, makePickup, type Actor } from './models';
-import { loadMonsters, makeFoe } from './monster';
 import { loadPlayers, makePlayer } from './players';
 import { Predictor } from './Predictor';
 import { loadTrex, makeTrex, type Trex } from './trex';
 import { Sound, type Place } from './Sound';
 import { ShoulderRig, type Target } from './shoulder';
-import { loadSurfaces, Surfaces } from './surfaces';
 import { gpuDone, into, warmPasses, warmShadows } from './warmup';
-import { buildWorld, type World } from './world';
+import { WorldManager } from './WorldManager';
+import type { WorldModule } from './worldModule';
 
-/** What the engine needs from the network layer. */
 /** Tangent of half the horizontal view angle, at least. */
 const MIN_HALF_WIDTH = 0.37;
 
 installGlowMask();
+
+/** What the engine needs from the network layer. */
+/** What to play, and in which scenery. */
+export interface Stage { world: WorldId; level: Level }
 
 export interface Link { readonly state: GameState | null; readonly sessionId: string; readonly online: () => boolean; sendInput(i: ReturnType<typeof encodeInput>): void }
 
 interface PlayerNode { actor: Actor; marker: ReturnType<typeof makeMarker>; track: Track; slot: number }
 /** `dx`, `dy`, `dz`: distance from where it should be to where it is drawn. It closes in an instant when someone climbs on or off. */
 interface MountNode { actor: Trex; x: number; y: number; z: number; dx: number; dy: number; dz: number; rider: number }
-interface EnemyNode { actor: Actor; track: Track; hp: number }
+interface EnemyNode { actor: Actor; track: Track; hp: number; boss: boolean; radius: number }
 
 /** Kick of each shot, in radians: always up, and to a random side. */
 const RECOIL: Record<WeaponId, { up: number; side: number }> = { rifle: { up: 0.0075, side: 0.004 }, heavy: { up: 0.016, side: 0.006 }, spread: { up: 0.035, side: 0.01 }, laser: { up: 0.013, side: 0.004 } };
@@ -49,14 +48,15 @@ interface GrenadeNode { root: Group; path: Flying; before: Flying; age: number; 
 /** Draws the synchronized state and turns the player's input into messages. Decides nothing about the rules. */
 export class GameEngine {
   readonly input: Input;
-  readonly sound = new Sound();
+  readonly sound: Sound;
+  /** The level on screen. */
+  readonly level: Level;
   readonly graphics: Graphics;
   readonly gpu: GpuTimer;
   private readonly renderer: WebGLRenderer;
   private readonly scene = new Scene();
   private readonly camera = new PerspectiveCamera(45, 1, 0.1, 260);
   private readonly mode: GameMode;
-  private readonly level: Level;
   private readonly rig = new CameraRig(this.camera);
   /** Only in `shoulder` mode. */
   private readonly shoulder: ShoulderRig | null;
@@ -72,10 +72,9 @@ export class GameEngine {
   /** One of my shots or grenades did damage. */
   onHit: ((hit: { head: boolean; kill: boolean }) => void) | null = null;
   private lookReady = false;
-  private readonly lighting: Lighting;
-  private readonly surfaces: Surfaces;
-  private readonly world: World;
-  private readonly spots: ContactSpots;
+  /** Where the shoulder camera last put the light. */
+  private lit = 0;
+  private readonly world: WorldManager;
   private readonly fx: Effects;
   private readonly glow = new Glow();
   private readonly predictor: Predictor;
@@ -83,8 +82,6 @@ export class GameEngine {
   private readonly players = new Map<string, PlayerNode>();
   private readonly enemies = new Map<string, EnemyNode>();
   private readonly mounts = new Map<string, MountNode>();
-  /** Made with the level and kept hidden until its fight, so its shaders are ready when it appears. */
-  private readonly boss: Actor | null;
   private readonly pickups = new Map<string, Group>();
   private queue: { at: number; e: Fx }[] = [];
   /** Resolves when the first frame can be drawn without a pause. */
@@ -101,13 +98,14 @@ export class GameEngine {
   private readonly host: HTMLElement;
   private readonly link: Link;
 
-  constructor(host: HTMLElement, link: Link, quality: ReturnType<typeof Settings.get>['quality']) {
+  constructor(host: HTMLElement, link: Link, quality: ReturnType<typeof Settings.get>['quality'], { world, level }: Stage, module: WorldModule) {
     this.host = host;
     this.link = link;
+    this.level = level;
     this.mode = (link.state?.mode as GameMode | undefined) ?? 'side';
-    this.level = LEVELS[(link.state?.level as LevelId | undefined) ?? 'jungle'];
     this.shoulder = this.mode === 'shoulder' ? new ShoulderRig(this.camera, this.level) : null;
     this.predictor = new Predictor(this.level, MOVE[this.mode]);
+    this.sound = new Sound(module.music);
     const g = this.graphics = graphicsFor(quality);
     // With a float buffer the renderer tone-maps once, after everything is drawn.
     this.renderer = new WebGLRenderer({ antialias: g.antialias, powerPreference: 'high-performance', outputBufferType: g.hdr ? HalfFloatType : UnsignedByteType });
@@ -121,17 +119,11 @@ export class GameEngine {
     this.renderer.toneMapping = ACESFilmicToneMapping;
     host.append(this.renderer.domElement);
     this.gpu = new GpuTimer(this.renderer.getContext() as WebGL2RenderingContext);
-    this.lighting = buildLighting(this.scene, this.renderer, g, this.shoulder !== null);
-    this.spots = new ContactSpots(this.scene, this.level.boxes);
-    this.surfaces = new Surfaces(g.textureSize, Math.min(8, this.renderer.capabilities.getMaxAnisotropy()));
-    this.world = buildWorld(this.scene, this.level, g, this.surfaces, this.shoulder !== null);
     this.fx = new Effects(this.scene, g.lamps);
-    this.boss = this.level.zones.some((z) => z.waves.some((w) => w.includes('boss'))) ? makeFoe('boss') : null;
-    // Never shown: it keeps the shaders of the small monsters ready.
-    const standby = makeFoe('gunner').root;
-    standby.visible = false;
-    this.scene.add(standby);
-    if (this.boss) { this.boss.root.visible = false; this.scene.add(this.boss.root); }
+    this.world = new WorldManager(this.scene, this.renderer, this.level, world, module, g, this.shoulder !== null, {
+      pulse: (h) => { if (Math.abs(h.x - this.predictor.now.x) < 16) this.sound.play('vent', this.placeOf({ x: h.x, y: 0, z: h.z })); },
+      land: (x, z, r) => { this.fx.explode(x, 0.3, z, r * 0.8); this.sound.play('boom', this.placeOf({ x, y: 0.3, z })); },
+    });
     this.applyGraphics();
     this.input = new Input(this.renderer.domElement, this.shoulder !== null);
     this.resize = new ResizeObserver(() => this.fit());
@@ -148,6 +140,11 @@ export class GameEngine {
 
   /** The graphics driver takes seconds to build the shaders the first time. Done in the background, or the page would freeze on the first frame. */
   private async compileShaders(): Promise<void> {
+    // Every enemy of this world once, unseen, so the first one of each kind does not freeze the game.
+    const cast = new Group();
+    cast.visible = false;
+    for (const kind of Object.keys(this.world.module.enemies)) cast.add(this.world.makeEnemy(kind).root);
+    this.scene.add(cast);
     const { hdr, antialias, shadowMap } = this.graphics;
     const passes = hdr ? warmPasses(this.renderer, this.glow.materials) : null;
     const compile = () => this.renderer.compileAsync(this.scene, this.camera);
@@ -163,7 +160,10 @@ export class GameEngine {
   }
 
   /** Downloads what must be ready before the first frame. */
-  static async load(quality: ReturnType<typeof Settings.get>['quality']): Promise<void> { await Promise.all([loadPlayers(), loadMonsters(), loadTrex(), loadSky(), loadSurfaces(textureSizeFor(quality))]); }
+  static async load(quality: ReturnType<typeof Settings.get>['quality'], { world, level }: Stage): Promise<WorldModule> {
+    const [module] = await Promise.all([WorldManager.load(world, textureSizeFor(quality)), loadPlayers(), level.mounts.length > 0 && loadTrex()]);
+    return module;
+  }
 
   dispose(): void {
     this.disposed = true;
@@ -173,8 +173,7 @@ export class GameEngine {
     this.sound.dispose();
     removeEventListener('pointerdown', this.sound.unlock);
     removeEventListener('keydown', this.sound.unlock);
-    this.lighting.dispose();
-    this.surfaces.dispose();
+    this.world.dispose();
     this.glow.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
@@ -183,13 +182,11 @@ export class GameEngine {
 
   /** Call after changing `graphics`. */
   applyGraphics(): void {
-    this.lighting.apply(this.graphics); this.surfaces.apply(this.graphics); this.world.apply(this.graphics); this.fx.apply(this.graphics);
-    const { contact, shadowMap, shadows, glow, hitFlash, hdr } = this.graphics;
+    this.world.apply(this.graphics); this.fx.apply(this.graphics);
+    const { glow, hitFlash, hdr } = this.graphics;
     enemyFlash.strength = hitFlash.on ? hitFlash.intensity : 0;
     this.glow.strength = glow.intensity;
     if (hdr) this.renderer.setEffects(glow.on && glow.intensity > 0 ? [this.glow] : []);
-    // Without sun shadows the spot is the only thing that ties a character to the ground.
-    this.spots.strength = contact.on ? contact.intensity * (shadowMap > 0 && shadows.on ? 0.75 : 0.9) : 0;
   }
 
   private fit(): void {
@@ -230,8 +227,8 @@ export class GameEngine {
     s.enemies.forEach((e, key) => {
       let node = this.enemies.get(key);
       if (!node) {
-        node = { actor: (e.kind === 'boss' && this.boss) || makeFoe(e.kind as EnemyKind), track: new Track(), hp: e.hp };
-        node.actor.root.visible = true;
+        const { brain, radius } = enemyDef(e.kind);
+        node = { actor: this.world.makeEnemy(e.kind), track: new Track(), hp: e.hp, boss: brain === 'boss', radius };
         this.scene.add(node.actor.root);
         this.enemies.set(key, node);
       }
@@ -240,7 +237,8 @@ export class GameEngine {
       node.track.push(s.tick, e);
     });
     for (const [key, node] of this.enemies) if (!s.enemies.has(key)) {
-      if (node.actor === this.boss) node.actor.root.visible = false; else { this.scene.remove(node.actor.root); node.actor.dispose(); }
+      this.scene.remove(node.actor.root);
+      node.actor.dispose();
       this.enemies.delete(key);
     }
 
@@ -261,8 +259,10 @@ export class GameEngine {
     });
     for (const [key, g] of this.pickups) if (!s.pickups.has(key)) { this.scene.remove(g); this.pickups.delete(key); }
 
-    const zone = this.level.zones[s.zone];
-    this.world.setGate(s.zoneActive && zone && zone.finishX === undefined && s.zone < this.level.zones.length - 1 ? zone.gateX : null);
+    const { zones } = this.level;
+    const zone = zones[s.zone];
+    this.world.setGate(s.zoneActive && zone && zone.finishX === undefined && s.zone < zones.length - 1 ? zone.gateX : null);
+    this.sound.tension = !s.zoneActive || s.phase !== 'playing' ? 0 : zone?.id === 'boss' ? 2 : 1;
   }
 
   private syncWeapon(p: PlayerState): void {
@@ -296,6 +296,7 @@ export class GameEngine {
       case 'grenade': this.addGrenade(e); break;
       case 'boom': if (e.id !== undefined) this.removeGrenade(e.id); this.fx.explode(e.x, e.y, e.z, e.size); this.sound.play(e.size > 3 ? 'bigBoom' : 'boom', this.placeOf(e)); break;
       case 'wave': this.fx.shockwave(e.x, e.z, e.speed, e.max); this.sound.play('wave'); break;
+      case 'blast': this.world.strike(e); this.sound.play('falling', this.placeOf({ x: e.x, y: 0, z: e.z })); break;
       case 'hurt': {
         for (const n of this.players.values()) if (n.slot === e.slot) n.actor.flash();
         if (e.slot === this.me()?.slot) { this.fx.shake = Math.min(1, this.fx.shake + 0.35); this.sound.play('hurt'); }
@@ -340,7 +341,7 @@ export class GameEngine {
       const k = g.acc / DT;
       g.root.position.set(g.before.x + (g.path.x - g.before.x) * k, g.before.y + (g.path.y - g.before.y) * k, g.before.z + (g.path.z - g.before.z) * k);
       g.root.rotation.set(g.age * 7, 0, g.age * 9);
-      this.spots.put(g.path.x, g.path.y, g.path.z, 0.22);
+      this.world.spots.put(g.path.x, g.path.y, g.path.z, 0.22);
       if (g.age > GRENADE.fuse + 1) this.removeGrenade(id); // its explosion was lost with the connection
     }
   }
@@ -451,7 +452,7 @@ export class GameEngine {
     let best: number | null = null;
     let min = 22;
     s.enemies.forEach((e) => {
-      const d = Math.hypot(e.x - x, e.z - z) - ENEMIES[e.kind as EnemyKind].radius;
+      const d = Math.hypot(e.x - x, e.z - z) - enemyDef(e.kind).radius;
       if (d < min) { min = d; best = Math.atan2(e.z - z, e.x - x); }
     });
     return best;
@@ -459,13 +460,13 @@ export class GameEngine {
 
   private draw(s: GameState, now: number, dt: number, controlling: boolean): void {
     const time = now / 1000;
-    const paused = s.phase === 'story' || s.phase === 'suspended' || s.phase === 'resuming' || !this.link.online();
+    const paused = s.phase === 'suspended' || s.phase === 'story' || s.phase === 'resuming' || !this.link.online();
     const tick = this.clock.tickAt(now) - (NET.interpolationMs / 1000) * TICK_RATE;
     const framed: { x: number; z: number }[] = [];
     /** Who the shoulder camera follows: me or, once I am out, my teammate. */
     let subject: Subject | null = null as Subject | null;
 
-    this.spots.begin();
+    this.world.spots.begin();
     s.players.forEach((p, key) => {
       const node = this.players.get(key);
       if (!node) return;
@@ -482,7 +483,7 @@ export class GameEngine {
         if (mine) { node.marker.root.visible = false; if (this.shoulder.blocked) root.visible = false; }
         if (mine ? p.status !== 'out' : !subject) subject = { pose, crouch: stance.crouch, prone: stance.prone, riding: stance.riding };
       }
-      if (!gone && !stance.riding) this.spots.put(pose.x, pose.y, pose.z, p.status === 'downed' || stance.prone ? 1.1 : 0.72);
+      if (!gone && !stance.riding) this.world.spots.put(pose.x, pose.y, pose.z, p.status === 'downed' || stance.prone ? 1.1 : 0.72);
       root.position.set(pose.x, pose.y, pose.z);
       root.rotation.y = -pose.facing;
       const airborne = mine ? !pred.grounded : !p.grounded;
@@ -508,28 +509,30 @@ export class GameEngine {
       if (!node || !pose) return;
       node.actor.root.position.set(pose.x, pose.y, pose.z);
       node.actor.root.rotation.y = -pose.facing;
-      this.spots.put(pose.x, pose.y, pose.z, ENEMIES[e.kind as EnemyKind].radius * 1.5);
-      if (e.kind === 'boss') boss = pose;
-      if (this.shoulder) this.targets.push({ kind: e.kind as EnemyKind, x: pose.x, y: pose.y, z: pose.z, leadX: e.x - pose.x, leadY: e.y - pose.y, leadZ: e.z - pose.z });
+      this.world.spots.put(pose.x, pose.y, pose.z, node.radius * 1.5);
+      if (node.boss) boss = pose;
+      if (this.shoulder) this.targets.push({ kind: e.kind, x: pose.x, y: pose.y, z: pose.z, leadX: e.x - pose.x, leadY: e.y - pose.y, leadZ: e.z - pose.z });
       node.actor.animate({ moving: e.anim === 'move' && !paused, crouch: false, prone: false, airborne: false, down: false, windup: e.anim === 'windup', attack: e.anim === 'attack', time });
     });
 
     if (!paused) this.updateGrenades(dt);
-    this.spots.end();
+    this.world.spots.end();
 
     for (const g of this.pickups.values()) { g.children[0]!.rotation.y = time * 2; g.children[0]!.position.y = 0.75 + Math.sin(time * 3 + g.position.x) * 0.1; }
 
     this.fx.update(dt, paused);
+    let light: number;
     if (this.shoulder) {
       if (subject) {
         this.shoulder.update(subject.pose, this.input.look, { crouch: subject.crouch, prone: subject.prone, riding: subject.riding, sprint: this.sprint && controlling }, dt, this.fx.shake);
-        this.lighting.follow(subject.pose.x + Math.cos(this.input.look.yaw) * 14);
+        this.lit = subject.pose.x + Math.cos(this.input.look.yaw) * 14;
       }
+      light = this.lit;
     } else {
       this.rig.update(framed, boss, this.level.length, dt, this.fx.shake);
-      this.lighting.follow(this.rig.centerX);
+      light = this.rig.centerX;
     }
-    this.world.update(time);
+    this.world.update(tick, time, paused ? 0 : dt, light);
     if (this.canDraw) this.paint();
   }
 
@@ -551,7 +554,7 @@ export class GameEngine {
     root.visible = true;
     root.position.set(node.x, node.y, node.z);
     root.rotation.y = -pose.facing;
-    this.spots.put(node.x, node.y, node.z, 1.5);
+    this.world.spots.put(node.x, node.y, node.z, 1.5);
     node.actor.animate({ ...how, crouch: false, prone: false, down: false, windup: false, attack: false });
     return node;
   }
@@ -572,8 +575,8 @@ export class GameEngine {
       tick: s.tick, phase: s.phase, mode: this.mode, level: this.level.id, look: { ...this.input.look }, sprint: this.sprint, mag: this.me()?.mag, reload: this.me()?.reload, grenades: this.me()?.grenades, flying: this.grenades.size, me: { x: this.predictor.now.x, z: this.predictor.now.z, y: this.predictor.now.y, pending: this.predictor.unacknowledged },
       players: [...s.players.entries()].map(([key, p]) => ({ key, slot: p.slot, character: p.character, x: p.x, y: p.y, z: p.z, hp: p.hp, status: p.status, crouch: p.crouch, prone: p.prone, riding: p.riding, climbing: p.climbing, screen: screen(p.x, p.y + 1, p.z), head: head(key) })),
       mounts: [...s.mounts.entries()].map(([key, m]) => ({ key, rider: m.rider, x: m.x, y: m.y, z: m.z, drawn: this.mounts.get(key)?.actor.root.position.toArray() })),
-      enemies: [...s.enemies.entries()].map(([key, e]) => ({ key, kind: e.kind, x: e.x, y: e.y, z: e.z, hp: e.hp, screen: screen(e.x, e.y + ENEMIES[e.kind as EnemyKind].height * 0.55, e.z), anim: e.anim })), score: s.score, zone: s.zone,
-      bossScreen: [...s.enemies.values()].filter((e) => e.kind === 'boss').map((e) => screen(e.x, 2, e.z))[0],
+      enemies: [...s.enemies.entries()].map(([key, e]) => ({ key, kind: e.kind, x: e.x, y: e.y, z: e.z, hp: e.hp, screen: screen(e.x, e.y + enemyDef(e.kind).height * 0.55, e.z), anim: e.anim })), score: s.score, zone: s.zone,
+      bossScreen: [...s.enemies.values()].filter((e) => enemyDef(e.kind).brain === 'boss').map((e) => screen(e.x, 2, e.z))[0],
       draws: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles, gpuMs: this.gpu.ms,
     };
   }

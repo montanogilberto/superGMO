@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { GameState, LEVELS, PlayerState, TICK_RATE, WEAPONS, encodeInput, weaponFor, type LoadoutId } from '@sgmo/shared';
+import { GameState, PlayerState, TICK_RATE, WEAPONS, encodeInput, levelOf, weaponFor, type LoadoutId } from '@sgmo/shared';
 import { GameSim } from '../src/sim/GameSim.ts';
-import { connect, pair, playing, post, until } from './harness.ts';
+import { connect, pair, playing, post, progressToken, until } from './harness.ts';
 
 const loadouts = (room: { state: any }) => [...room.state.players.values()].map((p: any) => p.loadout);
 
@@ -13,6 +13,12 @@ describe('starting weapon', () => {
       expect([...c.room.state.players.values()][0]).toMatchObject({ loadout: got, weapon: got, ammo: -1 });
       await c.room.leave();
     }
+  });
+
+  it('a weapon earned in the campaign comes first', async () => {
+    const c = await connect((await post('/api/rooms', { solo: true, loadout: 'heavy', progress: progressToken({ jungle: 5 }) })).body);
+    await until(() => c.room.state.phase === 'playing');
+    expect([...c.room.state.players.values()][0]).toMatchObject({ loadout: 'heavy', weapon: 'spread' });
   });
 
   it('can be changed in the lobby, for oneself only', async () => {
@@ -35,7 +41,7 @@ describe('starting weapon', () => {
     state.mode = 'shoulder';
     const p = new PlayerState({ slot: 0, name: 'A', loadout });
     state.players.set('a', p);
-    const sim = new GameSim(state, LEVELS.jungle, () => {});
+    const sim = new GameSim(state, levelOf({ world: 'jungle', level: 5 }), () => {});
     sim.start();
     state.pickups.forEach((k) => { if (k.kind === 'spread' && k.x < 40) { p.x = k.x; p.y = k.y; p.z = k.z; } });
     let seq = 0;

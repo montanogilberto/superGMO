@@ -5,7 +5,7 @@
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { chromium, type Page } from 'playwright-core';
-import { prepareMatch, startMatch } from './menu.ts';
+import { confirmMatch, prepareMatch, startMatch } from './menu.ts';
 
 const PORT = 28010;
 const REMOTE = process.env.E2E_URL?.replace(/\/$/, '');
@@ -15,7 +15,7 @@ mkdirSync(OUT, { recursive: true });
 const check = (ok: boolean, what: string) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}`); if (!ok) process.exitCode = 1; };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-const server = REMOTE ? null : spawn('node', ['server/dist/index.js'], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, PORT: String(PORT), STORY: 'off' } });
+const server = REMOTE ? null : spawn('node', ['server/dist/index.js'], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, STORY: 'off', PORT: String(PORT) } });
 if (server) await new Promise<void>((r) => server.stdout!.on('data', (d: Buffer) => { if (String(d).includes('listening')) r(); }));
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
 const errors: string[] = [];
@@ -39,7 +39,7 @@ async function enter(phone: boolean): Promise<Page> {
   await p.goto(URL_);
   await prepareMatch(p, 'solo', { mode: 'shoulder' });
   await shot(p, phone ? 'phone-0-menu' : '0-menu');
-  await p.getByTestId('wizard-start').click();
+  await confirmMatch(p, 'solo');
   await playing(p);
   return p;
 }
@@ -119,12 +119,14 @@ async function desktop(): Promise<void> {
 
   await p.evaluate(() => {
     (window as any).marks = { hit: 0, head: 0, kill: 0 };
-    new MutationObserver((l) => { for (const m of l) for (const n of m.addedNodes) if (n instanceof HTMLElement && n.dataset.testid === 'hit') { const c = n.className; (window as any).marks[c.includes('kill') ? 'kill' : c.includes('head') ? 'head' : 'hit']++; } }).observe(document.body, { childList: true, subtree: true });
+    new MutationObserver((l) => { for (const m of l) for (const n of m.addedNodes) if (n instanceof HTMLElement && n.dataset.testid === 'hit') { const { marks } = window as any; const kill = n.className.includes('kill'); const head = n.dataset.head === 'true'; if (kill) marks.kill++; if (head) marks.head++; if (!kill && !head) marks.hit++; } }).observe(document.body, { childList: true, subtree: true });
   });
   // Fights like a person: brings the nearest enemy to the crosshair with the mouse, then fires.
   let aimedShots = 0; let kills = 0; let last = 0; let pics = 0; let mags = 30; let marked = false;
   const end = Date.now() + 32_000;
   await p.keyboard.up('KeyW');
+  // Gunners first: they are the ones it shoots in the head, and there may be only one.
+  const rank = (e: any) => e.d - (e.kind === 'gunner' ? 100 : 0);
   const headshots = () => p.evaluate(() => (window as any).marks.head as number);
   while (Date.now() < end && (kills < 6 || await headshots() === 0)) {
     const d = await dbg(p);
@@ -132,14 +134,14 @@ async function desktop(): Promise<void> {
     kills = Math.max(kills, Math.round(d.score / 100));
     if (d.mag < mags) aimedShots += mags - d.mag;
     mags = d.mag;
-    const near = d.enemies.map((e: any) => ({ ...e, d: Math.hypot(e.x - d.me.x, e.z - d.me.z), bearing: Math.atan2(e.z - d.me.z, e.x - d.me.x) })).sort((q: any, w: any) => q.d - w.d)[0];
+    const near = d.enemies.map((e: any) => ({ ...e, d: Math.hypot(e.x - d.me.x, e.z - d.me.z), bearing: Math.atan2(e.z - d.me.z, e.x - d.me.x) })).sort((q: any, w: any) => rank(q) - rank(w))[0];
     if (!near) { await p.mouse.up(); await turn(-d.look.yaw / 0.0023, 0); await p.keyboard.down('KeyW'); await sleep(60); continue; }
     await p.keyboard.up('KeyW');
     const off = Math.atan2(Math.sin(near.bearing - d.look.yaw), Math.cos(near.bearing - d.look.yaw));
     if (Math.abs(off) > 0.6) await turn(off / 0.0023, 0);
     else {
       const k = Math.tan(Math.PI / 6);
-      // `screen` is the chest. Gunners survive one headshot, so that is where the mark can be told from a kill.
+      // `screen` is the chest. Gunners keep their distance, so there is time to aim at the head. One headshot may kill them: it counts as both.
       const lift = near.kind === 'gunner' ? 0.6 / near.d : 0;
       await turn(Math.atan(near.screen.x * k * (1280 / 720)) / 0.0023, -(Math.atan(near.screen.y * k) + lift) / 0.0023);
       const [okX, okY] = lift ? [0.15 / near.d, 0.25 / near.d] : [0.08, 0.12];

@@ -86,7 +86,7 @@ async function menus(): Promise<void> {
     for (const id of t === 'character' ? ['gilbertito', 'gael'] : ['heavy', 'rifle']) { await see(p, `${t}-${id}`).click(); check(await see(p, `${t}-${id}`).locator('input').isChecked(), `wizard: ${id} can be chosen`); }
     await see(p, 'wizard-next').click();
   }
-  for (const id of ['level-bootcamp', 'level-jungle', 'mode-shoulder', 'mode-side']) { await see(p, id).click(); check(await see(p, id).locator('input').isChecked(), `wizard: ${id} can be chosen`); }
+  for (const id of ['level-bootcamp', 'level-campaign', 'mode-shoulder', 'mode-side']) { await see(p, id).click(); check(await see(p, id).locator('input').isChecked(), `wizard: ${id} can be chosen`); }
   for (let i = 0; i < 3; i++) await see(p, 'wizard-back').click();
   await see(p, 'menu-solo').waitFor();
   check(true, 'wizard: Volver returns step by step to the menu');
