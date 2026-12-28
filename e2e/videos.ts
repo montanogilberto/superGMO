@@ -10,13 +10,15 @@ import { startMatch } from './menu.ts';
 
 const OUT = 'e2e/artifacts';
 mkdirSync(OUT, { recursive: true });
+/** Two runs at once need different ports. */
+const PORT = Number(process.env.E2E_PORT ?? 28040);
 const check = (ok: boolean, what: string) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}  (${(performance.now() / 1000).toFixed(1)} s)`); if (!ok) process.exitCode = 1; };
 const start = async (port: number, env: object = {}) => {
   const s = spawn('node', ['server/dist/index.js'], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, PORT: String(port), PROGRESS_SECRET: TEST_SECRET, ...env } });
   await new Promise<void>((r) => s.stdout.on('data', (d: Buffer) => { if (String(d).includes('listening')) r(); }));
   return s;
 };
-const servers = await Promise.all([start(28040), start(28041, { DEBUG_START_ZONE: '99' })]);
+const servers = await Promise.all([start(PORT), start(PORT + 1, { DEBUG_START_ZONE: '99' })]);
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
 const errors: string[] = [];
 /** The last level of the jungle is the one with videos. */
@@ -38,7 +40,7 @@ const seek = (p: Page, left: number) => p.evaluate((l) => { const v = document.q
 
 try {
   const solo = async () => {
-    const p = await open(28040);
+    const p = await open(PORT);
     await startMatch(p, 'solo');
     await playing(p);
     check(await scene(p) === 'jungle-patrol', 'solo: the match opens with the arrival video, with sound');
@@ -56,7 +58,7 @@ try {
   };
 
   const boss = async () => {
-    const p = await open(28041, '/', true);
+    const p = await open(PORT + 1, '/', true);
     await startMatch(p, 'solo');
     await phase(p, 'playing');
     await p.keyboard.down('KeyD');
@@ -72,10 +74,10 @@ try {
   };
 
   const pair = async () => {
-    const a = await open(28040);
+    const a = await open(PORT);
     await startMatch(a, 'online');
     const code = (await a.getByTestId('invite-code').innerText()).replace(/\s/g, '');
-    const b = await open(28040, '/join');
+    const b = await open(PORT, '/join');
     await b.locator('[data-testid="code-input"] input').fill(code);
     await b.getByTestId('join').click();
     for (const p of [a, b]) await p.getByTestId('ready').click();

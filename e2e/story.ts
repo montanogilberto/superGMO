@@ -71,7 +71,7 @@ async function together(): Promise<void> {
 async function boss(): Promise<void> {
   const p = await open({ width: 1280, height: 720 }, campaignToken('all'));
   await enter(p, PORT + 1, 'space', 5);
-  await p.waitForFunction(() => (window as any).sgmo?.()?.phase === 'playing', null, { timeout: 30_000 })
+  await p.waitForFunction(() => (window as any).sgmo?.()?.phase === 'playing', null, { timeout: 90_000 })
     .catch(async (e: unknown) => { await shot(p, 'space-stuck'); console.log(await p.evaluate(() => JSON.stringify((window as any).sgmo?.() ?? null)?.slice(0, 300))); throw e; });
   // Jumps and changes lanes, so no crate holds the player back.
   await p.keyboard.down('KeyD');

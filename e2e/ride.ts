@@ -1,6 +1,6 @@
 /**
  * Tames and rides the T-Rex in real Chrome windows, until it dies: classic mode, third person and a phone.
- *   npx tsx e2e/ride.ts    needs `npm run build`
+ *   npx tsx e2e/ride.ts [side|shoulder|phone]    needs `npm run build`
  */
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
@@ -8,7 +8,7 @@ import { chromium, type Page } from 'playwright-core';
 import { campaignToken, TEST_SECRET } from './campaign.ts';
 import { startMatch } from './menu.ts';
 
-const PORT = 28011;
+const PORT = Number(process.env.E2E_PORT ?? 28011);
 const OUT = 'e2e/artifacts';
 mkdirSync(OUT, { recursive: true });
 const check = (ok: boolean, what: string) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}`); if (!ok) process.exitCode = 1; };
@@ -154,7 +154,7 @@ async function phone() {
 }
 
 try {
-  await Promise.all([side(), shoulder(), phone()].map((run) => run.catch((e: unknown) => { console.error(e); process.exitCode = 1; })));
+  await Promise.all([side, shoulder, phone].filter((run) => !process.argv[2] || run.name === process.argv[2]).map((run) => run().catch((e: unknown) => { console.error(e); process.exitCode = 1; })));
   check(errors.length === 0, `no browser errors ${errors.slice(0, 5).join(' | ')}`);
 } finally {
   await browser.close();

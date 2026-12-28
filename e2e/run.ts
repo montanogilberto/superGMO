@@ -11,7 +11,7 @@ import { chromium, type Browser, type BrowserContextOptions, type Page } from 'p
 import { startMatch } from './menu.ts';
 
 const scenario = process.argv[2] ?? 'play';
-const PORT = 28000 + ['play', 'network', 'boss', 'invites', 'campaign'].indexOf(scenario);
+const PORT = Number(process.env.E2E_PORT ?? 28000) + ['play', 'network', 'boss', 'invites', 'campaign'].indexOf(scenario);
 /** Set E2E_URL to test a published game instead of starting a local server (play and network only). */
 const REMOTE = process.env.E2E_URL?.replace(/\/$/, '');
 const URL_ = REMOTE ?? `http://localhost:${PORT}`;

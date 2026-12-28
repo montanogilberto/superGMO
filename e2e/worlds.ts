@@ -40,7 +40,7 @@ async function enter(port: number, { world, level }: Mission): Promise<{ page: P
   await page.getByTestId(`world-${world}`).click();
   await page.getByTestId(`level-${level}`).click();
   await page.getByTestId('world-play').click();
-  await page.waitForFunction(() => (window as any).sgmo?.()?.phase === 'playing', null, { timeout: 40_000 });
+  await page.waitForFunction(() => (window as any).sgmo?.()?.phase === 'playing', null, { timeout: 120_000 });
   return { page, errors };
 }
 

@@ -7,7 +7,7 @@ import { mkdirSync } from 'node:fs';
 import { chromium, type BrowserContextOptions, type Page } from 'playwright-core';
 import { confirmMatch, prepareMatch, startMatch } from './menu.ts';
 
-const PORT = 28030;
+const PORT = Number(process.env.E2E_PORT ?? 28030);
 const URL_ = `http://localhost:${PORT}`;
 const OUT = 'e2e/artifacts';
 mkdirSync(OUT, { recursive: true });

@@ -7,7 +7,7 @@ import { mkdirSync } from 'node:fs';
 import { chromium, type Page } from 'playwright-core';
 import { confirmMatch, prepareMatch, startMatch } from './menu.ts';
 
-const PORT = 28010;
+const PORT = Number(process.env.E2E_PORT ?? 28010);
 const REMOTE = process.env.E2E_URL?.replace(/\/$/, '');
 const URL_ = REMOTE ?? `http://localhost:${PORT}`;
 const OUT = process.env.E2E_OUT ?? 'e2e/artifacts';

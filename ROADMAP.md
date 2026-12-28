@@ -1,6 +1,6 @@
 # superGMO: what is built and the road to 10 worlds
 
-Updated 2026-12-27. The checks below were run on commit `f607e56` merged with the 10 worlds and the story.
+Updated 2026-12-27. The checks below were run on branch `feat/ten-worlds`: version 8 of `main` (`3c6be60`) merged with the 10 worlds and the story.
 
 **Goal:** a campaign of 10 worlds with 5 levels each, 50 levels in total.
 
@@ -15,10 +15,13 @@ Updated 2026-12-27. The checks below were run on commit `f607e56` merged with th
 | Game modes | Single player and 2-player online co-op, on computer and phone. Two cameras to choose from: classic (side) and third person |
 | Joining | Private rooms, single-use QR and 6-character code, WhatsApp sharing, never a third player |
 | Campaign | 10 worlds with 5 levels each, world select screen, saved progress and rewards. See section 2 |
-| Story | Prologue, arrival at each world, boss scenes, radio talk in all 50 levels, epilogue. Both players vote to skip. Its 28 pictures are not made yet ([prompts](docs/story-prompts.md)) |
+| Story | Prologue, arrival at each world, boss scenes, radio talk in all 50 levels, epilogue. Selva 5 and the training use videos. Both players vote to skip. Its 28 pictures are not made yet ([prompts](docs/story-prompts.md)) |
+| Training | A short course outside the campaign: run, climb and fight against the clock |
+| T-Rex | In every level of the Selva: tamed with meat, ridden, with cannons and its own life |
+| Voice | Voice chat between the two players |
 | Enemies | Grunt, gunner, drone, generator, and the boss *Coloso de Hierro* with 4 attacks and a faster second half |
-| Weapons and pickups | Rifle, spread, laser; health and extra life |
-| Co-op rules | Rescue a fallen teammate, teamwork and full-squad bonuses, shared camera limit, 5 lives per world |
+| Weapons and pickups | Rifle or heavy rifle to start with; spread, laser, health, extra life and meat in the levels |
+| Co-op rules | Rescue a fallen teammate, teamwork and full-squad bonuses, shared camera limit, 5 lives per level |
 | Characters | Gael Soldier (player 1) and Gilbertito Soldier (player 2), modelled and rigged |
 | Network | The server decides everything; movement prediction, pause and recovery after a disconnection or page reload |
 | Graphics | Three quality settings, generated textures, sky, fog, shadows, foliage, glow and explosions |
@@ -31,19 +34,17 @@ Updated 2026-12-27. The checks below were run on commit `f607e56` merged with th
 | Check | Result |
 |---|---|
 | `npm run typecheck` | Passes |
-| `npm run build` | Passes, with a large-file warning (main file 1.7 MB, 414 KB compressed) |
-| `npm test` | 102 of 102 pass |
-| Browser: `network`, `invites`, `campaign`, third person, story, screens | Pass |
-| Browser: 10 worlds and their bosses | All open without errors. Loading took up to 37 s with several browsers at once |
-| Browser: `boss` | Passes. One earlier run hung because its game server never opened its port; cause unknown |
-| Browser: `play` | Passed once on the merged code. Before the merge, 1 of 3 runs passed completely. See step 2 |
+| `npm run build` | Passes, with a large-file warning (main file 1.8 MB, 457 KB compressed) |
+| `npm test` | 164 of 164 pass |
+| Browser: `network`, `invites`, `campaign`, `boss`, `play` | Pass |
+| Browser: third person, T-Rex, training, weapons, buttons, voice, story, videos, opening, screens | Pass |
+| Browser: 10 worlds and their bosses | All open without errors. Loading took up to 45 s on a very busy computer |
 
 Not checked: a real phone, a real mobile network, the Docker image, sound, and many rooms at once.
 
 ### Not in this folder yet
 
 - Accounts, statistics and leaderboards ([proposal](docs/backend-integration.md))
-- Automatic checks on GitHub (CI)
 
 ## 2. The 10 worlds
 
@@ -85,7 +86,7 @@ Every world follows the same shape:
 | 1 | 3 | Meet the world and its enemies |
 | 2 and 3 | 3 | Destroy an objective, such as a generator or a radar |
 | 4 | 4 | The longest fight, with an objective |
-| 5 | 3 | Two fights, then the boss. The jungle has 4 zones: it is today's level, unchanged |
+| 5 | 3 | Two fights, then the boss. The jungle has 4 zones: it is the original level, with its videos |
 
 ### How progress works
 
@@ -103,7 +104,7 @@ Every world follows the same shape:
 | 3D scenery, light, weather and music of each world | Done. Nobody has listened to the music yet |
 | World select screen, lobby and results | Done |
 | Browser tests | Done: `npx tsx e2e/worlds.ts` and `npm run e2e -- campaign` |
-| Merge into this folder | Done |
+| Merge with `main` | Done on branch `feat/ten-worlds`; not merged into `main` yet |
 
 ## 3. Next steps, in order
 
@@ -119,10 +120,12 @@ Every world follows the same shape:
 ### Step 2. Merge and secure
 
 - [x] Commit the current work **before** the merge, so there is a point to go back to (`f607e56`).
-- [ ] Merge once the graphics work in `client/src/game/` has stopped: both change the same files.
-- [ ] Run every check again on the merged code, and play the jungle boss level to confirm it feels the same.
-- [ ] Fix the "both see the same enemies" check in [e2e/run.ts](e2e/run.ts). It failed twice because there were no enemies on either screen to compare, so it does not show a sync error.
-- [ ] Add CI: type check, tests and build on every pull request.
+- [x] Merge the worlds with version 8, on branch `feat/ten-worlds`.
+- [ ] Merge that branch into `main`.
+- [x] Run every check again on the merged code.
+- [ ] Play the jungle boss level, by a person, to confirm it feels the same.
+- [x] Fix the "both see the same enemies" check in [e2e/run.ts](e2e/run.ts). It failed twice because there were no enemies on either screen to compare, so it does not show a sync error.
+- [x] Add CI: type check, tests and build (`.github/workflows/`).
 
 *Done when:* everything is committed, CI is green, and `play` passes 10 times in a row.
 

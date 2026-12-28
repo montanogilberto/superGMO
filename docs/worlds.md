@@ -22,7 +22,7 @@ TypeScript marca como error cualquier paso que falte, salvo la imagen.
 3. Crea `client/src/worlds/<mundo>.ts`, que exporta un `WorldModule`: un modelo por cada enemigo y un aspecto por cada peligro que usan las reglas.
 4. Regístralo en `MODULES` (`client/src/game/WorldManager.ts`).
 5. Agrega su isla en `client/src/game/dioramas.ts` y sus textos en `client/src/i18n/worlds.ts` (español e inglés).
-6. Comprueba que se puede ganar: `npx tsx server/test/balance.ts`.
+6. Comprueba que se puede ganar: `npx vitest run server/test/campaign.test.ts` (dos bots juegan cada nivel).
 7. Haz su imagen para el menú: `npm run build && npx tsx e2e/worlds.ts previews <mundo>`.
 
 ### Zonas

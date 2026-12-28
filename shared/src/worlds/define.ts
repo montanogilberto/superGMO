@@ -109,13 +109,13 @@ function layBoxes(rand: () => number, zones: Zone[], length: number): Box[] {
   return boxes;
 }
 
-function layHazards(rand: () => number, w: WorldSpec, spec: LevelSpec, level: Pick<Level, 'length' | 'boxes' | 'zones' | 'halfWidth'>): Hazard[] {
+function layHazards(rand: () => number, w: WorldSpec, spec: LevelSpec, level: Pick<Level, 'length' | 'boxes' | 'zones' | 'halfWidth'>, stalls: Area[]): Hazard[] {
   const out: Hazard[] = [];
   const pickups = level.zones.flatMap((z) => z.pickups);
   const place = (size: { w: number; d: number }): Area | null => {
     for (let i = 0; i < 40; i++) {
       const a: Area = { w: size.w, d: size.d, x: 11 + rand() * (level.length - 18), z: (rand() * 2 - 1) * Math.max(0, level.halfWidth - size.d / 2 - 0.2) };
-      if (level.boxes.some((b) => overlaps(a, b, 0.4)) || out.some((h) => overlaps(a, h, 1.2)) || pickups.some((p) => inArea(a, p.x, p.z, 0.5))) continue;
+      if (level.boxes.some((b) => overlaps(a, b, 0.4)) || stalls.some((s) => overlaps(a, s, 0.2)) || out.some((h) => overlaps(a, h, 1.2)) || pickups.some((p) => inArea(a, p.x, p.z, 0.5))) continue;
       if (level.zones.some((z) => z.id === 'generator' && Math.abs(a.x - (z.gateX - 5)) < a.w / 2 + 2)) continue;
       return a;
     }
@@ -140,14 +140,16 @@ export function defineWorld(w: WorldSpec): World {
     const mounts = spec.custom?.mounts ?? (w.trex ? [-4.5, 4.5].map((z) => ({ x: zones[0]!.gateX + 3, z })) : []);
     if (w.trex && !spec.custom) zones[0]!.pickups.push(...[-3, 3].map((z): Zone['pickups'][number] => ({ kind: 'meat', x: zones[0]!.triggerX + 11, z })));
     const length = spec.custom?.length ?? zones.at(-1)!.gateX + 3;
-    const boxes = spec.custom?.boxes ?? layBoxes(rand, zones, length);
+    // Room for each T-Rex, from its head to its tail.
+    const stalls = mounts.map(({ x, z }): Area => ({ x, z, w: 4.5, d: 2 }));
+    const boxes = spec.custom?.boxes ?? layBoxes(rand, zones, length).filter((b) => !stalls.some((s) => overlaps(s, b, 0.2)));
     const base = { length, halfWidth: 7, boxes, zones };
     if (length > 150) fail(`level ${i + 1} is too long`);
     if ((zones.at(-1)!.id === 'boss') !== (i === LEVELS_PER_WORLD - 1)) fail('the boss belongs at the end of the last level, and only there');
     const { strike } = w.hazards;
     return {
       ...base, id: `${w.id}-${i + 1}`, spawnX: 3, gravity: w.gravity ?? 1, threat: w.threat + i * 0.03, mounts,
-      hazards: layHazards(rand, w, spec, base), strike: strike && spec.strikeEvery ? { ...strike, every: spec.strikeEvery } : null,
+      hazards: layHazards(rand, w, spec, base, stalls), strike: strike && spec.strikeEvery ? { ...strike, every: spec.strikeEvery } : null,
     };
   });
   return { id: w.id, difficulty: w.difficulty, enemies: w.enemies, levels, reward: w.reward, boss: named('boss'), objective: named('objective') };
