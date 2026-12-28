@@ -17,6 +17,7 @@ function Seat({ vm, slot }: { vm: LobbyVM; slot: 0 | 1 }) {
       <div className="seat-info">
         <h2>{p ? p.name : `${t('player')} ${slot + 1}`}{p?.me && <small> ({t('you')})</small>}{p && <> <VoiceMark p={p} /></>}</h2>
         {character && <p className="seat-character">{character.name}{p.me && <IonButton fill="clear" size="small" disabled={!vm.online || p.ready} onClick={vm.changeCharacter} data-testid="character-change">{t('changeCharacter')}</IonButton>}</p>}
+        {p && <p className="seat-character" data-testid={`loadout-${slot}`}>{t(`weapon_${p.loadout}`)}{p.me && <IonButton fill="clear" size="small" disabled={!vm.online || p.ready} onClick={vm.changeWeapon} aria-label={t('changeWeapon')} data-testid="weapon-change">{t('changeCharacter')}</IonButton>}</p>}
         {p ? <ConnectionBadge value={p.connection} latency={p.latency} /> : <span className="seat-wait"><IonSpinner name="dots" /> {t('waiting')}</span>}
       </div>
       {p && <div className={`seat-ready${p.ready ? ' is-ready' : ''}`} data-ready={p.ready}><span>{p.host ? t('host') : t('guest')}</span><strong><IonIcon icon={p.ready ? checkmarkCircle : ellipseOutline} aria-hidden="true" /> {p.ready ? t('ready') : t('notReady')}</strong></div>}

@@ -5,6 +5,7 @@
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { chromium, type Page } from 'playwright-core';
+import { prepareMatch } from './menu.ts';
 
 const PORT = 28020;
 const REMOTE = process.env.E2E_URL?.replace(/\/$/, '');
@@ -14,7 +15,7 @@ mkdirSync(OUT, { recursive: true });
 const check = (ok: boolean, what: string) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}`); if (!ok) process.exitCode = 1; };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-const server = REMOTE ? null : spawn('node', ['server/dist/index.js'], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, PORT: String(PORT) } });
+const server = REMOTE ? null : spawn('node', ['server/dist/index.js'], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, PORT: String(PORT), STORY: 'off' } });
 if (server) await new Promise<void>((r) => server.stdout!.on('data', (d: Buffer) => { if (String(d).includes('listening')) r(); }));
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
 const errors: string[] = [];
@@ -27,10 +28,9 @@ async function enter(mode: 'side' | 'shoulder'): Promise<Page> {
   p.on('pageerror', (e) => errors.push(e.message));
   p.on('console', (m) => { if (m.type() === 'error' && !/Failed to load/.test(m.text())) errors.push(m.text()); });
   await p.goto(URL_);
-  await p.getByTestId('level-bootcamp').click();
-  await p.getByTestId(`mode-${mode}`).click();
+  await prepareMatch(p, 'solo', { level: 'bootcamp', mode });
   await p.screenshot({ path: `${OUT}/training-${mode}-0-menu.png` });
-  await p.getByTestId('menu-solo').click();
+  await p.getByTestId('wizard-start').click();
   await p.waitForFunction(() => (window as any).sgmo?.()?.phase === 'playing', null, { timeout: 60_000 });
   return p;
 }
@@ -77,6 +77,18 @@ async function train(mode: 'side' | 'shoulder', whole: boolean): Promise<void> {
     await p.getByTestId('training-time').waitFor({ timeout: 5000 });
     console.log(`info  ${(await p.getByTestId('training-time').innerText()).replace(/\s+/g, ' ')}`);
     await shot('6-result');
+    await p.evaluate(() => { (window as any).sgmo = undefined; }); // the page stops measuring: there is no match to read any more
+    await p.getByText('Menú principal').click();
+    await p.getByTestId('menu-solo').click();
+    const step = () => p.getByTestId('wizard').getAttribute('data-step');
+    check(await step() === 'mission', `${mode}: the next game starts at the mission step`);
+    await shot('7-next-game');
+    await p.getByTestId('wizard-back').click();
+    await p.getByTestId('wizard-back').click();
+    check(await step() === 'character', `${mode}: going back still lets the player change character`);
+    await p.reload();
+    await p.getByTestId('menu-online').click();
+    check(await step() === 'mission', `${mode}: also after reloading the page`);
   }
   await p.context().close();
 }

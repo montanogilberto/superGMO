@@ -1,6 +1,6 @@
 import { CloseCode, Room, ServerError, type Client } from '@colyseus/core';
 import {
-  CLOSE, GameState, LEVELS, MAX_PLAYERS, PlayerState, TICK_RATE, DT, characterOf,
+  CLOSE, GameState, LEVELS, LEVEL_SCENES, MAX_PLAYERS, PlayerState, TICK_RATE, DT, characterOf, loadoutOf,
   type Fx, type GameMode, type LevelId, type InviteMessage, type Phase,
 } from '@sgmo/shared';
 import type { GameEnv } from '../env.ts';
@@ -8,6 +8,7 @@ import type { Account } from '../identity.ts';
 import type { InviteService } from '../InviteService.ts';
 import type { RoomQuota } from '../RoomQuota.ts';
 import { GameSim } from '../sim/GameSim.ts';
+import { StoryDirector } from '../StoryDirector.ts';
 import { voiceServers, voiceSignalOf, voiceStateOf } from '../voice.ts';
 
 const TICK_MS = 1000 / TICK_RATE;
@@ -17,7 +18,7 @@ const MAX_CATCHUP_TICKS = 5;
 export interface RoomDeps { env: GameEnv; invites: InviteService; quota: RoomQuota }
 /** Seat options are always written by app.ts, never by the browser: the public join routes are closed. */
 interface CreateOptions { solo?: boolean; mode?: GameMode; level?: LevelId }
-interface JoinOptions { grant?: string; name?: string; character?: unknown; account?: Account | null }
+interface JoinOptions { grant?: string; name?: string; character?: unknown; loadout?: unknown; account?: Account | null }
 
 export function cleanName(raw: unknown, fallback: string): string {
   if (typeof raw !== 'string') return fallback;
@@ -37,8 +38,10 @@ export class CoopRoom extends Room<{ state: GameState }> {
 
   private readonly deps = CoopRoom.deps;
   private sim!: GameSim;
+  private story!: StoryDirector;
   private fx: Fx[] = [];
-  private inviteExpiresAtTick: number | null = null;
+  /** Code of the invitation the host is showing. */
+  private openInvite: string | null = null;
   private lobbySinceTick = 0;
   /** Session id -> tick at which its reconnection window closes. */
   private readonly dropped = new Map<string, number>();
@@ -53,6 +56,7 @@ export class CoopRoom extends Room<{ state: GameState }> {
     if (options.level) this.state.level = options.level;
     if (this.state.solo) this.maxClients = 1;
     this.sim = new GameSim(this.state, LEVELS[this.state.level as LevelId], (fx) => this.fx.push(fx));
+    this.story = new StoryDirector(this.state, this.deps.env.story);
 
     this.onMessage('in', (client, raw) => { if (this.state.phase === 'playing') this.sim.pushInput(client.sessionId, raw); });
     this.onMessage('ready', (client, value) => {
@@ -63,8 +67,16 @@ export class CoopRoom extends Room<{ state: GameState }> {
       const p = this.player(client);
       if (p && this.state.phase === 'lobby') p.character = characterOf(value, p.slot);
     });
+    this.onMessage('loadout', (client, value) => {
+      const p = this.player(client);
+      if (p && this.state.phase === 'lobby') p.loadout = loadoutOf(value);
+    });
     this.onMessage('start', (client) => { if (this.isHost(client)) this.startMatch(); });
     this.onMessage('rematch', () => this.backToLobby());
+    this.onMessage('skip', (client) => {
+      const p = this.player(client);
+      if (p && this.state.phase === 'story') p.skip = true;
+    });
     this.onMessage('latency', (client, ms) => {
       const p = this.player(client);
       if (p && typeof ms === 'number' && Number.isFinite(ms)) p.latency = Math.max(0, Math.min(9999, Math.round(ms)));
@@ -113,11 +125,11 @@ export class CoopRoom extends Room<{ state: GameState }> {
     }
     const slot = [...players.values()].some((p) => p.slot === 0) ? 1 : 0;
     if (options.account) this.accounts.set(client.sessionId, options.account);
-    players.set(client.sessionId, new PlayerState({ slot, character: characterOf(options.character, slot), name: cleanName(options.account?.name || options.name, `Jugador ${slot + 1}`), host: first }));
+    players.set(client.sessionId, new PlayerState({ slot, character: characterOf(options.character, slot), loadout: loadoutOf(options.loadout), name: cleanName(options.account?.name || options.name, `Jugador ${slot + 1}`), host: first }));
 
-    if (this.state.solo) { this.sim.start(this.deps.env.startZone); this.setPhase('playing'); return; }
+    if (this.state.solo) { this.beginMatch(); return; }
     if (first) this.issueInvite();
-    else { this.inviteExpiresAtTick = null; this.sendInvite({ status: 'used' }); }
+    else { this.openInvite = null; this.sendInvite({ status: 'used' }); }
   }
 
   /** Unexpected disconnection: keep the seat and freeze the match. */
@@ -127,6 +139,7 @@ export class CoopRoom extends Room<{ state: GameState }> {
     p.connection = 'RECONNECTING';
     p.ready = false;
     p.moving = false;
+    p.skip = false;
     p.voice = ''; // a reloaded page has no microphone; one that kept it says so when it returns
     const inMatch = this.inMatch();
     const seconds = inMatch ? this.deps.env.reconnectSeconds : this.deps.env.lobbyReconnectSeconds;
@@ -181,17 +194,24 @@ export class CoopRoom extends Room<{ state: GameState }> {
     const s = this.state;
     s.tick += 1;
     if (s.phase === 'playing') {
+      const fighting = s.zoneActive;
       this.sim.tick();
       if (s.phase !== ('playing' as string)) this.sim.clearInputs();
+      if (this.sim.won) this.story.show(this.scenes.end);
+      else if (!fighting && s.zoneActive && s.phase === 'playing') this.story.show(this.scenes.zones[LEVELS[s.level as LevelId].zones[s.zone]!.id]);
+      if (this.story.showing) this.proceed();
+    } else if (s.phase === 'story') {
+      this.story.tick();
+      if (!this.story.showing) this.proceed();
     } else if (s.phase === 'suspended') {
       const ends = [...this.dropped.values()];
       s.countdown = ends.length ? Math.max(0, (Math.min(...ends) - s.tick) / TICK_RATE) : 0;
     } else if (s.phase === 'resuming') {
       s.countdown = Math.max(0, s.countdown - DT);
-      if (s.countdown === 0) this.setPhase('playing');
+      if (s.countdown === 0) this.proceed();
     }
 
-    if (this.inviteExpiresAtTick !== null && s.tick >= this.inviteExpiresAtTick) this.cancelInvite('expired');
+    if (this.openInvite !== null && this.deps.invites.hasExpired(this.openInvite)) this.cancelInvite('expired');
     const { lobbyMaxMinutes, sessionMaxMinutes } = this.deps.env;
     if ((s.phase === 'lobby' && s.tick - this.lobbySinceTick > lobbyMaxMinutes * 60 * TICK_RATE) || s.tick > sessionMaxMinutes * 60 * TICK_RATE) {
       this.close(CLOSE.sessionExpired);
@@ -211,7 +231,7 @@ export class CoopRoom extends Room<{ state: GameState }> {
   }
 
   private inMatch(): boolean {
-    return ['playing', 'suspended', 'resuming'].includes(this.state.phase);
+    return ['story', 'playing', 'suspended', 'resuming'].includes(this.state.phase);
   }
 
   private resumeIfPossible(): void {
@@ -222,13 +242,26 @@ export class CoopRoom extends Room<{ state: GameState }> {
     const players = [...this.state.players.values()];
     if (this.state.phase !== 'lobby' || players.length !== MAX_PLAYERS) return;
     if (!players.every((p) => p.ready && p.connection === 'CONNECTED')) return;
+    this.beginMatch();
+  }
+
+  private beginMatch(): void {
     this.sim.start(this.deps.env.startZone);
-    this.setPhase('playing');
+    if (this.state.zone === 0) this.story.show(this.scenes.start);
+    this.proceed();
+  }
+
+  private get scenes() { return LEVEL_SCENES[this.state.level as LevelId]; }
+
+  /** After starting, a video or a pause: the video still to be seen, then the match or its result. */
+  private proceed(): void {
+    if (this.story.showing) this.story.enter();
+    this.setPhase(this.story.showing ? 'story' : this.sim.won ? 'victory' : 'playing');
   }
 
   private backToLobby(): void {
     if (this.state.phase !== 'gameover' && this.state.phase !== 'victory') return;
-    if (this.state.solo) { this.sim.start(this.deps.env.startZone); this.setPhase('playing'); return; }
+    if (this.state.solo) { this.beginMatch(); return; }
     this.state.players.forEach((p) => { p.ready = false; });
     this.state.enemies.clear();
     this.state.pickups.clear();
@@ -254,12 +287,12 @@ export class CoopRoom extends Room<{ state: GameState }> {
   private issueInvite(): void {
     const { invites, env } = this.deps;
     const invite = invites.issue(this.roomId, env.inviteTtlSeconds * 1000);
-    this.inviteExpiresAtTick = this.state.tick + env.inviteTtlSeconds * TICK_RATE;
+    this.openInvite = invite.code;
     this.sendInvite({ status: 'open', ...invite, baseUrl: env.publicUrl });
   }
 
   private cancelInvite(status: 'cancelled' | 'expired'): void {
-    this.inviteExpiresAtTick = null;
+    this.openInvite = null;
     // An expired token keeps its own status in the service, so the guest reads "expired".
     if (status === 'cancelled') this.deps.invites.cancel(this.roomId);
     this.sendInvite({ status });

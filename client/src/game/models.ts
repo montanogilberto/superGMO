@@ -1,8 +1,8 @@
 import {
   BoxGeometry, CapsuleGeometry, CircleGeometry, ConeGeometry, CylinderGeometry, DodecahedronGeometry, Group, IcosahedronGeometry, Mesh, MeshBasicMaterial,
-  MeshStandardMaterial, OctahedronGeometry, RingGeometry, SphereGeometry, TorusGeometry, type BufferGeometry, type Material, type Object3D,
+  MeshStandardMaterial, OctahedronGeometry, RingGeometry, SphereGeometry, TorusGeometry, type BufferGeometry, type Material, type Object3D, type Vector3,
 } from 'three';
-import type { EnemyKind, PickupKind } from '@sgmo/shared';
+import type { EnemyKind, PickupKind, WeaponId } from '@sgmo/shared';
 
 export const SLOT_COLORS = [0x3b8cff, 0xff4d4d] as const;
 
@@ -17,8 +17,8 @@ function part(parent: Object3D, geo: BufferGeometry, material: Material, x = 0, 
   return m;
 }
 
-export interface Pose { moving: boolean; crouch: boolean; /** Lying face down. */ prone: boolean; airborne: boolean; down: boolean; windup: boolean; attack: boolean; time: number; /** On a T-Rex: height of its saddle over its feet, which are where `root` is. */ saddle?: number; /** Going up a wall. */ climbing?: boolean; /** Aiming up (+) or down, in radians. */ pitch?: number }
-export interface Actor { root: Group; animate(p: Pose): void; flash(): void; dispose(): void }
+export interface Pose { moving: boolean; crouch: boolean; /** Lying face down. */ prone: boolean; airborne: boolean; down: boolean; windup: boolean; attack: boolean; time: number; /** On a T-Rex: height of its saddle over its feet, which are where `root` is. */ saddle?: number; /** Going up a wall. */ climbing?: boolean; /** Aiming up (+) or down, in radians. */ pitch?: number; /** What a player carries. */ weapon?: WeaponId }
+export interface Actor { root: Group; animate(p: Pose): void; flash(): void; dispose(): void; /** Where its shots come out, in the world. */ muzzle?(): Vector3 }
 
 export function disposeTree(root: Object3D): void {
   root.traverse((o) => { if (o instanceof Mesh) { o.geometry.dispose(); (Array.isArray(o.material) ? o.material : [o.material]).forEach((m: Material) => m.dispose()); } });
@@ -34,6 +34,8 @@ export function flasher(root: Object3D) {
   let until = 0;
   let on = false;
   return {
+    /** Showing white right now. */
+    get lit() { return on; },
     hit: () => { until = performance.now() + 70; },
     tick: () => {
       const want = performance.now() < until;
@@ -155,6 +157,7 @@ export function softFlasher(root: Object3D) {
   for (const m of mats) m.emissive.setHex(0xffb890);
   let from = -1e9;
   return {
+    lit: false,
     // One pulse ends before the next begins, so steady fire reads as separate hits.
     hit: () => { if (performance.now() - from > 170) from = performance.now(); },
     tick: () => { const k = Math.max(0, 1 - (performance.now() - from) / 170); for (const m of mats) m.emissiveIntensity = 0.22 * hitFlash.strength * k * k; },
@@ -223,7 +226,7 @@ export function makeEnemy(kind: EnemyKind): Actor {
   }
 }
 
-const PICKUP_COLORS: Record<PickupKind, number> = { health: 0x4dff88, spread: 0xffb020, laser: 0x4de1ff, life: 0xff6fb5 };
+const PICKUP_COLORS: Record<PickupKind, number> = { health: 0x4dff88, spread: 0xffb020, laser: 0x4de1ff, life: 0xff6fb5, meat: 0xff7a45 };
 export function makePickup(kind: PickupKind): Group {
   const g = new Group();
   const c = PICKUP_COLORS[kind];
@@ -234,7 +237,13 @@ export function makePickup(kind: PickupKind): Group {
   if (kind === 'health') { part(icon, new BoxGeometry(0.55, 0.18, 0.18), m); part(icon, new BoxGeometry(0.18, 0.55, 0.18), m); }
   else if (kind === 'spread') for (const a of [-0.5, 0, 0.5]) part(icon, new ConeGeometry(0.1, 0.5, 6), m, a * 0.5, 0, 0).rotation.z = -a;
   else if (kind === 'laser') part(icon, new CapsuleGeometry(0.1, 0.5, 4, 8), m).rotation.z = 0.8;
-  else part(icon, new OctahedronGeometry(0.32), m);
+  else if (kind === 'meat') { // on the bone
+    icon.rotation.z = 0.6;
+    part(icon, new CapsuleGeometry(0.25, 0.2, 6, 14), mat(0xa8371f, { emissive: 0x7a1f10, glow: 0.5, rough: 0.55 })).rotation.z = Math.PI / 2;
+    const bone = mat(0xfff0d8, { emissive: 0xfff0d8, glow: 0.3 });
+    part(icon, new CapsuleGeometry(0.065, 0.95, 4, 8), bone).rotation.z = Math.PI / 2;
+    for (const x of [-0.54, 0.54]) for (const y of [-0.07, 0.07]) part(icon, new SphereGeometry(0.1, 10, 8), bone, x, y, 0);
+  } else part(icon, new OctahedronGeometry(0.32), m);
   const ring = part(g, new TorusGeometry(0.5, 0.04, 6, 24), new MeshBasicMaterial({ color: c }), 0, 0.06, 0, false);
   ring.rotation.x = Math.PI / 2;
   return g;

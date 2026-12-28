@@ -8,14 +8,14 @@ const energy = (d: Float32Array, from: number, to: number) => {
 };
 
 describe('gunshots', () => {
-  it.each<Blast>(['rifle', 'spread', 'enemy', 'boom', 'bigBoom', 'reload'])('%s is audible, does not clip and ends in silence', (name) => {
+  it.each<Blast>(['rifle', 'heavy', 'spread', 'enemy', 'boom', 'bigBoom', 'reload'])('%s is audible, does not clip and ends in silence', (name) => {
     const d = renderBlast(name, RATE);
     expect(d.every(Number.isFinite)).toBe(true);
     expect(d.reduce((m, v) => Math.max(m, Math.abs(v)), 0)).toBeCloseTo(1, 1);
     expect(d[d.length - 1]).toBeCloseTo(0, 5);
   });
 
-  it.each<Blast>(['rifle', 'spread', 'enemy'])('%s hits at once and leaves an echo', (name) => {
+  it.each<Blast>(['rifle', 'heavy', 'spread', 'enemy'])('%s hits at once and leaves an echo', (name) => {
     const d = renderBlast(name, RATE);
     expect(energy(d, 0, 0.03)).toBeGreaterThan(5 * energy(d, 0.15, 0.3));
     expect(energy(d, 0.15, 0.3)).toBeGreaterThan(0.003);

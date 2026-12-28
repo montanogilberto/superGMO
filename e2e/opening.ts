@@ -5,6 +5,7 @@
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { chromium, type BrowserContextOptions, type Page } from 'playwright-core';
+import { startMatch } from './menu.ts';
 
 const PORT = 28030;
 const REMOTE = process.env.E2E_URL?.replace(/\/$/, '');
@@ -29,7 +30,7 @@ const playing = (p: Page) => p.waitForFunction(() => { const v = document.queryS
 const menu = (p: Page) => p.getByTestId('menu-solo').waitFor();
 
 try {
-  const p = await open();
+  let p = await open();
   await p.getByTestId('opening-start').waitFor();
   await p.screenshot({ path: `${OUT}/opening-1-start.png` });
   check(await p.getByTestId('menu-solo').count() === 0, 'first visit opens on the cinematic, not on the menu');
@@ -48,8 +49,28 @@ try {
   check(await opening(p).count() === 0, 'the menu follows when it ends');
   await p.screenshot({ path: `${OUT}/opening-3-menu.png` });
   await p.reload();
+  await p.getByTestId('opening-start').waitFor();
+  check(await p.getByTestId('menu-solo').count() === 0, 'every visit starts with the cinematic');
+  await p.getByTestId('opening-skip').click();
   await menu(p);
-  check(await opening(p).count() === 0, 'the second visit goes straight to the menu');
+  await startMatch(p, 'solo');
+  await p.getByTestId('hud-0').waitFor({ timeout: 60_000 });
+  await p.reload();
+  await p.getByTestId('hud-0').waitFor({ timeout: 60_000 });
+  check(await opening(p).count() === 0, 'recovering a match does not show it');
+  const again = await open();
+  await again.getByTestId('opening-skip').click();
+  await menu(again);
+  await again.getByTestId('menu-code').click();
+  await again.getByTestId('join').waitFor();
+  await again.goBack();
+  await menu(again);
+  check(await opening(again).count() === 0, 'coming back to the menu in the same visit does not repeat it');
+  await again.context().close();
+  await p.context().close();
+  p = await open();
+  await p.getByTestId('opening-skip').click();
+  await menu(p);
   await p.getByTestId('menu-opening').click();
   await playing(p);
   check(true, 'the menu button replays it at once');

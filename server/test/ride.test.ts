@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GameState, JUNGLE, MOUNT, PLAYER, PlayerState, TICK_RATE, encodeInput, type Fx, type GameMode, type PlayerInput } from '@sgmo/shared';
+import { BOOTCAMP, GameState, JUNGLE, MOUNT, PLAYER, PlayerState, SHELL, TICK_RATE, WEAPONS, encodeInput, type Fx, type GameMode, type PlayerInput } from '@sgmo/shared';
 import { GameSim } from '../src/sim/GameSim.ts';
 
 function setup(players = 2, mode: GameMode = 'side') {
@@ -9,23 +9,48 @@ function setup(players = 2, mode: GameMode = 'side') {
   const sim = new GameSim(state, JUNGLE, (e) => events.push(e), () => 0.5);
   for (let i = 0; i < players; i++) state.players.set(`p${i}`, new PlayerState({ slot: i, name: `P${i}` }));
   state.phase = 'playing';
-  sim.start();
+  sim.start(1); // where the first pair waits
   let seq = 0;
   const send = (i: number, o: Partial<PlayerInput> = {}) => sim.pushInput(`p${i}`, encodeInput({ seq: ++seq, mx: 0, mz: 0, jump: false, crouch: false, fire: false, aim: null, ...o }));
   /** Runs `ticks` with player `i` doing `o`; the others stand still. */
   const act = (i: number, ticks: number, o: Partial<PlayerInput> = {}) => { for (let k = 0; k < ticks; k++) { state.players.forEach((_, key) => { const n = Number(key.slice(1)); send(n, n === i ? o : {}); }); state.tick++; sim.tick(); } };
   const p = (i: number) => state.players.get(`p${i}`)!;
   const mount = (i: number) => state.mounts.get(String(i))!;
-  /** Puts player `i` beside T-Rex `m` and presses the button once. */
-  const climb = (i: number, m = i) => { Object.assign(p(i), { x: mount(m).x - 1, z: mount(m).z }); act(i, 1, { ride: true }); act(i, 1); };
+  /** Puts player `i`, with meat, beside T-Rex `m` and presses the button once. */
+  const climb = (i: number, m = i, meat = 1) => { Object.assign(p(i), { x: mount(m).x - 1, z: mount(m).z, meat }); act(i, 1, { ride: true }); act(i, 1); };
   return { state, sim, events, act, p, mount, climb };
 }
 
 describe('riding the T-Rex', () => {
-  it('there is one per player, free, in both modes', () => {
-    expect(setup(1).state.mounts.size).toBe(1);
+  it('each place has one per player, wild and free, with enough meat before it', () => {
+    expect([...setup(1).state.mounts.keys()]).toEqual(['0', '2']);
     const { state } = setup(2, 'shoulder');
-    expect([...state.mounts.values()].map((m) => m.rider)).toEqual([-1, -1]);
+    expect([...state.mounts.values()].map((m) => [m.rider, m.tame, m.hp])).toEqual(Array(4).fill([-1, false, MOUNT.hp]));
+    for (const near of [39, 106]) expect(JUNGLE.zones.flatMap((z) => z.pickups).filter((k) => k.kind === 'meat' && k.x < near && k.x > near - 20)).toHaveLength(2);
+    expect(BOOTCAMP.mounts).toEqual([]);
+  });
+
+  it('needs meat, which is spent only the first time', () => {
+    const { act, p, mount, climb } = setup();
+    climb(0, 0, 0);
+    expect(p(0).riding).toBe(false);
+    act(0, 1, { jump: true }); act(0, 12, { mx: 0.5 }); act(0, 30); // nor by jumping on it
+    expect(p(0).riding).toBe(false);
+    climb(0);
+    expect([p(0).riding, p(0).meat, mount(0).tame]).toEqual([true, 0, true]);
+    act(0, 1, { ride: true }); act(0, 40);
+    climb(1, 0, 0); // tame: anyone can ride it
+    expect(p(1).riding).toBe(true);
+  });
+
+  it('each player picks up one piece of meat', () => {
+    const { state, act, p } = setup();
+    const meat = () => [...state.pickups.values()].filter((k) => k.kind === 'meat' && k.x < 39).length;
+    for (const k of [...state.pickups.values()].filter((o) => o.kind === 'meat' && o.x < 39)) { Object.assign(p(0), { x: k.x, y: k.y, z: k.z }); act(0, 2); }
+    expect([p(0).meat, meat()]).toEqual([1, 1]);
+    const [left] = [...state.pickups.values()].filter((o) => o.kind === 'meat' && o.x < 39);
+    Object.assign(p(1), { x: left!.x, y: left!.y, z: left!.z }); act(1, 2);
+    expect([p(1).meat, meat()]).toEqual([1, 0]);
   });
 
   it('climbs on only when close, and it goes where its rider goes, faster than on foot', () => {
@@ -45,7 +70,7 @@ describe('riding the T-Rex', () => {
 
   it('holding the button acts once', () => {
     const { act, p, mount } = setup(1);
-    Object.assign(p(0), { x: mount(0).x, z: mount(0).z + 1 });
+    Object.assign(p(0), { x: mount(0).x, z: mount(0).z + 1, meat: 1 });
     act(0, 60, { ride: true });
     expect(p(0).riding).toBe(true);
   });
@@ -86,7 +111,7 @@ describe('riding the T-Rex', () => {
 
   it('landing on its back climbs on, but jumping beside it does not', () => {
     const { act, p, mount } = setup(1);
-    Object.assign(p(0), { x: mount(0).x - 1.8, z: mount(0).z });
+    Object.assign(p(0), { x: mount(0).x - 1.8, z: mount(0).z, meat: 1 });
     act(0, 1, { jump: true }); act(0, 40);
     expect(p(0).riding).toBe(false);
     act(0, 1, { jump: true, mx: 0.35 }); act(0, 40, { mx: 0.35 });
@@ -108,10 +133,9 @@ describe('riding the T-Rex', () => {
   it('a downed rider falls off, and one who leaves the match frees it', () => {
     const { state, sim, act, p, mount, climb } = setup();
     climb(0);
-    const e = state.enemies.get(sim.spawnEnemy('grunt', p(0).x + 1, p(0).z))!;
+    sim.spawnEnemy('drone', p(0).x - 5, p(0).z);
     p(0).hp = 1;
-    for (let i = 0; i < 90 && p(0).status === 'alive'; i++) act(0, 1);
-    expect(e.hp).toBeGreaterThan(0);
+    for (let i = 0; i < 300 && p(0).status === 'alive'; i++) act(0, 1);
     expect(p(0).status).toBe('downed');
     expect([p(0).riding, mount(0).rider]).toEqual([false, -1]);
     climb(1);
@@ -121,11 +145,58 @@ describe('riding the T-Rex', () => {
     expect(mount(1).rider).toBe(-1);
   });
 
-  it('shoots from the saddle', () => {
+  it('has its own life: blows from the ground hurt it, and drones hurt its rider', () => {
+    for (const kind of ['grunt', 'drone'] as const) {
+      const { sim, act, p, mount, climb } = setup(1);
+      climb(0);
+      sim.spawnEnemy(kind, p(0).x + 4, p(0).z);
+      act(0, 240);
+      expect([kind, mount(0).hp < MOUNT.hp, p(0).hp < PLAYER.maxHp]).toEqual([kind, kind === 'grunt', kind === 'drone']);
+    }
+  });
+
+  it('dies when its life runs out: the rider falls off unhurt, and it is gone for good', () => {
+    const { sim, act, p, mount, climb, events, state } = setup(1);
+    climb(0);
+    mount(0).hp = 1;
+    sim.spawnEnemy('grunt', p(0).x + 1, p(0).z);
+    for (let i = 0; i < 90 && p(0).riding; i++) act(0, 1);
+    expect([p(0).riding, p(0).status, p(0).hp, p(0).invulnerable || p(0).hp === PLAYER.maxHp]).toEqual([false, 'alive', PLAYER.maxHp, true]);
+    expect([mount(0).hp, mount(0).rider]).toEqual([0, -1]);
+    expect(events.some((e) => e.t === 'mountDown')).toBe(true);
+    state.enemies.clear();
+    act(0, TICK_RATE);
+    climb(0);
+    expect(p(0).riding).toBe(false);
+    act(0, MOUNT.corpse * TICK_RATE);
+    expect(state.mounts.has('0')).toBe(false);
+  });
+
+  it('its cannons hit harder than any other weapon, and explode around', () => {
+    for (const mode of ['side', 'shoulder'] as const) {
+      const { sim, state, act, p, climb, events } = setup(1, mode);
+      climb(0);
+      const [weapon, ammo, mag] = [p(0).weapon, p(0).ammo, p(0).mag];
+      const [x, z] = [p(0).x + 5, p(0).z];
+      const hit = state.enemies.get(sim.spawnEnemy('generator', x, z))!;
+      const beside = state.enemies.get(sim.spawnEnemy('generator', x, z + 3))!;
+      const far = state.enemies.get(sim.spawnEnemy('generator', x, z + 9))!;
+      act(0, 1, { fire: true, aim: 0 }); act(0, 10);
+      expect(hit.maxHp - hit.hp).toBe(WEAPONS.cannon.damage);
+      expect(beside.maxHp - beside.hp).toBeGreaterThanOrEqual(SHELL.edgeDamage);
+      expect(far.hp).toBe(far.maxHp);
+      expect(events.some((e) => e.t === 'boom')).toBe(true);
+      expect([p(0).weapon, p(0).ammo, p(0).mag]).toEqual([weapon, ammo, mag]); // the rider's own is untouched
+    }
+    for (const [id, w] of Object.entries(WEAPONS)) if (id !== 'cannon') expect(WEAPONS.cannon.damage).toBeGreaterThan(w.damage * w.pellets);
+  });
+
+  it('shoots its cannons from the saddle', () => {
     const { act, climb, events, p } = setup(1);
     climb(0);
     act(0, 1, { fire: true, aim: 0 });
     const shot = events.find((e) => e.t === 'shot') as Extract<Fx, { t: 'shot' }>;
+    expect(shot.w).toBe('cannon');
     expect(shot.y).toBeCloseTo(p(0).y + MOUNT.muzzle, 1);
   });
 
@@ -134,7 +205,7 @@ describe('riding the T-Rex', () => {
     climb(0);
     act(0, 20, { mx: 1 });
     sim.start();
-    expect(p(0).riding).toBe(false);
-    expect([...state.mounts.values()].map((m) => [m.x, m.rider])).toEqual([[JUNGLE.spawnX + JUNGLE.mounts[0]!.ahead, -1]]);
+    expect([p(0).riding, p(0).meat]).toEqual([false, 0]);
+    expect([...state.mounts.values()].map((m) => [m.x, m.rider, m.tame])).toEqual([[JUNGLE.mounts[0]!.x, -1, false], [JUNGLE.mounts[2]!.x, -1, false]]);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GameState, JUNGLE, NET, PLAYER, PlayerState, RESPAWN, SCORE, TICK_RATE, encodeInput, type Fx, type PlayerInput } from '@sgmo/shared';
+import { BOSS_CANNON, GameState, JUNGLE, NET, PLAYER, PlayerState, RESPAWN, SCORE, TICK_RATE, encodeInput, type Fx, type PlayerInput } from '@sgmo/shared';
 import { GameSim } from '../src/sim/GameSim.ts';
 import { Bot } from './bot.ts';
 
@@ -100,6 +100,36 @@ describe('cooperative rules', () => {
     sim.spawnEnemy('grunt', p(1).x + 1, p(1).z);
     run(120);
     expect(state.phase).toBe('gameover');
+  });
+});
+
+describe('the boss', () => {
+  it('fires its volley from the cannon at the player, and keeps the sweep low enough to crouch under', () => {
+    for (const z of [-4, 0, 4]) {
+      const { sim, state, events, run, p } = setup(1);
+      sim.start(3);
+      p(0).x = 126; p(0).z = z;
+      let volley: Extract<Fx, { t: 'shot' }>[] = [];
+      let muzzle = { x: 0, z: 0 };
+      let hurt = false;
+      run(TICK_RATE * 9, () => {
+        p(0).hp = Math.max(p(0).hp, 1);
+        const boss = [...state.enemies.values()].find((e) => e.kind === 'boss');
+        const shots = events.filter((e) => e.t === 'shot' && e.cannon) as typeof volley;
+        if (volley.length === 0 && boss && shots.length > 0) {
+          volley = shots;
+          const [cos, sin] = [Math.cos(boss.facing), Math.sin(boss.facing)];
+          muzzle = { x: boss.x + cos * BOSS_CANNON.forward + sin * BOSS_CANNON.left, z: boss.z + sin * BOSS_CANNON.forward - cos * BOSS_CANNON.left };
+        }
+        hurt ||= volley.length > 0 && events.some((e) => e.t === 'end' && e.hit === 'player' && volley.some((v) => v.id === e.id));
+      });
+      expect(volley).toHaveLength(3);
+      for (const s of volley) { expect(s.y).toBe(BOSS_CANNON.height); expect(s.x).toBeCloseTo(muzzle.x, 1); expect(s.z).toBeCloseTo(muzzle.z, 1); }
+      expect(hurt).toBe(true);
+      const sweep = events.filter((e) => e.t === 'shot' && e.cannon && e.y !== BOSS_CANNON.height) as typeof volley;
+      expect(sweep.length).toBeGreaterThanOrEqual(9);
+      for (const s of sweep) { expect(s.y).toBeGreaterThan(PLAYER.crouchHeight); expect(s.vy).toBe(0); }
+    }
   });
 });
 

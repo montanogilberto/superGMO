@@ -13,12 +13,12 @@ Updated 2026-12-27. The checks below were run at commit `15da57e` plus the uncom
 
 | Area | Working today |
 |---|---|
-| Game modes | Single player and 2-player online co-op, on computer and phone |
+| Game modes | Single player and 2-player online co-op, on computer and phone. Two cameras to choose from: classic (side) and third person |
 | Joining | Private rooms, single-use QR and 6-character code, WhatsApp sharing, never a third player |
 | Level | Jungle: 150 m, 4 zones (patrol, generator, ambush, boss) |
 | Enemies | Grunt, gunner, drone, generator, and the boss *Coloso de Hierro* with 4 attacks and a faster second half |
 | Weapons and pickups | Rifle, spread, laser; health and extra life |
-| Co-op rules | Rescue a fallen teammate, teamwork and full-squad bonuses, shared camera limit, 3 lives |
+| Co-op rules | Rescue a fallen teammate, teamwork and full-squad bonuses, shared camera limit, 5 lives per world |
 | Characters | Gael Soldier (player 1) and Gilbertito Soldier (player 2), modelled and rigged |
 | Network | The server decides everything; movement prediction, pause and recovery after a disconnection or page reload |
 | Graphics | Three quality settings, generated textures, sky, fog, shadows, foliage, glow and explosions |

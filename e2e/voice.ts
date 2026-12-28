@@ -5,6 +5,7 @@
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { chromium, type BrowserContextOptions, type Page } from 'playwright-core';
+import { startMatch } from './menu.ts';
 
 const PORT = 28030;
 const URL_ = `http://localhost:${PORT}`;
@@ -13,7 +14,7 @@ mkdirSync(OUT, { recursive: true });
 const check = (ok: boolean, what: string) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}`); if (!ok) process.exitCode = 1; };
 
 // No STUN: both windows are on this computer.
-const server = spawn('node', ['server/dist/index.js'], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, PORT: String(PORT), VOICE_STUN_URLS: '' } });
+const server = spawn('node', ['server/dist/index.js'], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, PORT: String(PORT), STORY: 'off', VOICE_STUN_URLS: '' } });
 await new Promise<void>((r) => server.stdout.on('data', (d: Buffer) => { if (String(d).includes('listening')) r(); }));
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
 const errors: string[] = [];
@@ -35,7 +36,8 @@ async function open(o: BrowserContextOptions = {}): Promise<Page> {
   const p = await ctx.newPage();
   p.setDefaultTimeout(12_000);
   p.on('pageerror', (e) => errors.push(e.message));
-  p.on('console', (m) => { if ((m.type() === 'error' && !/Failed to load/.test(m.text())) || m.text().includes('[voice]')) errors.push(m.text()); });
+  // This script cuts the network on purpose: the retries that fail meanwhile are expected.
+  p.on('console', (m) => { if ((m.type() === 'error' && !/Failed to load|ERR_INTERNET_DISCONNECTED/.test(m.text())) || m.text().includes('[voice]')) errors.push(m.text()); });
   return p;
 }
 const see = (p: Page, t: string) => p.locator(`.ion-page:not(.ion-page-hidden) [data-testid="${t}"]`);
@@ -47,7 +49,7 @@ const both = async (a: Promise<boolean>, b: Promise<boolean>) => (await Promise.
 try {
   const p1 = await open();
   await p1.goto(URL_);
-  await p1.getByTestId('menu-online').click();
+  await startMatch(p1, 'online');
   const code = await p1.getByTestId('invite-code').innerText();
   const p2 = await open({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   await p2.goto(`${URL_}/join/${code}`);
@@ -111,7 +113,7 @@ try {
   const p3 = await open();
   await p3.addInitScript(() => { navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('', 'NotAllowedError')); });
   await p3.goto(URL_);
-  await p3.getByTestId('menu-online').click();
+  await startMatch(p3, 'online');
   const code2 = await p3.getByTestId('invite-code').innerText();
   const p4 = await open();
   await p4.goto(`${URL_}/join/${code2}`);

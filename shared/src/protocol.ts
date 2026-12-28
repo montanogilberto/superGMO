@@ -1,12 +1,12 @@
 import type { InputWire } from './movement.ts';
 import type { CharacterId } from './characters.ts';
-import type { WeaponId } from './config.ts';
+import type { LoadoutId, WeaponId } from './config.ts';
 import type { VoiceState } from './state.ts';
 
 /** One-off things that happened in a tick; state that persists lives in GameState. */
 export type Fx =
   /** Projectile fired. owner: 0/1 player slot, -1 enemy. Clients fly it locally until its `end`. */
-  | { t: 'shot'; id: number; owner: number; w: WeaponId | 'enemy'; x: number; y: number; z: number; vx: number; vy: number; vz: number; ttl: number }
+  | { t: 'shot'; id: number; owner: number; w: WeaponId | 'enemy'; x: number; y: number; z: number; vx: number; vy: number; vz: number; ttl: number; /** Drawn as leaving the cannon of the monster that fires it. */ cannon?: true }
   | { t: 'end'; id: number; x: number; y: number; z: number; hit: 'enemy' | 'player' | 'wall' }
   /** `id`: the grenade that exploded, if it was one. */
   | { t: 'boom'; x: number; y: number; z: number; size: number; id?: number }
@@ -18,6 +18,10 @@ export type Fx =
   | { t: 'hurt'; slot: number }
   /** Someone climbed on a T-Rex (`on`) or got off. */
   | { t: 'ride'; slot: number; on: boolean }
+  /** The T-Rex ridden by `slot` was hit. */
+  | { t: 'mountHurt'; slot: number }
+  /** A T-Rex died. */
+  | { t: 'mountDown'; x: number; y: number; z: number }
   | { t: 'pickup'; slot: number; kind: string }
   | { t: 'bonus'; key: 'teamwork' | 'revive' | 'fullSquad' | 'zone' | 'stage'; points: number };
 
@@ -25,8 +29,11 @@ export interface ClientMessages {
   in: InputWire;
   ready: boolean;
   character: CharacterId;
+  loadout: LoadoutId;
   start: null;
   rematch: null;
+  /** I have finished the video on screen, or want to skip it. It ends when every player says so. */
+  skip: null;
   latency: number;
   'invite:new': null;
   'invite:cancel': null;

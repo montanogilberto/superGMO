@@ -1,5 +1,5 @@
 import { useIonRouter, useIonViewDidEnter } from '@ionic/react';
-import { CHARACTERS } from '@sgmo/shared';
+import { CHARACTERS, LOADOUTS } from '@sgmo/shared';
 import { toDataURL } from 'qrcode';
 import { useEffect, useState } from 'react';
 import { useT } from '../../../i18n/useT';
@@ -55,6 +55,12 @@ export function useLobby() {
       const next = CHARACTERS[(CHARACTERS.indexOf(me.character) + 1) % CHARACTERS.length]!;
       updateSettings({ character: next });
       session.send('character', next);
+    },
+    changeWeapon: () => {
+      if (!me) return;
+      const next = LOADOUTS[(LOADOUTS.indexOf(me.loadout) + 1) % LOADOUTS.length]!;
+      updateSettings({ loadout: next });
+      session.send('loadout', next);
     },
     start: () => session.send('start'),
     newInvite: () => session.send('invite:new'),

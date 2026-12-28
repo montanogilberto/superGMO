@@ -20,15 +20,16 @@ export interface Zone {
 
 export type LevelId = 'jungle' | 'bootcamp';
 export interface Level { id: LevelId; length: number; halfWidth: number; spawnX: number; boxes: Box[]; zones: Zone[];
-  /** Where each T-Rex waits, `ahead` of where the players start. There is one per player. */
-  mounts: { ahead: number; z: number }[] }
+  /** Where each T-Rex waits, in pairs: a player alone finds only the first of each pair. */
+  mounts: { x: number; z: number }[] }
 
 export const JUNGLE: Level = {
   id: 'jungle',
   length: 150,
   halfWidth: 7,
   spawnX: 3,
-  mounts: [{ ahead: 4, z: -4.5 }, { ahead: 4, z: 4.5 }],
+  // After the patrol, and more before the boss for whoever lost theirs. The meat is in the zone before each pair.
+  mounts: [{ x: 39, z: -4.5 }, { x: 39, z: 4.5 }, { x: 106, z: -4.5 }, { x: 106, z: 4.5 }],
   boxes: [
     { x: 11, z: -3, w: 2, d: 2, h: 1, look: 'crate' },
     { x: 13, z: 3.5, w: 5, d: 1, h: 0.8, look: 'log' },
@@ -51,7 +52,7 @@ export const JUNGLE: Level = {
     {
       id: 'patrol', triggerX: 16, gateX: 36,
       waves: [['grunt', 'grunt', 'grunt'], ['grunt', 'gunner', 'grunt', 'gunner']],
-      pickups: [{ kind: 'spread', x: 27, z: -4.5 }],
+      pickups: [{ kind: 'spread', x: 27, z: -4.5 }, { kind: 'meat', x: 25, z: 0 }, { kind: 'meat', x: 30, z: 4 }],
     },
     {
       id: 'generator', triggerX: 50, gateX: 68,
@@ -61,7 +62,7 @@ export const JUNGLE: Level = {
     {
       id: 'ambush', triggerX: 84, gateX: 102,
       waves: [['drone', 'drone', 'grunt', 'grunt'], ['gunner', 'gunner', 'drone', 'drone'], ['grunt', 'grunt', 'grunt', 'gunner', 'gunner']],
-      pickups: [{ kind: 'laser', x: 78, z: -4.5 }, { kind: 'health', x: 93, z: 4 }],
+      pickups: [{ kind: 'laser', x: 78, z: -4.5 }, { kind: 'health', x: 93, z: 4 }, { kind: 'meat', x: 90, z: 2.5 }, { kind: 'meat', x: 95, z: -2.5 }],
     },
     {
       id: 'boss', triggerX: 120, gateX: 147,

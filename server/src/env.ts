@@ -29,6 +29,8 @@ export interface GameEnv {
   ticketPublicKey: string | null;
   /** Testing aid: index of the zone where matches begin (3 = boss). */
   startZone: number;
+  /** Show the videos between stages. */
+  story: boolean;
   /** Voice chat. STUN tells a browser its public address; TURN carries the audio when no direct route exists. */
   voiceStunUrls: string[];
   voiceTurnUrls: string[];
@@ -63,6 +65,7 @@ export function loadEnv(): GameEnv {
     voiceTurnUrls,
     voiceTurnSecret,
     startZone: Math.min(3, Math.floor(num('DEBUG_START_ZONE', 0))),
+    story: process.env.STORY !== 'off',
     allowGuests,
   };
 }
