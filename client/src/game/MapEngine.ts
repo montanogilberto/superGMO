@@ -1,5 +1,5 @@
 import { ACESFilmicToneMapping, Color, DirectionalLight, Fog, HemisphereLight, PCFShadowMap, PerspectiveCamera, Scene, SRGBColorSpace, Vector3, WebGLRenderer } from 'three';
-import { DT, MOVE, NET, TICK_RATE, characterOf, decodeInput, encodeInput, loadoutOf, portalAt, stepMap, type Fx, type GameState, type LevelId, type PlayerState } from '@sgmo/shared';
+import { DT, MOVE, NET, TICK_RATE, characterOf, decodeInput, encodeInput, loadoutOf, placeOf, portalAt, stepMap, type Fx, type GameState, type PlaceId, type PlayerState } from '@sgmo/shared';
 import type { settings as Settings } from '../utils/settings';
 import type { Link } from './GameEngine';
 import { graphicsFor } from './graphics';
@@ -12,6 +12,7 @@ import { loadPlayers, makePlayer } from './players';
 import { Predictor } from './Predictor';
 import { Sound } from './Sound';
 import { loadTrex } from './trex';
+import jungle from '../worlds/jungle';
 
 const SKY = 0xa9d3dc;
 /** From the point it looks at to the camera, for a distance of 1. */
@@ -26,7 +27,7 @@ interface Walker { actor: Actor; marker: ReturnType<typeof makeMarker>; track: T
 /** Draws the world map and walks the player around it. The server decides who enters which world. */
 export class MapEngine {
   readonly input: Input;
-  readonly sound = new Sound();
+  readonly sound = new Sound(jungle.music);
   /** Resolves when the first frame can be drawn without a pause. */
   readonly ready: Promise<void>;
   private readonly renderer: WebGLRenderer;
@@ -41,7 +42,7 @@ export class MapEngine {
   private distance = 0;
   /** Seconds since the first frame shown. */
   private shown = 0;
-  private portal: LevelId | null = null;
+  private portal: PlaceId | null = null;
   private canDraw = false;
   private disposed = false;
   private controlled = false;
@@ -173,7 +174,7 @@ export class MapEngine {
   private draw(s: GameState, now: number, dt: number): void {
     const time = now / 1000;
     const tick = this.clock.tickAt(now) - (NET.interpolationMs / 1000) * TICK_RATE;
-    const near = new Set<LevelId>();
+    const near = new Set<PlaceId>();
     const at: { x: number; y: number; z: number }[] = [];
     s.players.forEach((p, key) => {
       const node = this.walkers.get(key);
@@ -217,7 +218,7 @@ export class MapEngine {
     const s = this.link.state!;
     const { x, y, z } = this.predictor.now;
     return {
-      map: true, tick: s.tick, phase: s.phase, level: s.level, me: { x, y, z, pending: this.predictor.unacknowledged }, portal: this.portal,
+      map: true, tick: s.tick, phase: s.phase, level: placeOf(s), me: { x, y, z, pending: this.predictor.unacknowledged }, portal: this.portal,
       players: [...s.players.entries()].map(([key, p]) => ({ key, slot: p.slot, x: p.x, y: p.y, z: p.z })), draws: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles,
     };
   }

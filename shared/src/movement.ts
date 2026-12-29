@@ -1,4 +1,5 @@
 import { DT, GRENADE, MAX_PITCH, MOUNT, MOVE, PLAYER, type MoveRules } from './config.ts';
+import { groundEffect } from './hazards.ts';
 import type { Box, Level } from './level.ts';
 
 /** One tick of player intent. `aim` is a yaw in radians, or null to face the movement direction. */
@@ -110,7 +111,8 @@ export function stepMovement(m: Mover, i: PlayerInput, bounds: Bounds, level: Le
   m.prone = i.prone === true && m.grounded && !m.riding;
   m.crouch = i.crouch && m.grounded && !m.prone && !m.riding;
   const speed = (m.prone ? rules.prone : m.crouch ? rules.crouch : sprinting(i) ? rules.sprint : rules.walk) * (m.riding ? MOUNT.speedFactor : 1);
-  moveHorizontal(m, i.mx * speed * DT, i.mz * speed * DT, PLAYER.radius, level);
+  const ground = groundEffect(level, m.x, m.y, m.z);
+  moveHorizontal(m, (i.mx * speed * ground.slow + ground.vx) * DT, (i.mz * speed * ground.slow + ground.vz) * DT, PLAYER.radius, level);
   m.x = Math.min(bounds.maxX, Math.max(bounds.minX, m.x));
   m.z = Math.min(level.halfWidth - PLAYER.radius, Math.max(-level.halfWidth + PLAYER.radius, m.z));
 
@@ -126,7 +128,7 @@ export function stepMovement(m: Mover, i: PlayerInput, bounds: Bounds, level: Le
 
   if (i.jump && m.grounded && !m.crouch && !m.prone) { m.vy = m.riding ? MOUNT.jumpVelocity : PLAYER.jumpVelocity; m.grounded = false; }
   const floor = groundHeight(m.x, m.z, m.y, PLAYER.radius, level);
-  m.vy -= PLAYER.gravity * DT;
+  m.vy -= PLAYER.gravity * level.gravity * DT;
   m.y += m.vy * DT;
   if (m.y <= floor) { m.y = floor; m.vy = 0; m.grounded = true; } else { m.grounded = false; }
 

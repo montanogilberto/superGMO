@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { DT, GRENADE, GameState, JUNGLE, MOVE, PlayerState, TICK_RATE, decodeInput, encodeInput, weaponFor, type Fx, type GameMode, type PlayerInput } from '@sgmo/shared';
+import { DT, GRENADE, GameState, MOVE, PlayerState, TICK_RATE, decodeInput, encodeInput, levelOf, weaponFor, type Fx, type GameMode, type PlayerInput } from '@sgmo/shared';
 import { GameSim } from '../src/sim/GameSim.ts';
 import { Bot } from './bot.ts';
 import { connect, post, until } from './harness.ts';
 
+const JUNGLE = levelOf({ world: 'jungle', level: 5 }); // its crates and enemy health are what these tests measure
 function rng(seed: number) { return () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }; }
 function setup(mode: GameMode = 'shoulder', players = 1) {
   const state = new GameState({ mode });

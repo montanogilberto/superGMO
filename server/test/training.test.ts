@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { BOOTCAMP, GameState, PlayerState, TICK_RATE, encodeInput, type Fx, type GameMode, type PlayerInput } from '@sgmo/shared';
+import { BOOTCAMP, GameState, PLAYER, PlayerState, TICK_RATE, encodeInput, playedLevel, type Fx, type GameMode, type PlayerInput } from '@sgmo/shared';
 import { GameSim } from '../src/sim/GameSim.ts';
-import { connect, post, until } from './harness.ts';
+import { connect, post, progressToken, until } from './harness.ts';
 
 function setup(players = 1, mode: GameMode = 'side') {
-  const state = new GameState({ mode, level: 'bootcamp', solo: players === 1 });
+  const state = new GameState({ mode, training: true, solo: players === 1 });
   const events: Fx[] = [];
   let seed = 7;
   const sim = new GameSim(state, BOOTCAMP, (e) => events.push(e), () => (seed = (seed * 16807) % 2147483647) / 2147483647);
@@ -91,12 +91,19 @@ describe('training course', () => {
   }
 });
 
-it('a room opens on the level that was asked for, and on the jungle otherwise', async () => {
-  for (const [asked, got] of [['bootcamp', 'bootcamp'], ['nope', 'jungle'], [undefined, 'jungle']]) {
-    const res = await post('/api/rooms', { solo: true, level: asked });
+it('a room opens the training camp only when asked for it, and it leaves the campaign alone', async () => {
+  for (const [asked, id] of [[true, 'bootcamp'], ['yes', 'jungle-1'], [undefined, 'jungle-1']]) {
+    const res = await post('/api/rooms', { solo: true, training: asked });
     const { room } = await connect(res.body);
     await until(() => room.state.phase === 'playing');
-    expect(room.state.level).toBe(got);
+    expect(playedLevel(room.state)!.id).toBe(id);
     await room.leave();
   }
+});
+
+it('campaign advantages do not count in training', async () => {
+  const res = await post('/api/rooms', { solo: true, training: true, loadout: 'heavy', progress: progressToken({ jungle: 5, beach: 5 }) });
+  const { room } = await connect(res.body);
+  await until(() => room.state.phase === 'playing');
+  expect([...room.state.players.values()][0]).toMatchObject({ weapon: 'heavy', lives: PLAYER.lives });
 });

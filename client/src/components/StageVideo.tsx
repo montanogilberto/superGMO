@@ -1,17 +1,19 @@
 import { IonSpinner } from '@ionic/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { SCENE_SECONDS, type SceneId } from '@sgmo/shared';
+import { SCENE_SECONDS, type VideoId } from '@sgmo/shared';
 import { useT } from '../i18n/useT';
 import { settings } from '../utils/settings';
+import { onGesture, refused, storyVideo } from '../utils/storyMedia';
 import { BusyButton } from './BusyButton';
 import { FullscreenButton } from './FullscreenButton';
+import { SoundButton } from './SoundButton';
 import './Opening.css';
 import './StageVideo.css';
 
 const VIDEOS = import.meta.glob<string>('../assets/story/*.mp4', { eager: true, query: '?url', import: 'default' });
 
 interface Props {
-  scene: SceneId;
+  scene: VideoId;
   /** Seconds until the server goes on without waiting. */
   left: number;
   /** Players who have finished or want to skip, and how many there are. */
@@ -23,8 +25,10 @@ interface Props {
 /** The video before a stage. The server holds the match until both players are done with it. Use a `key` per scene. */
 export function StageVideo({ scene, left, votes, players, mine, onDone }: Props) {
   const t = useT();
-  const video = useRef<HTMLVideoElement>(null);
+  const frame = useRef<HTMLDivElement>(null);
   const [playing, setPlaying] = useState(false);
+  /** The browser refuses sound until the player touches the page. */
+  const [silent, setSilent] = useState(false);
   const [asked, setAsked] = useState(false);
   const waiting = asked || mine;
   const done = useCallback(() => { setAsked(true); onDone(); }, [onDone]);
@@ -32,29 +36,40 @@ export function StageVideo({ scene, left, votes, players, mine, onDone }: Props)
   /** After a reconnection it goes on from where it was. */
   const [from] = useState(() => Math.max(0, SCENE_SECONDS[scene] - left));
   useEffect(() => {
-    const v = video.current;
-    if (!v) return;
+    const v = storyVideo;
+    const events = new AbortController();
+    const { signal } = events;
+    v.addEventListener('playing', () => setPlaying(true), { signal });
+    v.addEventListener('waiting', () => setPlaying(false), { signal });
+    v.addEventListener('ended', done, { signal });
+    v.addEventListener('error', done, { signal });
+    v.muted = false;
     v.volume = settings.get().volume;
+    v.src = VIDEOS[`../assets/story/${scene}.mp4`]!;
     v.currentTime = from;
+    frame.current?.append(v);
     const play = () => {
       if (v.ended || document.visibilityState !== 'visible') return;
-      // After reloading the page, browsers refuse sound until the player touches it: the subtitles still tell the story.
-      v.play().catch((e: DOMException) => { if (e.name === 'NotAllowedError' && !v.muted) { v.muted = true; void v.play().catch(() => undefined); } });
+      // Refused after reloading the page: the subtitles tell the story until the player touches it.
+      v.play().catch((e: unknown) => {
+        if (signal.aborted || v.muted || !refused(e)) return;
+        v.muted = true;
+        setSilent(true);
+        void v.play().catch(() => undefined);
+      });
     };
     play();
-    const unmute = () => { v.muted = false; };
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') done(); };
-    document.addEventListener('visibilitychange', play); // phones pause it in the background
-    window.addEventListener('pointerdown', unmute);
-    window.addEventListener('keydown', onKey);
-    return () => { document.removeEventListener('visibilitychange', play); window.removeEventListener('pointerdown', unmute); window.removeEventListener('keydown', onKey); };
-  }, [from, done]);
+    const stopListening = onGesture(() => { if (v.muted) { v.muted = false; setSilent(false); play(); } });
+    document.addEventListener('visibilitychange', play, { signal }); // phones pause it in the background
+    window.addEventListener('keydown', (e) => { if (e.key === 'Escape') done(); }, { signal });
+    return () => { events.abort(); stopListening(); v.pause(); v.remove(); v.removeAttribute('src'); };
+  }, [scene, from, done]);
 
   return (
     <section className="opening stage-video" aria-label={t('stageVideo')} data-testid="stage-video" data-scene={scene}>
-      <video ref={video} src={VIDEOS[`../assets/story/${scene}.mp4`]} preload="auto" playsInline
-        onPlaying={() => setPlaying(true)} onWaiting={() => setPlaying(false)} onEnded={done} onError={done} />
+      <div ref={frame} />
       <FullscreenButton />
+      {silent && !waiting && <SoundButton />}
       <div className="stage-video-skip">
         {players > 1 && (waiting || votes > 0) && <span role="status" data-testid="skip-votes">{t(waiting ? 'skipWait' : 'skipAsked')} {votes}/{players}</span>}
         <BusyButton size="small" fill="outline" busy={waiting} onClick={done} testId="stage-video-skip">{t('skipOpening')}</BusyButton>

@@ -1,13 +1,12 @@
 # superGMO: what is built and the road to 10 worlds
 
-Updated 2026-12-27. The checks below were run at commit `15da57e` plus the uncommitted changes in the working folder that day.
+Updated 2026-12-27. The checks below were run on branch `feat/ten-worlds`: version 8 of `main` (`3c6be60`) merged with the 10 worlds and the story.
 
 **Goal:** a campaign of 10 worlds with 5 levels each, 50 levels in total.
 
 | | State |
 |---|---|
-| **In this folder** | One complete level (the jungle), alone or with two people online |
-| **Being built** | The 10 worlds, in a separate working copy. They are not in this folder until step 2 is done |
+| **In this folder** | The 10 worlds with 50 levels, alone or with two people online |
 
 ## 1. What is built in this folder
 
@@ -15,14 +14,18 @@ Updated 2026-12-27. The checks below were run at commit `15da57e` plus the uncom
 |---|---|
 | Game modes | Single player and 2-player online co-op, on computer and phone. Two cameras to choose from: classic (side) and third person |
 | Joining | Private rooms, single-use QR and 6-character code, WhatsApp sharing, never a third player |
-| Level | Jungle: 150 m, 4 zones (patrol, generator, ambush, boss) |
+| Campaign | 10 worlds with 5 levels each, world select screen, saved progress and rewards. See section 2 |
+| Story | Prologue, arrival at each world, boss scenes, radio talk in all 50 levels, epilogue. Selva 5 and the training use videos. Both players vote to skip. Its 28 pictures are not made yet ([prompts](docs/story-prompts.md)) |
+| Training | A short course outside the campaign: run, climb and fight against the clock |
+| T-Rex | In every level of the Selva: tamed with meat, ridden, with cannons and its own life |
+| Voice | Voice chat between the two players |
 | Enemies | Grunt, gunner, drone, generator, and the boss *Coloso de Hierro* with 4 attacks and a faster second half |
-| Weapons and pickups | Rifle, spread, laser; health and extra life |
-| Co-op rules | Rescue a fallen teammate, teamwork and full-squad bonuses, shared camera limit, 5 lives per world |
+| Weapons and pickups | Rifle or heavy rifle to start with; spread, laser, health, extra life and meat in the levels |
+| Co-op rules | Rescue a fallen teammate, teamwork and full-squad bonuses, shared camera limit, 5 lives per level |
 | Characters | Gael Soldier (player 1) and Gilbertito Soldier (player 2), modelled and rigged |
 | Network | The server decides everything; movement prediction, pause and recovery after a disconnection or page reload |
 | Graphics | Three quality settings, generated textures, sky, fog, shadows, foliage, glow and explosions |
-| Sound | Synthesized effects. There is no music |
+| Sound | Synthesized effects, and synthesized music for each world |
 | Interface | Menu, lobby, HUD, touch controls, options, how to play, Spanish and English |
 | Publishing | Dockerfile that serves the page and the game from one container |
 
@@ -31,19 +34,17 @@ Updated 2026-12-27. The checks below were run at commit `15da57e` plus the uncom
 | Check | Result |
 |---|---|
 | `npm run typecheck` | Passes |
-| `npm run build` | Passes, with a large-file warning (main file 1.7 MB, 414 KB compressed) |
-| `npm test` | 39 of 39 pass |
-| Browser: `network`, `invites` | Pass |
-| Browser: `boss` | Passes. One earlier run hung because its game server never opened its port; cause unknown |
-| Browser: `play` | **Unreliable:** 1 of 3 runs passed completely. See step 2 |
+| `npm run build` | Passes, with a large-file warning (main file 1.8 MB, 457 KB compressed) |
+| `npm test` | 164 of 164 pass |
+| Browser: `network`, `invites`, `campaign`, `boss`, `play` | Pass |
+| Browser: third person, T-Rex, training, weapons, buttons, voice, story, videos, opening, screens | Pass |
+| Browser: 10 worlds and their bosses | All open without errors. Loading took up to 45 s on a very busy computer |
 
 Not checked: a real phone, a real mobile network, the Docker image, sound, and many rooms at once.
 
 ### Not in this folder yet
 
-- The 10 worlds, level selection, moving to a next level and saved progress (being built)
 - Accounts, statistics and leaderboards ([proposal](docs/backend-integration.md))
-- Automatic checks on GitHub (CI)
 
 ## 2. The 10 worlds
 
@@ -85,7 +86,7 @@ Every world follows the same shape:
 | 1 | 3 | Meet the world and its enemies |
 | 2 and 3 | 3 | Destroy an objective, such as a generator or a radar |
 | 4 | 4 | The longest fight, with an objective |
-| 5 | 3 | Two fights, then the boss. The jungle has 4 zones: it is today's level, unchanged |
+| 5 | 3 | Two fights, then the boss. The jungle has 4 zones: it is the original level, with its videos |
 
 ### How progress works
 
@@ -95,36 +96,36 @@ Every world follows the same shape:
 
 ### Progress of the work
 
-Reported by the session that is building it. Not checked here.
-
 | Part | State |
 |---|---|
 | Rules, 50 levels, enemies and bosses | Done |
 | Server: level choice, unlocking, transitions, rewards | Done, with tests |
 | Difficulty | Bots won all 600 simulated runs, alone and in pairs. People have not played it |
-| 3D scenery, light, weather and music of each world | In progress |
-| World select screen, lobby and results | In progress |
-| Browser tests | Pending |
-| Merge into this folder | Pending |
+| 3D scenery, light, weather and music of each world | Done. Nobody has listened to the music yet |
+| World select screen, lobby and results | Done |
+| Browser tests | Done: `npx tsx e2e/worlds.ts` and `npm run e2e -- campaign` |
+| Merge with `main` | Done on branch `feat/ten-worlds`; not merged into `main` yet |
 
 ## 3. Next steps, in order
 
 ### Step 1. Finish the worlds
 
-- [ ] Scenery, light, weather and music for the 10 worlds
-- [ ] World select screen with name, preview, difficulty, progress, boss and locked state
-- [ ] "Next level" and rewards on the results screen
-- [ ] `docs/worlds.md`: how to add a world
+- [x] Scenery, light, weather and music for the 10 worlds
+- [x] World select screen with name, preview, difficulty, progress, boss and locked state
+- [x] "Next level" and rewards on the results screen
+- [x] [`docs/worlds.md`](docs/worlds.md): how to add a world
 
 *Done when:* the 50 levels open in the browser, and two players move from one level to the next together.
 
 ### Step 2. Merge and secure
 
-- [ ] Commit the current work **before** the merge, so there is a point to go back to. The characters, new graphics, `art/` and `tools/` are not in Git yet.
-- [ ] Merge once the graphics work in `client/src/game/` has stopped: both change the same files.
-- [ ] Run every check again on the merged code, and play the jungle boss level to confirm it feels the same.
-- [ ] Fix the "both see the same enemies" check in [e2e/run.ts](e2e/run.ts). It failed twice because there were no enemies on either screen to compare, so it does not show a sync error.
-- [ ] Add CI: type check, tests and build on every pull request.
+- [x] Commit the current work **before** the merge, so there is a point to go back to (`f607e56`).
+- [x] Merge the worlds with version 8, on branch `feat/ten-worlds`.
+- [ ] Merge that branch into `main`.
+- [x] Run every check again on the merged code.
+- [ ] Play the jungle boss level, by a person, to confirm it feels the same.
+- [x] Fix the "both see the same enemies" check in [e2e/run.ts](e2e/run.ts). It failed twice because there were no enemies on either screen to compare, so it does not show a sync error.
+- [x] Add CI: type check, tests and build (`.github/workflows/`).
 
 *Done when:* everything is committed, CI is green, and `play` passes 10 times in a row.
 
@@ -138,7 +139,7 @@ Reported by the session that is building it. Not checked here.
 ### Step 4. Prepare the launch
 
 - [ ] Set `PROGRESS_SECRET` on the published server. Without it, a new one is created at every restart and **players lose their saved progress**.
-- [ ] Load each world's assets only when it is played.
+- [x] Load each world's assets only when it is played.
 - [ ] Show the right message when the game fails to load. A network failure also says the browser cannot show 3D ([PlayLogic.ts](client/src/pages/game/Play/PlayLogic.ts)).
 - [ ] Basic metrics: active rooms, disconnections, server tick time.
 

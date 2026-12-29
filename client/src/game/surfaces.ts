@@ -1,8 +1,8 @@
-import { BoxGeometry, BufferAttribute, Color, DataTexture, LinearFilter, LinearMipmapLinearFilter, MeshStandardMaterial, RepeatWrapping, type Texture } from 'three';
+import { BoxGeometry, BufferAttribute, Color, DataTexture, LinearFilter, LinearMipmapLinearFilter, MeshStandardMaterial, RepeatWrapping, Vector4, type Texture } from 'three';
 import { CONTACT_AREA } from './contact';
 import type { Graphics } from './graphics';
 import { foliageMaterial } from './foliage';
-import { SURFACE_KINDS, paintPixels, type PaintKind, type SurfaceKind } from './textures';
+import { paintPixels, type PaintKind, type SurfaceKind } from './textures';
 
 /** Kept between matches. Key: kind and size. */
 const pixels = new Map<string, Uint8Array<ArrayBuffer>>();
@@ -17,9 +17,9 @@ function paint(kind: PaintKind, size: number): Promise<void> {
   });
 }
 
-/** Paints every texture in the background, so the loading screen keeps moving. */
-export async function loadSurfaces(size: number): Promise<void> {
-  await Promise.all([...SURFACE_KINDS, 'foliage' as const].filter((k) => !pixels.has(k + size)).map((k) => paint(k, size)));
+/** Paints textures in the background, so the loading screen keeps moving. */
+export async function loadSurfaces(size: number, kinds: readonly PaintKind[]): Promise<void> {
+  await Promise.all(kinds.filter((k) => !pixels.has(k + size)).map((k) => paint(k, size)));
 }
 
 const HEAD = /* glsl */`
@@ -32,7 +32,21 @@ const HEAD = /* glsl */`
   float tone(float a) { return max(0.0, 1.0 + (a * 2.0 - 1.0) * uGrain); }
 `;
 
-interface Look {
+/** Two kinds of ground that melt into each other. */
+export interface GroundSpec {
+  path: { kind: SurfaceKind; color: number; scale: number };
+  side: { kind: SurfaceKind; color: number; scale: number };
+  /** Colour of the side ground far away. */
+  far: number;
+  /** Half the width of the path, and how much it winds. */
+  width: number; wind: number;
+  /** How ragged the border between both is: 0..1. */
+  ragged?: number;
+  /** Shiny puddles: 0..1. */
+  wet?: number;
+}
+
+export interface Look {
   kind: SurfaceKind;
   /** Texture repeats per world unit. */
   scale: number;
@@ -40,6 +54,10 @@ interface Look {
   space: 'world' | 'local';
   /** Moss growing on faces that look up: 0..1. */
   moss?: number;
+  /** Snow, sand or slime can settle too. */
+  mossColor?: number;
+  /** What settles. */
+  mossKind?: SurfaceKind;
   /** No texture at all. */
   plain?: boolean;
   /** Cut wood on the ends of a log. */
@@ -63,6 +81,7 @@ export function wornBox(w: number, h: number, d: number): BoxGeometry {
 export class Surfaces {
   private readonly shared = { uGrain: { value: 1 }, uBump: { value: 1 }, uGloss: { value: 1 }, uContact: { value: 1 } };
   private readonly made = new Map<SurfaceKind, Texture>();
+  private leaves: MeshStandardMaterial | null = null;
   private readonly size: number;
   private readonly anisotropy: number;
   constructor(size: number, anisotropy: number) { this.size = size; this.anisotropy = anisotropy; }
@@ -77,11 +96,11 @@ export class Surfaces {
   /** Painted by the world once it knows where everything stands. */
   readonly contactMap: { value: Texture | null } = { value: null };
 
-  dispose(): void { for (const t of this.made.values()) t.dispose(); this.contactMap.value?.dispose(); }
+  dispose(): void { for (const t of this.made.values()) t.dispose(); this.leaves?.map?.dispose(); this.contactMap.value?.dispose(); }
 
   /** One material for every leafy plant. */
   leafy(antialias: boolean): MeshStandardMaterial {
-    return foliageMaterial(pixels.get('foliage' + this.size) ?? paintPixels('foliage', this.size), this.size * 2, antialias);
+    return this.leaves ??= foliageMaterial(pixels.get('foliage' + this.size) ?? paintPixels('foliage', this.size), this.size * 2, antialias);
   }
 
   private texture(kind: SurfaceKind): Texture {
@@ -165,8 +184,34 @@ export class Surfaces {
       surfBump = U * bump.x + V * bump.y;
       }`, {
         tSurf: { value: this.texture(look.kind) }, uScale: { value: look.scale }, uLocal: { value: look.space === 'local' },
-        tMoss: { value: this.texture('moss') }, uMoss: { value: moss }, cMoss: { value: new Color(0x55803a) },
+        tMoss: { value: this.texture(look.mossKind ?? 'moss') }, uMoss: { value: moss }, cMoss: { value: new Color(look.mossColor ?? 0x55803a) },
         uCut: { value: cutEnds }, cCut: { value: new Color(0xc39a63) }, uWorn: { value: worn }, uSmall: { value: small }, uPlain: { value: plain },
+      });
+  }
+
+  /** Ground of any world. `vertexColors` stay as the look with the effect off. */
+  terrain(o: GroundSpec, halfWidth: number): MeshStandardMaterial {
+    const m = new MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true });
+    return this.inject(m, `surface:terrain:${o.path.scale}:${o.side.scale}`, '', '',
+      'uniform sampler2D tPath, tSide, tContact; uniform vec3 cPath, cSide, cFar; uniform float uHalf, uWet; uniform vec4 uShape;',
+      `vec2 w = vSurf.xz;
+      vec4 p = texture2D(tPath, w * ${o.path.scale.toFixed(3)});
+      vec4 s = texture2D(tSide, w * ${o.side.scale.toFixed(3)});
+      float big = texture2D(tSide, w * 0.037).a;
+      float mid = texture2D(tPath, w.yx * 0.061).a;
+      float path = 1.0 - abs(w.y + sin(w.x * 0.12) * uShape.y) / uShape.x;
+      float k = smoothstep(-0.03, 0.03 + uShape.z * 0.25, path + ((big - 0.5) * 0.9 + (p.a - s.a) * 0.45) * uShape.z);
+      float outside = clamp((abs(w.y) - uHalf - 1.0) / 10.0, 0.0, 1.0);
+      vec3 all = mix(mix(cSide, cFar, outside) * tone(s.a), cPath * tone(p.a), k) * tone(mix(0.5, mid, 0.6));
+      float damp = smoothstep(0.55, 0.7, big + (0.5 - p.a) * 0.3) * uWet * min(1.0, uGloss);
+      diffuseColor.rgb = mix(diffuseColor.rgb, all * (1.0 - damp * 0.4), min(1.0, uGrain));
+      float open = texture2D(tContact, (w - vec2(${CONTACT_AREA.x.toFixed(1)}, ${CONTACT_AREA.z.toFixed(1)})) / vec2(${CONTACT_AREA.w.toFixed(1)}, ${CONTACT_AREA.d.toFixed(1)})).r;
+      diffuseColor.rgb *= mix(vec3(1.0), CONTACT_DARK, clamp((1.0 - open) * uContact, 0.0, 1.0));
+      vec2 bump = mix(s.rg, p.rg, k) * 2.0 - 1.0;
+      surfRough = mix(mix(s.b, p.b, k), 0.12, damp);
+      surfBump = vec3(bump.x, 0.0, bump.y) * (1.0 - damp * 0.9);`, {
+        tPath: { value: this.texture(o.path.kind) }, tSide: { value: this.texture(o.side.kind) }, tContact: this.contactMap, uHalf: { value: halfWidth }, uWet: { value: o.wet ?? 0 },
+        cPath: { value: new Color(o.path.color) }, cSide: { value: new Color(o.side.color) }, cFar: { value: new Color(o.far) }, uLocal: { value: false }, uShape: { value: new Vector4(o.width, o.wind, o.ragged ?? 1, 0) },
       });
   }
 

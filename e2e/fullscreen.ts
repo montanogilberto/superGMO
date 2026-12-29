@@ -5,20 +5,24 @@
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { chromium, type BrowserContextOptions, type Page } from 'playwright-core';
+import { campaignToken, TEST_SECRET } from './campaign.ts';
 import { startMatch } from './menu.ts';
 
 const PORT = 28070;
 const OUT = 'e2e/artifacts';
 mkdirSync(OUT, { recursive: true });
 const check = (ok: boolean, what: string) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}`); if (!ok) process.exitCode = 1; };
-const server = spawn('node', ['server/dist/index.js'], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, PORT: String(PORT) } });
+const server = spawn('node', ['server/dist/index.js'], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, PORT: String(PORT), PROGRESS_SECRET: TEST_SECRET } });
 await new Promise<void>((r) => server.stdout.on('data', (d: Buffer) => { if (String(d).includes('listening')) r(); }));
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
 const errors: string[] = [];
+/** The last level of the jungle is the one with videos. */
+const token = campaignToken({ world: 'jungle', level: 5 });
 async function open(o: BrowserContextOptions, before?: () => void): Promise<Page> {
   const p = await (await browser.newContext(o)).newPage();
   p.setDefaultTimeout(12_000);
   p.on('pageerror', (e) => errors.push(e.message));
+  await p.addInitScript((t) => { localStorage.setItem('sgmo.progress', t); }, token);
   if (before) await p.addInitScript(before);
   await p.goto(`http://localhost:${PORT}`);
   return p;

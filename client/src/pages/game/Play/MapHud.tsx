@@ -11,6 +11,7 @@ export function MapHud({ vm }: { vm: PlayVM }) {
   const { t, view } = vm;
   if (!view) return null;
   const world = view.portal;
+  const jungle = vm.worldText('jungle');
   const won = world && vm.medals[world];
   return (
     <>
@@ -22,10 +23,10 @@ export function MapHud({ vm }: { vm: PlayVM }) {
       <div className="touch"><Stick className="stick" radius={52} onMove={vm.steer} /></div>
       {world && vm.loaded && view.phase === 'playing' && vm.connection === 'CONNECTED' && (
         <section className="world-card" data-testid="world-card" data-world={world}>
-          <h2>{t(`level_${world}`)}</h2>
-          <p>{t(`level_${world}_d`)}</p>
+          <h2>{world === 'jungle' ? jungle.name : t('level_bootcamp')}</h2>
+          <p>{world === 'jungle' ? jungle.tagline : t('level_bootcamp_d')}</p>
           {won ? <p className={`prize prize-${won}`}><IonIcon icon={medal} aria-hidden="true" />{t(`medal_${won}`)}</p> : <p className="muted">{t('notWonYet')}</p>}
-          <BusyButton expand="block" size="large" icon={enterOutline} busy={vm.travelling} disabled={!view.gathered} onClick={vm.enter} testId="enter-world">{t('enterWorld')}</BusyButton>
+          <BusyButton expand="block" size="large" icon={enterOutline} busy={vm.asked === 'enter'} disabled={!view.gathered} onClick={vm.enter} testId="enter-world">{t('enterWorld')}</BusyButton>
           <p className="muted" data-testid="world-note">{view.gathered ? <span className="keys">{t('enterKey')}</span> : t('waitOnPortal')}</p>
         </section>
       )}

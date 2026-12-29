@@ -1,6 +1,7 @@
 import { Client, CloseCode, type Room, type SeatReservation } from '@colyseus/sdk';
-import { CLOSE, type CharacterId, type Connection, type Fx, type GameState, type InputWire, type InviteMessage, type LoadoutId, type VoiceServer, type VoiceSignal, type VoiceState } from '@sgmo/shared';
+import { CLOSE, type CharacterId, type Connection, type Fx, type GameState, type InputWire, type InviteMessage, type LoadoutId, type Mission, type ProgressMessage, type Reward, type VoiceServer, type VoiceSignal, type VoiceState } from '@sgmo/shared';
 import { GAME_SERVER_URL } from '../utils/appEnv';
+import { saveProgress } from '../utils/progress';
 import { Store } from '../utils/store';
 import { toView, type GameView, type PlayerView } from './view';
 
@@ -24,6 +25,8 @@ class GameSession {
   /** Why the last session ended; cleared when a new one starts. */
   readonly ended = new Store<EndReason | null>(null);
   readonly latency = new Store(0);
+  /** What this player earned in the match that just ended. */
+  readonly reward = new Store<Reward | null>(null);
 
   onState: ((state: GameState) => void) | null = null;
   onFx: ((events: Fx[]) => void) | null = null;
@@ -91,6 +94,7 @@ class GameSession {
         ? { status: 'open', code: m.code, url: `${m.baseUrl ?? window.location.origin}/join/${m.token}`, expiresAt: Date.now() + m.ttlMs }
         : { status: m.status });
     });
+    room.onMessage('progress', (m: ProgressMessage) => { saveProgress(m.token); this.reward.set(m.reward); });
     room.onMessage('fx', (events: Fx[]) => this.onFx?.(events));
     room.onMessage('voice:servers', (servers: VoiceServer[]) => this.onVoiceServers?.(servers));
     room.onMessage('voice:signal', (signal: VoiceSignal) => this.onVoiceSignal?.(signal));
@@ -131,6 +135,7 @@ class GameSession {
   private refreshView(): void {
     if (!this.room?.state?.players) return;
     const view = toView(this.room.state, this.room.sessionId, this.connection.get());
+    if (view.phase === 'lobby' || view.phase === 'loading') this.reward.set(null);
     if (view.phase === 'lobby') this.lastPlayers = view.players;
     else {
       // Someone who left mid-match stays on the HUD as DISCONNECTED.
@@ -177,6 +182,7 @@ class GameSession {
     this.viewKey = '';
     this.connection.set('DISCONNECTED');
     this.invite.set(null);
+    this.reward.set(null);
     this.view.set(null);
   }
 
@@ -185,7 +191,10 @@ class GameSession {
   send(type: 'loadout', value: LoadoutId): void;
   send(type: 'voice', value: VoiceState): void;
   send(type: 'voice:signal', value: VoiceSignal): void;
-  send(type: 'start' | 'rematch' | 'map' | 'skip' | 'invite:new' | 'invite:cancel' | 'cancel'): void;
+  send(type: 'mission', value: Mission): void;
+  /** `value` is the id of the level on screen. */
+  send(type: 'loaded', value: string): void;
+  send(type: 'start' | 'rematch' | 'map' | 'next' | 'skip' | 'invite:new' | 'invite:cancel' | 'cancel'): void;
   send(type: string, value: unknown = null): void { this.room?.send(type, value); }
 
   sendInput(input: InputWire): void {

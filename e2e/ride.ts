@@ -1,18 +1,19 @@
 /**
  * Tames and rides the T-Rex in real Chrome windows, until it dies: classic mode, third person and a phone.
- *   npx tsx e2e/ride.ts    needs `npm run build`
+ *   npx tsx e2e/ride.ts [side|shoulder|phone]    needs `npm run build`
  */
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { chromium, type Page } from 'playwright-core';
+import { campaignToken, TEST_SECRET } from './campaign.ts';
 import { startMatch } from './menu.ts';
 
-const PORT = 28011;
+const PORT = Number(process.env.E2E_PORT ?? 28011);
 const OUT = 'e2e/artifacts';
 mkdirSync(OUT, { recursive: true });
 const check = (ok: boolean, what: string) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}`); if (!ok) process.exitCode = 1; };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const server = spawn('node', ['server/dist/index.js'], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, PORT: String(PORT), STORY: 'off', DEBUG_START_ZONE: '1', SIMULATE_LATENCY_MS: '60' } });
+const server = spawn('node', ['server/dist/index.js'], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, PORT: String(PORT), STORY: 'off', PROGRESS_SECRET: TEST_SECRET, DEBUG_START_ZONE: '1', SIMULATE_LATENCY_MS: '60' } });
 await new Promise<void>((r) => server.stdout.on('data', (d: Buffer) => { if (String(d).includes('listening')) r(); }));
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
 const errors: string[] = [];
@@ -21,7 +22,7 @@ const rider = async (p: Page) => (await dbg(p)).players[0];
 
 async function enter(name: string, mode: 'side' | 'shoulder', phone = false): Promise<Page> {
   const ctx = await browser.newContext(phone ? { viewport: { width: 844, height: 390 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true } : { viewport: { width: 1280, height: 720 } });
-  await ctx.addInitScript(() => { localStorage.setItem('sgmo.debug', '1'); localStorage.setItem('sgmo.opening', 'seen'); });
+  await ctx.addInitScript((t) => { localStorage.setItem('sgmo.progress', t); localStorage.setItem('sgmo.debug', '1'); localStorage.setItem('sgmo.opening', 'seen'); }, campaignToken({ world: 'jungle', level: 5 }));
   const p = await ctx.newPage();
   p.on('pageerror', (e) => errors.push(`${name}: ${e.message}`));
   p.on('console', (m) => { if (/error|warning/.test(m.type()) && !/Failed to load|GPU stall|ReadPixels/.test(m.text())) errors.push(`${name}: ${m.text()}`); });
@@ -154,7 +155,7 @@ async function phone() {
 }
 
 try {
-  await Promise.all([side(), shoulder(), phone()].map((run) => run.catch((e: unknown) => { console.error(e); process.exitCode = 1; })));
+  await Promise.all([side, shoulder, phone].filter((run) => !process.argv[2] || run.name === process.argv[2]).map((run) => run().catch((e: unknown) => { console.error(e); process.exitCode = 1; })));
   check(errors.length === 0, `no browser errors ${errors.slice(0, 5).join(' | ')}`);
 } finally {
   await browser.close();

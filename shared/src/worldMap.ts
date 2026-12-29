@@ -1,29 +1,30 @@
 import { DT } from './config.ts';
-import type { LevelId } from './level.ts';
 import type { PlayerInput } from './movement.ts';
 
 /** Flat, round piece of land. `y`: height of its top. */
 export interface Island { x: number; z: number; r: number; y: number }
 /** Scenery players walk around. `r`: how much ground it takes. */
 export interface Scenery { x: number; z: number; r: number; look: 'tent' | 'target' | 'tree' | 'colossus' | 'trex' }
-/** A world: its island, and the button that starts its level. */
-export interface World { level: LevelId; island: Island; portal: { x: number; z: number }; scenery: Scenery[] }
+/** Where a portal leads: the training camp, or the jungle of the campaign. */
+export type PlaceId = 'bootcamp' | 'jungle';
+/** A place of the map: its island, and the button that enters it. */
+export interface Place { id: PlaceId; island: Island; portal: { x: number; z: number }; scenery: Scenery[] }
 
 const CAMP: Island = { x: 0, z: 0, r: 8, y: 0 };
 const ISLET: Island = { x: 15, z: 4, r: 2.4, y: 0.7 };
 const JUNGLE_LAND: Island = { x: 32, z: -2, r: 10, y: 1.6 };
 
-/** To add a world: its level in level.ts, an entry here, and a bridge to it. */
-export const WORLDS: readonly World[] = [
+/** To add a world: its id in PlaceId, an entry here, and a bridge to it. */
+export const PLACES: readonly Place[] = [
   {
-    level: 'bootcamp', island: CAMP, portal: { x: 0, z: -1 },
+    id: 'bootcamp', island: CAMP, portal: { x: 0, z: -1 },
     scenery: [
       { x: -4.6, z: -3.6, r: 1.5, look: 'tent' }, { x: 3.4, z: -5.8, r: 1.5, look: 'tent' }, { x: 5.9, z: -3.6, r: 0.6, look: 'target' }, { x: 6.6, z: -1.8, r: 0.6, look: 'target' },
       { x: -6.4, z: 0.6, r: 0.6, look: 'tree' },
     ],
   },
   {
-    level: 'jungle', island: JUNGLE_LAND, portal: { x: 33, z: -2.5 },
+    id: 'jungle', island: JUNGLE_LAND, portal: { x: 33, z: -2.5 },
     scenery: [
       { x: 37.4, z: -7, r: 1.7, look: 'colossus' }, { x: 38.8, z: 0.4, r: 1.3, look: 'trex' },
       ...[[25.6, -6], [27.6, -8.4], [30, -9.6], [33.5, -10.2], [39.8, -5.6], [40.6, -2.8], [36.8, 4.8], [29, 5.8], [25, 3.6]].map(([x, z]): Scenery => ({ x: x!, z: z!, r: 0.7, look: 'tree' })),
@@ -79,7 +80,7 @@ export function mapHeight(x: number, z: number): number {
 /** One tick of walking on the map. The server decides with it and the browser predicts with it. */
 export function stepMap(m: { x: number; y: number; z: number; facing: number }, i: Pick<PlayerInput, 'mx' | 'mz'>): void {
   let to = { x: m.x + i.mx * MAP.speed * DT, z: m.z + i.mz * MAP.speed * DT };
-  for (const { scenery } of WORLDS) for (const s of scenery) {
+  for (const { scenery } of PLACES) for (const s of scenery) {
     const d = Math.hypot(to.x - s.x, to.z - s.z);
     const r = s.r + MAP.body;
     if (d < r && d > 0) to = { x: s.x + ((to.x - s.x) * r) / d, z: s.z + ((to.z - s.z) * r) / d };
@@ -92,13 +93,13 @@ export function stepMap(m: { x: number; y: number; z: number; facing: number }, 
 }
 
 /** The world whose portal this is, or null. */
-export function portalAt(x: number, z: number): LevelId | null {
-  return WORLDS.find(({ portal }) => Math.hypot(x - portal.x, z - portal.z) <= MAP.portal)?.level ?? null;
+export function portalAt(x: number, z: number): PlaceId | null {
+  return PLACES.find(({ portal }) => Math.hypot(x - portal.x, z - portal.z) <= MAP.portal)?.id ?? null;
 }
 
 /** The world everyone is about to enter: all of them have to be on its portal. */
-export function gatheredAt(players: Iterable<{ x: number; z: number }>): LevelId | null {
-  let world: LevelId | null = null;
+export function gatheredAt(players: Iterable<{ x: number; z: number }>): PlaceId | null {
+  let world: PlaceId | null = null;
   for (const p of players) {
     const at = portalAt(p.x, p.z);
     if (!at || (world && world !== at)) return null;
@@ -108,9 +109,14 @@ export function gatheredAt(players: Iterable<{ x: number; z: number }>): LevelId
 }
 
 /** Beside the portal of a world, not on it. */
-export function arrivalAt(level: LevelId, slot: number): { x: number; y: number; z: number } {
-  const { portal } = WORLDS.find((w) => w.level === level) ?? WORLDS[0]!;
+export function arrivalAt(id: PlaceId, slot: number): { x: number; y: number; z: number } {
+  const { portal } = PLACES.find((p) => p.id === id) ?? PLACES[0]!;
   const x = portal.x + (slot === 0 ? -1 : 1);
   const z = portal.z + MAP.portal + 1.4;
   return { x, y: mapHeight(x, z), z };
+}
+
+/** The place of the map a match belongs to, or null when its world is not on it yet. */
+export function placeOf(s: { training: boolean; world: string }): PlaceId | null {
+  return s.training ? 'bootcamp' : s.world === 'jungle' ? 'jungle' : null;
 }

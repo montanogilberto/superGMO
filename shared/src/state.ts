@@ -1,7 +1,7 @@
 import { schema, t, type SchemaType } from '@colyseus/schema';
 import { MOUNT, PLAYER, type EnemyKind, type PickupKind, type WeaponId } from './config.ts';
 
-export type Phase = 'lobby' | 'story' | 'playing' | 'suspended' | 'resuming' | 'gameover' | 'victory';
+export type Phase = 'lobby' | 'loading' | 'story' | 'playing' | 'suspended' | 'resuming' | 'gameover' | 'victory';
 export type PlayerStatus = 'alive' | 'downed' | 'respawning' | 'out';
 export type Connection = 'CONNECTING' | 'CONNECTED' | 'RECONNECTING' | 'DISCONNECTED';
 /** Voice chat: '' = not using it. */
@@ -20,7 +20,7 @@ export const PlayerState = schema({
   loadout: t.string().default('rifle'),
   host: t.boolean().default(false),
   ready: t.boolean().default(false),
-  /** Has finished the video on screen, or wants to skip it. */
+  /** Wants to skip the scene on screen, or has finished its video. */
   skip: t.boolean().default(false),
   connection: t.string().default('CONNECTED'),
   latency: t.uint16().default(0),
@@ -98,10 +98,16 @@ export type MountState = SchemaType<typeof MountState>;
 export const GameState = schema({
   phase: t.string().default('lobby'),
   solo: t.boolean().default(false),
+  /** The level both players are in, or that the host has chosen in the lobby. */
+  world: t.string().default('jungle'),
+  level: t.uint8().default(1),
   /** GameMode. Fixed when the room is created. */
   mode: t.string().default('side'),
   /** Advances every server tick in every phase: it is the clock for interpolation. */
   tick: t.uint32().default(0),
+  /** SceneId on screen and its line; empty when no scene is showing. */
+  scene: t.string().default(''),
+  line: t.uint8().default(0),
   score: t.uint32().default(0),
   /** Index into level.zones; equals zones.length once all are cleared and only the flag is left. */
   zone: t.uint8().default(0),
@@ -111,16 +117,15 @@ export const GameState = schema({
   zoneTotal: t.uint16().default(0),
   minX: t.float32().default(0),
   maxX: t.float32().default(0),
-  /** SceneId of the video on screen, or ''. */
-  scene: t.string().default(''),
-  /** Seconds left to reconnect (suspended), until play resumes (resuming) or until the video is given up (story). */
+  /** Seconds left to reconnect (suspended), until play resumes (resuming) or until the video is given up (story).
+   *  Loading: longest wait for a slow player. */
   countdown: t.float32().default(0),
   players: t.map(PlayerState),
   enemies: t.map(EnemyState),
   pickups: t.map(PickupState),
   mounts: t.map(MountState),
-  /** LevelId. On the world map, the world players come from. */
-  level: t.string().default('jungle'),
+  /** Training instead of the campaign: `world` and `level` do not count. Only the world map changes it. */
+  training: t.boolean().default(false),
   /** Ticks played since the match started; pauses don't count. */
   played: t.uint32().default(0),
   /** Players are on the world map (worldMap.ts) and not in a level. In the lobby: the match will begin there. */

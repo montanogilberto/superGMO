@@ -26,15 +26,15 @@ export function MenuWizard({ vm, wizard }: { vm: MenuVM; wizard: NonNullable<Men
       {WIZARD_STEPS[step] === 'character' && <CharacterPicker label={t('chooseCharacter')} value={vm.character} disabled={busy} onChange={vm.setCharacter} />}
       {WIZARD_STEPS[step] === 'weapon' && <WeaponPicker value={vm.loadout} disabled={busy} onChange={vm.setLoadout} />}
       {WIZARD_STEPS[step] === 'mission' && <>
-        <ChoicePicker label={t('chooseMission')} testId="level" value={vm.level} disabled={busy} onChange={vm.setLevel}
-          options={[{ value: 'map', name: t('worldMap'), detail: t('worldMap_d') }, { value: 'jungle', name: t('level_jungle'), detail: t('level_jungle_d') }, { value: 'bootcamp', name: t('level_bootcamp'), detail: t('level_bootcamp_d') }]} />
+        <ChoicePicker label={t('chooseMission')} testId="level" value={vm.goal} disabled={busy} onChange={vm.setGoal}
+          options={[{ value: 'campaign', name: t('level_campaign'), detail: t('level_campaign_d') }, { value: 'map', name: t('worldMap'), detail: t('worldMap_d') }, { value: 'bootcamp', name: t('level_bootcamp'), detail: t('level_bootcamp_d') }]} />
         <ChoicePicker label={t('chooseMode')} testId="mode" value={vm.mode} disabled={busy} onChange={vm.setMode}
           options={[{ value: 'side', name: t('mode_side'), detail: t('mode_side_d') }, { value: 'shoulder', name: t('mode_shoulder'), detail: t('mode_shoulder_d') }]} />
       </>}
       <div className="wizard-nav">
         <BusyButton size="large" fill="outline" icon={arrowBack} disabled={busy} onClick={vm.previousStep} testId="wizard-back">{t('back')}</BusyButton>
         {last
-          ? <BusyButton key="start" size="large" icon={play} busy={busy} onClick={vm.play} testId="wizard-start">{t(players === 'solo' ? 'play' : 'createRoom')}</BusyButton>
+          ? <BusyButton key="start" size="large" icon={vm.picksLevel ? arrowForward : play} busy={busy} onClick={vm.play} testId="wizard-start">{t(vm.picksLevel ? 'chooseLevel' : players === 'solo' ? 'play' : 'createRoom')}</BusyButton>
           : <BusyButton key="next" size="large" icon={arrowForward} onClick={vm.nextStep} testId="wizard-next">{t('next')}</BusyButton>}
       </div>
     </section>

@@ -1,9 +1,10 @@
 import { useIonRouter, useIonViewDidEnter } from '@ionic/react';
-import { CHARACTERS, LOADOUTS } from '@sgmo/shared';
+import { CHARACTERS, LOADOUTS, levelUnlocked, type Mission } from '@sgmo/shared';
 import { toDataURL } from 'qrcode';
 import { useEffect, useState } from 'react';
-import { useT } from '../../../i18n/useT';
+import { useT, useWorldText } from '../../../i18n/useT';
 import { session } from '../../../net/GameSession';
+import { campaign } from '../../../utils/progress';
 import { updateSettings } from '../../../utils/settings';
 import { useStore } from '../../../utils/store';
 import { useNotify } from '../../../utils/useNotify';
@@ -18,11 +19,17 @@ export function useLobby() {
   const [qr, setQr] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
   const [leaving, setLeaving] = useState(false);
+  const [choosing, setChoosing] = useState(false);
+  const worldText = useWorldText();
+  const { progress } = useStore(campaign);
+  /** null while training, which is not part of any world. */
+  const mission: Mission | null = view && !view.training ? { world: view.world, level: view.level } : null;
   const url = invite?.status === 'open' ? invite.url : null;
 
   useIonViewDidEnter(() => {
     void import('../../../game/GameEngine').catch(() => undefined); // preload while waiting
     setLeaving(false);
+    setChoosing(false);
     void session.restore().then((ok) => { if (!ok) router.push('/', 'root', 'replace'); });
   });
   useEffect(() => {
@@ -44,7 +51,11 @@ export function useLobby() {
 
   return {
     t, players, me, mate: players.find((p) => !p.me), invite, qr, connection,
-    loading: !me, mode: view?.mode ?? 'side', level: view?.level ?? 'jungle', map: view?.map ?? false,
+    loading: !me, mode: view?.mode ?? 'side', training: view?.training === true, map: view?.map === true, mission, choosing, worldText,
+    /** The host may take a teammate further than that player has reached. */
+    lockedForMe: mission !== null && !me?.host && !levelUnlocked(progress, mission),
+    openWorlds: () => setChoosing(true), closeWorlds: () => setChoosing(false),
+    choose: (m: Mission) => { session.send('mission', m); setChoosing(false); },
     expires: `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`,
     localOnly: url !== null && ['localhost', '127.0.0.1'].includes(new URL(url).hostname),
     canStart: players.length === 2 && players.every((p) => p.ready && p.connection === 'CONNECTED'),

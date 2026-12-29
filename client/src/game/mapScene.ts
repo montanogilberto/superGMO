@@ -2,20 +2,20 @@ import {
   BoxGeometry, BufferGeometry, CanvasTexture, CapsuleGeometry, CircleGeometry, Color, ConeGeometry, CylinderGeometry, ExtrudeGeometry, Group, InstancedMesh, LatheGeometry, Matrix4, Mesh, MeshStandardMaterial,
   Path, PlaneGeometry, Quaternion, RepeatWrapping, Scene, Shape, SphereGeometry, Sprite, SpriteMaterial, SRGBColorSpace, TorusGeometry, Vector2, Vector3, type Material, type Object3D,
 } from 'three';
-import { BRIDGES, MAP, NEXT_ISLAND, WORLDS, mapHeight, type Island, type LevelId, type Medal, type Scenery } from '@sgmo/shared';
+import { BRIDGES, MAP, NEXT_ISLAND, PLACES, mapHeight, type Island, type PlaceId, type Medal, type Scenery } from '@sgmo/shared';
 import { makeFoe } from './monster';
-import type { Actor } from './models';
+import { colossus, type Actor } from './models';
 import { makeTrex } from './trex';
 
 /** Height of the cloth sea. */
 const SEA = -2.6;
 const MEDALS: Record<Medal, string> = { gold: '#ffcf3f', silver: '#d5dde2', bronze: '#e0975a' };
 /** Felt and button colours of each world. */
-const LOOKS: Record<LevelId, { felt: number; button: number }> = { bootcamp: { felt: 0xb59a5b, button: 0xe2553d }, jungle: { felt: 0x5f9a45, button: 0xf2b01e } };
+const LOOKS: Record<PlaceId, { felt: number; button: number }> = { bootcamp: { felt: 0xb59a5b, button: 0xe2553d }, jungle: { felt: 0x5f9a45, button: 0xf2b01e } };
 
 /** What the page knows and the scene shows. */
-export interface MapTexts { names: Record<LevelId, string>; next: string; medals: Partial<Record<LevelId, Medal>> }
-export interface MapScene { update(time: number, near: ReadonlySet<LevelId>): void; dispose(): void }
+export interface MapTexts { names: Record<PlaceId, string>; next: string; medals: Partial<Record<PlaceId, Medal>> }
+export interface MapScene { update(time: number, near: ReadonlySet<PlaceId>): void; dispose(): void }
 
 function rng(seed: number) { return () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }; }
 
@@ -144,7 +144,7 @@ export function buildMapScene(scene: Scene, texts: MapTexts, shadows: boolean): 
       stitches.push(place(i.x + Math.cos(a) * (i.r - 0.12), i.y + 0.02, i.z + Math.sin(a) * (i.r - 0.12), -a));
     }
   };
-  for (const w of WORLDS) island(w.island, LOOKS[w.level].felt);
+  for (const w of PLACES) island(w.island, LOOKS[w.id].felt);
   island(BRIDGES[0]![1], 0xd8c27a);
   island(NEXT_ISLAND, 0x8d8fb5);
 
@@ -212,7 +212,7 @@ export function buildMapScene(scene: Scene, texts: MapTexts, shadows: boolean): 
       g.rotation.y = -0.4;
     },
     colossus(g) {
-      const toy = makeFoe('boss');
+      const toy = makeFoe('boss', colossus);
       toy.root.scale.setScalar(0.62);
       toy.root.rotation.y = -Math.PI / 2; // towards the camera
       put(g, new CylinderGeometry(1.6, 1.7, 0.18, 28), cloth(0x8f4632), 0, 0.09);
@@ -226,7 +226,7 @@ export function buildMapScene(scene: Scene, texts: MapTexts, shadows: boolean): 
       g.add(toy.root); actors.push(toy);
     },
   };
-  for (const { island: land, portal, scenery } of WORLDS) {
+  for (const { island: land, portal, scenery } of PLACES) {
     for (const s of scenery) { const g = new Group(); g.position.set(s.x, land.y, s.z); makers[s.look](g); root.add(g); }
     const bridge = BRIDGES.flatMap(([a, b]) => (a === land ? [b] : b === land ? [a] : []));
     for (const to of bridge) {
@@ -241,19 +241,19 @@ export function buildMapScene(scene: Scene, texts: MapTexts, shadows: boolean): 
   // ---------------------------------------------------------------- portals and labels
 
   const rim = new LatheGeometry([[1.7, 0], [1.68, 0.08], [1.55, 0.2], [1.3, 0.2], [1.15, 0.12], [0, 0.12]].map(([x, y]) => new Vector2(x, y)), 48);
-  const portals = WORLDS.map(({ level, island: land, portal }) => {
+  const portals = PLACES.map(({ id, island: land, portal }) => {
     const g = new Group();
     g.position.set(portal.x, land.y, portal.z);
-    const button = plain(LOOKS[level].button, { roughness: 0.4, emissive: LOOKS[level].button, emissiveIntensity: 0.1 });
+    const button = plain(LOOKS[id].button, { roughness: 0.4, emissive: LOOKS[id].button, emissiveIntensity: 0.1 });
     put(g, rim, button);
     for (const [x, z] of [[-0.36, -0.36], [0.36, -0.36], [-0.36, 0.36], [0.36, 0.36]] as const) put(g, new CircleGeometry(0.17, 20).rotateX(-Math.PI / 2), plain(0x2b1d14), x, 0.125, z).castShadow = false;
     const ring = put(g, new TorusGeometry(1.95, 0.05, 8, 48).rotateX(Math.PI / 2), plain(0xfff3d6, { emissive: 0xffe9a8, emissiveIntensity: 0.8 }), 0, 0.3);
     ring.castShadow = false;
-    const label = makeLabel(texts.names[level], texts.medals[level]);
+    const label = makeLabel(texts.names[id], texts.medals[id]);
     label.position.y = 4.1;
     g.add(label);
     root.add(g);
-    return { level, button, ring, label };
+    return { id, button, ring, label };
   });
   const next = makeLabel(texts.next, undefined, true);
   next.position.set(NEXT_ISLAND.x - NEXT_ISLAND.r, NEXT_ISLAND.y + 4.6, NEXT_ISLAND.z); // over the near shore, or it would be out of the frame
@@ -279,7 +279,7 @@ export function buildMapScene(scene: Scene, texts: MapTexts, shadows: boolean): 
   return {
     update(time, near) {
       for (const p of portals) {
-        const on = near.has(p.level);
+        const on = near.has(p.id);
         p.ring.position.y = 0.3 + (on ? 0.45 + Math.sin(time * 5) * 0.3 : Math.sin(time * 1.6) * 0.08);
         p.button.emissiveIntensity = on ? 0.55 : 0.1 + Math.max(0, Math.sin(time * 2.2)) * 0.12;
         p.label.position.y = (on ? 4.4 : 4.1) + Math.sin(time * 1.6) * 0.1;

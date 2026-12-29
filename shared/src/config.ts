@@ -183,21 +183,10 @@ export type Medal = 'gold' | 'silver' | 'bronze';
 export const flagPrize = (height: number): number => (FLAG.prizes.find((p) => height >= p.from) ?? FLAG.prizes.at(-1)!).points;
 export const medalOf = (points: number): Medal => points >= 5000 ? 'gold' : points >= 2000 ? 'silver' : 'bronze';
 
-export type EnemyKind = 'grunt' | 'gunner' | 'drone' | 'generator' | 'boss';
-export const ENEMIES: Record<EnemyKind, { hp: number; radius: number; height: number; speed: number; score: number }> = {
-  grunt: { hp: 30, radius: 0.6, height: 1.7, speed: 3.8, score: 100 },
-  gunner: { hp: 45, radius: 0.6, height: 1.7, speed: 2.6, score: 150 },
-  drone: { hp: 30, radius: 0.6, height: 0.8, speed: 3.2, score: 150 },
-  generator: { hp: 420, radius: 1.3, height: 3, speed: 0, score: 500 },
-  boss: { hp: 4800, radius: 2, height: 4.6, speed: 2.2, score: 5000 },
-};
-/** Muzzle of the cannon on the boss's left shoulder while it attacks (client/src/game/monster.ts): in front of its centre, to its left, and above the ground. */
+/** Key of ENEMIES (see worlds/). */
+export type EnemyKind = string;
+/** Muzzle of the cannon on the Iron Colossus' left shoulder while it attacks (client/src/game/monster.ts): in front of its centre, to its left, and above the ground. */
 export const BOSS_CANNON = { forward: 1.55, left: 0.7, height: 3.8 };
-/** Where the head is, for those that have one: from this height up, this far from the centre. */
-export const HEADS: Partial<Record<EnemyKind, { from: number; radius: number }>> = {
-  grunt: { from: 1.25, radius: 0.32 },
-  gunner: { from: 1.25, radius: 0.32 },
-};
 /** Enemy health multiplier when only one player is in the fight. */
 export const SOLO_HP_FACTOR = 0.6;
 

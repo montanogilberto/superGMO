@@ -1,10 +1,11 @@
 import { useIonRouter, useIonViewDidEnter, useIonViewWillLeave } from '@ionic/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Fx } from '@sgmo/shared';
+import { levelUnlocked, nextMission, placeOf, playedLevel, type Fx } from '@sgmo/shared';
 import type { GameEngine, Link } from '../../../game/GameEngine';
 import type { MapEngine } from '../../../game/MapEngine';
-import { useT } from '../../../i18n/useT';
+import { useT, useWorldText } from '../../../i18n/useT';
 import { session } from '../../../net/GameSession';
+import { campaign } from '../../../utils/progress';
 import { settings } from '../../../utils/settings';
 import { useStore } from '../../../utils/store';
 import { recordTraining } from '../../../utils/trainingRecord';
@@ -26,7 +27,12 @@ export function usePlay() {
   const stage = useRef<HTMLDivElement>(null);
   const engine = useRef<GameEngine | MapEngine | null>(null);
   const [visible, setVisible] = useState(false);
-  const [loaded, setLoaded] = useState(false);
+  /** Id of the level on screen, or 'map'. */
+  const [loaded, setLoaded] = useState<string | null>(null);
+  const [asked, setAsked] = useState<'next' | 'again' | 'map' | 'enter' | null>(null);
+  const reward = useStore(session.reward);
+  const { progress } = useStore(campaign);
+  const worldText = useWorldText();
   const [failed, setFailed] = useState(false);
   const [bonuses, setBonuses] = useState<Bonus[]>([]);
   const [leaving, setLeaving] = useState(false);
@@ -42,10 +48,18 @@ export function usePlay() {
   useIonViewWillLeave(() => setVisible(false));
 
   // Ionic keeps pages mounted: the engine (GPU, loop, listeners) lives only while the page is on screen.
-  // The map and each level have an engine of their own. In the lobby nothing new is loaded: the page is on its way out.
-  const place = view && view.phase !== 'lobby' ? (view.map ? 'map' : view.level) : null;
+  // It is built again for every level: each one is another scene, maybe from another world.
+  const world = view?.world; const level = view?.level; const phase = view?.phase; const training = view?.training === true;
+  const map = view?.map === true;
+  const missionId = !view ? null : map ? 'map' : playedLevel(view)?.id ?? null;
+  // Back in the lobby of a match that starts on the map, nothing new is loaded: the page is on its way out.
+  const leavingToLobby = map && phase === 'lobby';
   useEffect(() => {
-    if (!visible || !place || !stage.current) return;
+    if (!visible || !world || !level || !missionId || leavingToLobby || !stage.current) return;
+    const played = playedLevel({ training, world, level });
+    if (!played) return;
+    // The training camp is in the jungle.
+    const stageOf = { world: training ? 'jungle' as const : world, level: played };
     const host = stage.current;
     let cancelled = false;
     let stop = () => { cancelled = true; };
@@ -55,28 +69,28 @@ export function usePlay() {
       get state() { return session.state; }, get sessionId() { return session.sessionId; },
       online: () => session.connection.get() === 'CONNECTED', sendInput: (i) => session.sendInput(i),
     };
+    let closePanel = () => {};
     const openMap = async () => {
       const { MapEngine } = await import('../../../game/MapEngine');
       await MapEngine.load();
-      return cancelled ? null : new MapEngine(host, link, quality, { names: { jungle: t('level_jungle'), bootcamp: t('level_bootcamp') }, next: t('worldNext'), medals: worldMedals() });
+      return cancelled ? null : new MapEngine(host, link, quality, { names: { jungle: worldText('jungle').name, bootcamp: t('level_bootcamp') }, next: t('worldNext'), medals: worldMedals() });
     };
     const openLevel = async () => {
       const { GameEngine } = await import('../../../game/GameEngine');
-      await GameEngine.load(quality);
+      const module = await GameEngine.load(quality, stageOf);
       if (cancelled) return null;
-      const level = new GameEngine(host, link, quality);
-      level.input.onCapture = setCaptured;
-      level.onHit = (h) => setHit({ id: ++hitId, ...h });
-      if (new URLSearchParams(location.search).has('debug')) void import('../../../game/debugPanel').then((m) => { if (!cancelled) closePanel = m.openDebugPanel(level); });
-      return level;
+      const game = new GameEngine(host, link, quality, stageOf, module);
+      game.input.onCapture = setCaptured;
+      game.onHit = (h) => setHit({ id: ++hitId, ...h });
+      if (new URLSearchParams(location.search).has('debug')) void import('../../../game/debugPanel').then((m) => { if (!cancelled) closePanel = m.openDebugPanel(game); });
+      return game;
     };
-    let closePanel = () => {};
-    void (place === 'map' ? openMap() : openLevel()).then((game) => {
+    void (map ? openMap() : openLevel()).then((game) => {
       if (!game) return;
       engine.current = game;
       void game.ready.then(() => {
         if (cancelled) return;
-        setLoaded(true);
+        setLoaded(missionId);
         if (new URLSearchParams(location.search).has('debug') || localStorage.getItem('sgmo.debug')) Object.assign(window, { sgmo: () => game.debug(), sgmoEngine: game });
       });
       session.onState = (s) => game.onState(s);
@@ -89,30 +103,31 @@ export function usePlay() {
           setTimeout(() => setBonuses((l) => l.filter((x) => x.id !== b.id)), 2200);
         }
       };
-      stop = () => { cancelled = true; closePanel(); session.onState = null; session.onFx = null; engine.current = null; setLoaded(false); setCaptured(false); setHit(null); game.dispose(); };
+      stop = () => { cancelled = true; closePanel(); session.onState = null; session.onFx = null; engine.current = null; setLoaded(null); setCaptured(false); setHit(null); game.dispose(); };
     }).catch((e: unknown) => { console.error('[game] could not start', e); setFailed(true); });
     return () => stop();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, place]);
+  }, [visible, missionId, leavingToLobby]);
+
+  // Nobody moves until both screens show the level.
+  const ready = loaded !== null && loaded === missionId;
+  useEffect(() => { if (loaded && ready && phase === 'loading' && connection === 'CONNECTED') session.send('loaded', loaded); }, [ready, phase, connection, loaded]);
+  const portal = view?.portal ?? null;
+  useEffect(() => { setAsked(null); }, [phase, missionId, portal]);
+  // The server may not let us in: a teammate can step off the portal at the last moment.
+  useEffect(() => {
+    if (asked !== 'enter') return;
+    const id = setTimeout(() => setAsked(null), 2500);
+    return () => clearTimeout(id);
+  }, [asked]);
 
   const [best, setBest] = useState<number | null>(null);
-  const finished = view?.level === 'bootcamp' && view.phase === 'victory' ? view.seconds : null;
+  const finished = training && view?.phase === 'victory' ? view.seconds : null;
   useEffect(() => { setBest(finished === null ? null : recordTraining(finished)); }, [finished]);
 
   const flag = view?.phase === 'victory' ? view.players.find((p) => p.me)?.flag ?? 0 : 0;
-  const level = view?.level;
-  useEffect(() => { if (level && flag > 0) recordFlag(level, flag); }, [level, flag]);
-
-  /** Asked to travel and waiting for the server; it gives up after a moment, because a teammate may have stepped off the portal. */
-  const [travelling, setTravelling] = useState(false);
-  const phase = view?.phase;
-  const portal = view?.portal ?? null;
-  useEffect(() => { setTravelling(false); }, [place, phase, portal]);
-  useEffect(() => {
-    if (!travelling) return;
-    const id = setTimeout(() => setTravelling(false), 2500);
-    return () => clearTimeout(id);
-  }, [travelling]);
+  const place = view && !map ? placeOf(view) : null;
+  useEffect(() => { if (place && flag > 0) recordFlag(place, flag); }, [place, flag]);
 
   const press = useCallback((key: 'jump' | 'crouch' | 'fire' | 'reload' | 'grenade' | 'ride', down: boolean) => engine.current?.input.press(key, down), []);
   const toggleProne = useCallback(() => engine.current?.input.toggleProne(), []);
@@ -122,12 +137,18 @@ export function usePlay() {
   const skip = useCallback(() => session.send('skip'), []);
   const leave = () => { setLeaving(true); void session.leave(); };
 
+  const me = view?.players.find((p) => p.me);
+  const following = world && level && !training ? nextMission({ world, level }) : null;
+  const ask = (what: 'next' | 'again' | 'map') => { setAsked(what); session.send(what === 'again' ? 'rematch' : what); };
   return {
-    t, view, connection, visible, stage, failed, loaded, bonuses, leaving, press, toggleProne, steer, lookAround, drag, captured, hit, best, training: view?.level === 'bootcamp', shoulder: view?.mode === 'shoulder',
-    me: view?.players.find((p) => p.me), mate: view?.players.find((p) => !p.me),
-    skip, again: () => session.send('rematch'), leave, travelling,
-    medals: worldMedals(), toMap: () => { setTravelling(true); session.send('map'); },
-    enter: () => { setTravelling(true); press('ride', true); press('ride', false); }, askLeave: () => notify.confirm('confirmLeave', leave),
+    t, view, connection, visible, stage, failed, loaded: ready, bonuses, reward, progress, asked, worldText, training, best,
+    text: world && !training && !map ? worldText(world) : null,
+    /** The level that comes next, when this player may start it. */
+    following: following && me?.host && levelUnlocked(progress, following) ? following : null,
+    lastLevel: !training && following === null, leaving, press, toggleProne, steer, lookAround, drag, captured, hit, shoulder: view?.mode === 'shoulder',
+    me, mate: view?.players.find((p) => !p.me),
+    skip, again: () => ask('again'), next: () => ask('next'), toMap: () => ask('map'), medals: worldMedals(),
+    enter: () => { setAsked('enter'); press('ride', true); press('ride', false); }, leave, askLeave: () => notify.confirm('confirmLeave', leave),
   };
 }
 export type PlayVM = ReturnType<typeof usePlay>;

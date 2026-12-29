@@ -1,14 +1,14 @@
-import { MAX_PLAYERS, NET, arrivalAt, decodeInput, gatheredAt, stepMap, type GameState, type LevelId, type PlayerInput } from '@sgmo/shared';
+import { MAX_PLAYERS, NET, arrivalAt, decodeInput, gatheredAt, placeOf, stepMap, type GameState, type PlaceId, type PlayerInput } from '@sgmo/shared';
 
 interface Walker { queue: PlayerInput[]; budget: number; starved: number; lastQueuedSeq: number; /** One entrance per press. */ held: boolean }
 
-/** The world map: players walk between the islands and choose a level. Like GameSim, it knows nothing about sockets. */
+/** The world map: players walk between the islands and choose a place. Like GameSim, it knows nothing about sockets. */
 export class MapWalk {
   private readonly walkers = new Map<string, Walker>();
   private readonly state: GameState;
   constructor(state: GameState) { this.state = state; }
 
-  /** Puts everyone beside the portal of `state.level`, the world they come from, and clears what the match left. */
+  /** Puts everyone beside the portal of the place they come from (the camp, if it is not on the map) and clears what the match left. */
   start(): void {
     const s = this.state;
     s.enemies.clear();
@@ -20,7 +20,7 @@ export class MapWalk {
       // Held: the key that closed the last screen must not open the next level.
       this.walkers.set(key, { queue: [], budget: 0, starved: 0, lastQueuedSeq: p.lastSeq, held: true });
       Object.assign(p, {
-        ...arrivalAt(s.level as LevelId, p.slot % MAX_PLAYERS), vy: 0, facing: Math.PI / 2, crouch: false, prone: false, grounded: true, climbing: false, moving: false, riding: false,
+        ...arrivalAt(placeOf(s) ?? 'bootcamp', p.slot % MAX_PLAYERS), vy: 0, facing: Math.PI / 2, crouch: false, prone: false, grounded: true, climbing: false, moving: false, riding: false,
         status: 'alive', timer: 0, revive: 0, flag: 0, meat: 0, invulnerable: false,
       });
     });
@@ -39,8 +39,8 @@ export class MapWalk {
     if (w.queue.length > NET.maxQueuedInputs) w.queue.shift();
   }
 
-  /** Advances one step. Returns the level to play once everyone is on its portal and someone presses the button. */
-  tick(): LevelId | null {
+  /** Advances one step. Returns the place to enter once everyone is on its portal and someone presses the button. */
+  tick(): PlaceId | null {
     let pressed = false;
     this.state.players.forEach((p, key) => {
       const w = this.walkers.get(key);

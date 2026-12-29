@@ -1,6 +1,8 @@
 import type { InputWire } from './movement.ts';
 import type { CharacterId } from './characters.ts';
 import type { LoadoutId, WeaponId } from './config.ts';
+import type { Mission } from './level.ts';
+import type { Reward } from './progress.ts';
 import type { VoiceState } from './state.ts';
 
 /** One-off things that happened in a tick; state that persists lives in GameState. */
@@ -15,6 +17,8 @@ export type Fx =
   /** `shoulder` mode: a player's shot or grenade did damage. */
   | { t: 'hit'; slot: number; head: boolean; kill: boolean }
   | { t: 'wave'; x: number; z: number; speed: number; max: number }
+  /** The ground is marked now and blows up after `delay` seconds. */
+  | { t: 'blast'; x: number; z: number; r: number; delay: number; look: string }
   | { t: 'hurt'; slot: number }
   /** Someone climbed on a T-Rex (`on`) or got off. */
   | { t: 'ride'; slot: number; on: boolean }
@@ -34,7 +38,13 @@ export interface ClientMessages {
   rematch: null;
   /** From the result screen to the world map. */
   map: null;
-  /** I have finished the video on screen, or want to skip it. It ends when every player says so. */
+  /** Host, in the lobby: which level to play. */
+  mission: Mission;
+  /** Host, after a victory: play the level that follows. */
+  next: null;
+  /** The level (`Level.id`) is on this player's screen. */
+  loaded: string;
+  /** Skip the scene on screen, or its video has ended here. It takes the vote of every player. */
   skip: null;
   latency: number;
   'invite:new': null;
@@ -60,7 +70,10 @@ export type InviteMessage =
   | { status: 'open'; token: string; code: string; ttlMs: number; baseUrl: string | null }
   | { status: 'cancelled' | 'expired' | 'used' };
 
+/** Sent to each player after a victory. `token` is the signed progress to keep and present next time. */
+export interface ProgressMessage { token: string; reward: Reward }
+
 /** WebSocket close codes used by the game (application range). */
 export const CLOSE = { hostCancelled: 4300, sessionExpired: 4301, hostLeft: 4302 } as const;
 
-export type ApiErrorCode = 'INVITE_INVALID' | 'INVITE_EXPIRED' | 'INVITE_USED' | 'INVITE_CANCELLED' | 'ROOM_FULL' | 'ROOM_GONE' | 'RATE_LIMITED' | 'SERVER_BUSY' | 'TOO_MANY_ROOMS' | 'AUTH_REQUIRED' | 'AUTH_INVALID' | 'BAD_REQUEST' | 'SERVER_ERROR';
+export type ApiErrorCode = 'INVITE_INVALID' | 'INVITE_EXPIRED' | 'INVITE_USED' | 'INVITE_CANCELLED' | 'ROOM_FULL' | 'ROOM_GONE' | 'RATE_LIMITED' | 'SERVER_BUSY' | 'TOO_MANY_ROOMS' | 'LEVEL_LOCKED' | 'PROGRESS_INVALID' | 'AUTH_REQUIRED' | 'AUTH_INVALID' | 'BAD_REQUEST' | 'SERVER_ERROR';

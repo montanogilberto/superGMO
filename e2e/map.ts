@@ -15,7 +15,7 @@ const check = (ok: boolean, what: string) => { console.log(`${ok ? 'PASS' : 'FAI
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // Levels begin at their flag, so the match lasts seconds.
-const server = spawn('node', ['server/dist/index.js'], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, PORT: String(PORT), STORY: 'off', DEBUG_START_ZONE: '4' } });
+const server = spawn('node', ['server/dist/index.js'], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, PORT: String(PORT), STORY: 'off', DEBUG_START_ZONE: 'flag' } });
 await new Promise<void>((r) => server.stdout.on('data', (d: Buffer) => { if (String(d).includes('listening')) r(); }));
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] });
 const errors: string[] = [];
@@ -76,7 +76,7 @@ async function alone(): Promise<void> {
   const d = await dbg(p);
   console.log(`info  ${d.draws} draws, ${d.triangles} triangles, ${d.me.pending} inputs waiting`);
   await p.keyboard.press('Space', { delay: 120 });
-  await inLevel(p, 'jungle');
+  await inLevel(p, 'jungle-1');
   check(await p.locator('.stage canvas').count() === 1, 'solo: Space enters the jungle, and the map is gone');
   await sleep(300);
   await p.keyboard.down('KeyD');

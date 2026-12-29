@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { BRIDGES, GameState, LEVELS, MAP, PlayerState, TICK_RATE, WORLDS, arrivalAt, encodeInput, gatheredAt, mapHeight, ontoLand, portalAt, type LevelId, type PlayerInput } from '@sgmo/shared';
+import { BRIDGES, GameState, MAP, PLACES, PlayerState, TICK_RATE, arrivalAt, encodeInput, gatheredAt, levelOf, mapHeight, ontoLand, portalAt, type PlaceId, type PlayerInput } from '@sgmo/shared';
 import { MapWalk } from '../src/sim/MapWalk.ts';
-import { connect, cut, env, pair, post, until, type GRoom } from './harness.ts';
+import { connect, cut, env, pair, post, progressToken, until, type GRoom } from './harness.ts';
 
-function setup(players = 1, level: LevelId = 'bootcamp') {
-  const state = new GameState({ level, map: true, solo: players === 1 });
+function setup(players = 1, place: PlaceId = 'bootcamp') {
+  const state = new GameState({ training: place === 'bootcamp', world: 'jungle', map: true, solo: players === 1 });
   for (let i = 0; i < players; i++) state.players.set(`p${i}`, new PlayerState({ slot: i, name: `P${i}` }));
   const walk = new MapWalk(state);
   walk.start();
@@ -18,15 +18,14 @@ function setup(players = 1, level: LevelId = 'bootcamp') {
 type Spot = { x: number; z: number };
 const towards = (from: Spot, to: Spot) => { const d = Math.hypot(to.x - from.x, to.z - from.z); return d < 0.3 ? { mx: 0, mz: 0 } : { mx: (to.x - from.x) / d, mz: (to.z - from.z) / d }; };
 const ISLET = BRIDGES[0]![1];
-const portalOf = (level: LevelId) => WORLDS.find((w) => w.level === level)!.portal;
+const portalOf = (level: PlaceId) => PLACES.find((w) => w.id === level)!.portal;
 
 describe('the land', () => {
-  it('has a portal for every level, on land and clear of the scenery', () => {
-    expect(WORLDS.map((w) => w.level).sort()).toEqual(Object.keys(LEVELS).sort());
-    for (const w of WORLDS) {
+  it('has every portal on land and clear of the scenery', () => {
+    for (const w of PLACES) {
       expect(ontoLand(w.portal.x, w.portal.z)).toEqual({ x: w.portal.x, z: w.portal.z });
       for (const s of w.scenery) expect(Math.hypot(s.x - w.portal.x, s.z - w.portal.z)).toBeGreaterThan(s.r + MAP.portal);
-      for (const slot of [0, 1]) { const at = arrivalAt(w.level, slot); expect(portalAt(at.x, at.z)).toBeNull(); expect(ontoLand(at.x, at.z)).toEqual({ x: at.x, z: at.z }); }
+      for (const slot of [0, 1]) { const at = arrivalAt(w.id, slot); expect(portalAt(at.x, at.z)).toBeNull(); expect(ontoLand(at.x, at.z)).toEqual({ x: at.x, z: at.z }); }
     }
   });
 
@@ -42,7 +41,7 @@ describe('the land', () => {
   });
 
   it('bridges have no steps in them', () => {
-    const [a, b] = [WORLDS[0]!.island, WORLDS[1]!.island];
+    const [a, b] = [PLACES[0]!.island, PLACES[1]!.island];
     for (const [from, to] of [[a, ISLET], [ISLET, b]] as const) {
       let last = mapHeight(from.x, from.z);
       for (let k = 0; k <= 1; k += 0.005) { const y = mapHeight(from.x + (to.x - from.x) * k, from.z + (to.z - from.z) * k); expect(Math.abs(y - last)).toBeLessThan(0.05); last = y; }
@@ -54,7 +53,7 @@ describe('walking', () => {
   it('crosses from one world to the other, and only then opens it', () => {
     const s = setup();
     const route = [ISLET, portalOf('jungle')];
-    let entered: LevelId | null = null;
+    let entered: PlaceId | null = null;
     let ticks = 0;
     for (; ticks < TICK_RATE * 20 && !entered; ticks++) {
       const p = s.p(0);
@@ -100,7 +99,7 @@ describe('rooms on the map', () => {
   afterEach(() => { env.startZone = 0; });
 
   /** Walks everyone to a portal through the network and presses the button. */
-  async function enter(rooms: GRoom[], level: LevelId) {
+  async function enter(rooms: GRoom[], level: PlaceId) {
     const seq = rooms.map((r) => r.state.players.get(r.sessionId)!.lastSeq);
     const portal = portalOf(level);
     const timer = setInterval(() => rooms.forEach((r, i) => {
@@ -114,13 +113,14 @@ describe('rooms on the map', () => {
   }
 
   it('solo: opens on the map, enters a world, and comes back to the map from the result', async () => {
-    env.startZone = LEVELS.jungle.zones.length; // only the flag is left
-    const { room } = await connect((await post('/api/rooms', { solo: true, level: 'map' })).body);
+    env.startZone = Infinity; // only the flag is left
+    const { room } = await connect((await post('/api/rooms', { solo: true, map: true, progress: progressToken({ jungle: 2 }) })).body);
     await until(() => room.state.phase === 'playing');
-    expect(room.state).toMatchObject({ map: true, level: 'bootcamp' });
+    expect(room.state).toMatchObject({ map: true, training: true });
     room.send('map'); room.send('rematch'); // only from the result
     await enter([room], 'jungle');
-    expect(room.state).toMatchObject({ map: false, level: 'jungle', phase: 'playing', zone: LEVELS.jungle.zones.length });
+    await until(() => room.state.phase === 'playing');
+    expect(room.state).toMatchObject({ map: false, training: false, world: 'jungle', level: 3, zone: levelOf({ world: 'jungle', level: 3 }).zones.length }); // where they left off
     expect(room.state.pickups.size).toBeGreaterThan(0);
     room.send('map'); // not in the middle of a match
     let seq = room.state.players.get(room.sessionId)!.lastSeq;
@@ -136,7 +136,7 @@ describe('rooms on the map', () => {
   });
 
   it('two players: from the lobby to the map, through a lost connection, and in together', async () => {
-    const { h, g } = await pair('map');
+    const { h, g } = await pair({ map: true });
     expect(h.room.state).toMatchObject({ phase: 'lobby', map: true });
     h.room.send('ready', true); g.room.send('ready', true);
     await until(() => [...h.room.state.players.values()].every((p) => p.ready));
@@ -148,7 +148,8 @@ describe('rooms on the map', () => {
     await until(() => h.room.state.phase === 'playing' && g.room.state.phase === 'playing');
     expect(h.room.state.map).toBe(true);
     await enter([h.room, g.room], 'bootcamp');
-    expect(g.room.state).toMatchObject({ map: false, level: 'bootcamp', phase: 'playing' });
+    expect(g.room.state).toMatchObject({ map: false, training: true });
+    await until(() => g.room.state.phase === 'playing');
     await h.room.leave();
   });
 });
