@@ -16,16 +16,18 @@ export class Predictor {
   private readonly error = { x: 0, y: 0, z: 0 };
   private pending: PlayerInput[] = [];
   private seq = 0;
-  private readonly level: Level;
-  private readonly rules: MoveRules;
-  constructor(level: Level, rules: MoveRules = MOVE.side) { this.level = level; this.rules = rules; }
+  private readonly step: (m: Mover, i: PlayerInput, bounds: Bounds) => void;
+  /** `step`: how the character moves, when it is not in a level. */
+  constructor(level: Level | null, rules: MoveRules = MOVE.side, step?: (m: Mover, i: PlayerInput, bounds: Bounds) => void) {
+    this.step = step ?? ((m, i, bounds) => stepMovement(m, i, bounds, level!, rules));
+  }
 
   get unacknowledged(): number { return this.pending.length; }
   nextSeq(): number { return ++this.seq; }
 
   apply(input: PlayerInput, bounds: Bounds): void {
     copy(this.prev, this.now);
-    stepMovement(this.now, input, bounds, this.level, this.rules);
+    this.step(this.now, input, bounds);
     this.pending.push(input);
     if (this.pending.length > 120) this.pending.shift();
   }
@@ -35,7 +37,7 @@ export class Predictor {
     this.pending = this.pending.filter((i) => i.seq > lastSeq);
     const { x, y, z } = this.now;
     copy(this.now, server);
-    for (const i of this.pending) stepMovement(this.now, i, bounds, this.level, this.rules);
+    for (const i of this.pending) this.step(this.now, i, bounds);
     const dx = x - this.now.x;
     const dy = y - this.now.y;
     const dz = z - this.now.z;

@@ -27,7 +27,7 @@ export interface GameEnv {
   redeemLimit: number;
   /** Ed25519 public key (PEM) of the tickets issued by smartloans_backend. null = accounts disabled. */
   ticketPublicKey: string | null;
-  /** Testing aid: index of the zone where matches begin (3 = boss). */
+  /** Testing aid: index of the zone where matches begin (3 = boss, 4 = flag). */
   startZone: number;
   /** Show the videos between stages. */
   story: boolean;
@@ -64,7 +64,7 @@ export function loadEnv(): GameEnv {
     voiceStunUrls: list(process.env.VOICE_STUN_URLS ?? 'stun:stun.l.google.com:19302'),
     voiceTurnUrls,
     voiceTurnSecret,
-    startZone: Math.min(3, Math.floor(num('DEBUG_START_ZONE', 0))),
+    startZone: Math.min(4, Math.floor(num('DEBUG_START_ZONE', 0))),
     story: process.env.STORY !== 'off',
     allowGuests,
   };

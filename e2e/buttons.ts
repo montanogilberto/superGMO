@@ -46,7 +46,7 @@ async function menus(): Promise<void> {
   const p = await open('menus');
   await button(p, 'Cómo jugar').click();
   await page(p).locator('.how').waitFor();
-  check(await page(p).locator('.how dt').count() === 10, 'how to play opens with its ten sections');
+  check(await page(p).locator('.how dt').count() === 12, 'how to play opens with its twelve sections');
   await button(p, 'Volver').click();
   await see(p, 'menu-solo').waitFor();
 
@@ -83,10 +83,10 @@ async function menus(): Promise<void> {
   await see(p, 'menu-solo').click();
   for (const t of ['character', 'weapon']) {
     check(await see(p, 'wizard').getAttribute('data-step') === t, `wizard: step ${t}`);
-    for (const id of t === 'character' ? ['gilbertito', 'gael'] : ['heavy', 'rifle']) { await see(p, `${t}-${id}`).click(); check(await see(p, `${t}-${id}`).locator('input').isChecked(), `wizard: ${id} can be chosen`); }
+    for (const id of t === 'character' ? ['gilbertito', 'grom', 'zul', 'gael'] : ['heavy', 'rifle']) { await see(p, `${t}-${id}`).click(); check(await see(p, `${t}-${id}`).locator('input').isChecked(), `wizard: ${id} can be chosen`); }
     await see(p, 'wizard-next').click();
   }
-  for (const id of ['level-bootcamp', 'level-jungle', 'mode-shoulder', 'mode-side']) { await see(p, id).click(); check(await see(p, id).locator('input').isChecked(), `wizard: ${id} can be chosen`); }
+  for (const id of ['level-bootcamp', 'level-jungle', 'level-map', 'mode-shoulder', 'mode-side']) { await see(p, id).click(); check(await see(p, id).locator('input').isChecked(), `wizard: ${id} can be chosen`); }
   for (let i = 0; i < 3; i++) await see(p, 'wizard-back').click();
   await see(p, 'menu-solo').waitFor();
   check(true, 'wizard: Volver returns step by step to the menu');

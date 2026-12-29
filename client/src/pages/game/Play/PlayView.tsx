@@ -1,6 +1,6 @@
 import { IonButton, IonContent, IonIcon, IonPage, IonSpinner } from '@ionic/react';
-import { exitOutline, heart } from 'ionicons/icons';
-import { PLAYER } from '@sgmo/shared';
+import { exitOutline, heart, mapOutline, medal } from 'ionicons/icons';
+import { medalOf, PLAYER } from '@sgmo/shared';
 import { BusyButton } from '../../../components/BusyButton';
 import { ConnectionBadge } from '../../../components/ConnectionBadge';
 import { FullscreenButton } from '../../../components/FullscreenButton';
@@ -11,6 +11,7 @@ import type { StringKey } from '../../../i18n/strings';
 import type { PlayerView } from '../../../net/view';
 import { clockText } from '../../../utils/trainingRecord';
 import { usePlay, type PlayVM } from './PlayLogic';
+import { MapHud } from './MapHud';
 import { TouchControls } from './TouchControls';
 
 function Bar({ value, className }: { value: number; className: string }) {
@@ -53,6 +54,7 @@ function Notice({ vm }: { vm: PlayVM }) {
   if (view.phase === 'victory' || view.phase === 'gameover') return mate?.connection === 'DISCONNECTED' ? <p className="notice quiet">{t('peerLeft')}</p> : null;
   if (me?.status === 'downed') return <p className="notice">{t('downed')} <b>{me.timer} s</b></p>;
   if (me?.status === 'respawning') return <p className="notice">{t('respawning')} <b>{me.timer} s</b></p>;
+  if (me && me.flag > 0 && mate && mate.connection !== 'DISCONNECTED' && mate.status !== 'out' && mate.flag === 0) return <p className="notice quiet" data-testid="flag-wait">{t('flagWait')}</p>;
   if (me?.status === 'out') return <p className="notice">{t('out')}</p>;
   if (mate?.connection === 'DISCONNECTED') return <p className="notice quiet">{t('peerLeft')}</p>;
   if (mate?.status === 'downed') return <p className="notice">{t('rescue')} <b>{mate.timer} s</b></p>;
@@ -70,8 +72,9 @@ function Result({ vm }: { vm: PlayVM }) {
         <h1>{t(vm.training && view.phase === 'victory' ? 'trainingDone' : view.phase)}</h1>
         {vm.best !== null && <p className="final num" data-testid="training-time">{clockText(view.seconds, true)} <small>{t('bestToday')}: {clockText(vm.best, true)}</small></p>}
         <p className="final num">{view.score.toLocaleString('es-MX')} <small>{t('score')}</small></p>
-        <ul>{view.players.map((p) => <li key={p.slot} className={`name-${p.slot}`}><span>{p.name}</span><b>{p.kills} {t('kills')}</b></li>)}</ul>
-        <BusyButton expand="block" size="large" disabled={vm.leaving} onClick={vm.again} testId="again">{view.solo ? t('again') : t('toLobby')}</BusyButton>
+        <ul>{view.players.map((p) => <li key={p.slot} className={`name-${p.slot}`}><span>{p.name}</span><b>{p.kills} {t('kills')}</b>{p.flag > 0 && <p className={`prize prize-${medalOf(p.flag)}`} data-testid={`prize-${p.slot}`}><IonIcon icon={medal} aria-hidden="true" />{t(`medal_${medalOf(p.flag)}`)} <b className="num">+{p.flag.toLocaleString('es-MX')}</b></p>}</li>)}</ul>
+        <BusyButton expand="block" size="large" disabled={vm.leaving || vm.travelling} onClick={vm.again} testId="again">{view.solo ? t('again') : t('toLobby')}</BusyButton>
+        <BusyButton expand="block" color="light" icon={mapOutline} busy={vm.travelling} disabled={vm.leaving} onClick={vm.toMap} testId="to-map">{t('worldMap')}</BusyButton>
         <BusyButton expand="block" fill="outline" busy={vm.leaving} onClick={vm.leave}>{t('toMenu')}</BusyButton>
       </div>
     </div>
@@ -89,12 +92,12 @@ export function PlayView() {
         {vm.failed && <p className="notice big">{t('noWebgl')}</p>}
         {view && (
           <div className="hud">
-            <header>
+            {view.map ? <MapHud vm={vm} /> : <><header>
               {view.players.map((p) => <PlayerCard key={p.slot} p={p} vm={vm} />)}
               <div className="mission">
                 <p className="score num" data-testid="score">{view.score.toLocaleString('es-MX')}</p>
                 {vm.training && <p className="num" data-testid="clock">{clockText(view.seconds)}</p>}
-                <p data-testid="objective">{view.zoneActive && view.zoneId ? t(`zone_${view.zoneId}` as StringKey) : view.phase === 'victory' ? t('victory') : t(vm.training ? 'advance_bootcamp' : 'advance')}{view.zoneActive && view.zoneId !== 'boss' && view.zoneTotal > 0 && <b className="num"> {view.zoneKills}/{view.zoneTotal}</b>}</p>
+                <p data-testid="objective">{view.zoneActive && view.zoneId ? t(`zone_${view.zoneId}` as StringKey) : view.phase === 'victory' ? t('victory') : view.zone >= view.zoneCount ? t(vm.me && vm.me.flag > 0 ? 'flagTaken' : 'takeFlag') : t(vm.training ? 'advance_bootcamp' : 'advance')}{view.zoneActive && view.zoneId !== 'boss' && view.zoneTotal > 0 && <b className="num"> {view.zoneKills}/{view.zoneTotal}</b>}</p>
                 <div className="zones" aria-hidden="true">{Array.from({ length: view.zoneCount }, (_, i) => <i key={i} className={i < view.zone ? 'done' : i === view.zone ? 'now' : ''} />)}</div>
               </div>
             </header>
@@ -102,7 +105,7 @@ export function PlayView() {
             <div className="bonuses" aria-live="polite">{vm.bonuses.map((b) => <p key={b.id}>{t(`bonus_${b.key}`)} <b>+{b.points}</b></p>)}</div>
             {/* Before the other buttons: its zones must not cover them. */}
             <TouchControls vm={vm} />
-            <Aim vm={vm} />
+            <Aim vm={vm} /></>}
             <Notice vm={vm} />
             <IonButton className={vm.view?.players[0]?.mountHp != null ? 'exit exit-low' : 'exit'} fill="clear" color="light" aria-label={t('leave')} onClick={vm.askLeave}><IonIcon slot="icon-only" icon={exitOutline} /></IonButton>
             <FullscreenButton className={view.players[1]?.mountHp != null ? 'fullscreen-low' : ''} />

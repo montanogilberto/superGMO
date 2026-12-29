@@ -1,5 +1,5 @@
 /** Who a player looks like. Only the appearance changes; both play the same. */
-export const CHARACTERS = ['gael', 'gilbertito'] as const;
+export const CHARACTERS = ['gael', 'gilbertito', 'grom', 'zul'] as const;
 export type CharacterId = (typeof CHARACTERS)[number];
 
 /** Checks a choice coming from the network. Without a valid one, each seat gets a different character. */

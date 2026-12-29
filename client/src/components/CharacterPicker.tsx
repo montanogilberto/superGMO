@@ -3,7 +3,7 @@ import { CHARACTERS, type CharacterId } from '@sgmo/shared';
 import { ROSTER } from '../game/roster';
 import './CharacterPicker.css';
 
-/** Pictures of the main characters; one is always chosen. */
+/** Pictures of the characters; one is always chosen. */
 export function CharacterPicker({ label, value, disabled, onChange }: { label: string; value: CharacterId; disabled?: boolean; onChange: (c: CharacterId) => void }) {
   const name = useId();
   return (

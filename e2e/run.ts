@@ -89,9 +89,11 @@ try {
     check(true, 'both screens show who plays Gael and who plays Gilbertito');
     await visible(p2, 'ready').click();
     await visible(p2, 'character-change').click();
-    for (const p of [p1, p2]) await wears(p, 1, 'Gael Soldier');
-    await visible(p2, 'character-change').click();
-    for (const p of [p1, p2]) await wears(p, 1, 'Gilbertito Soldier');
+    // Goes round all of them, back to the first.
+    for (const name of ['Grom', 'Zul', 'Gael Soldier', 'Gilbertito Soldier']) {
+      for (const p of [p1, p2]) await wears(p, 1, name);
+      if (name !== 'Gilbertito Soldier') await visible(p2, 'character-change').click();
+    }
     await visible(p2, 'ready').click();
     await p1.waitForFunction(() => document.querySelectorAll('[data-ready="true"]').length === 2);
     check(true, 'a character changed in the lobby shows on both screens');
@@ -190,11 +192,16 @@ try {
     for (const p of [p1, p2]) await p.keyboard.up('KeyD');
     check(await id(p2, 'boss').count() === 1, 'both see the shared boss bar');
     let shots = 0;
-    const end = Date.now() + 75_000;
+    const end = Date.now() + 100_000;
     let framed = 0; let inFrame = 0; let same = 0; let compared = 0;
     while (Date.now() < end) {
       const [a, b] = await Promise.all([dbg(p1), dbg(p2)]);
       if (a.phase !== 'playing') break;
+      if (a.zone === 4) { // the boss fell: on to the flag
+        for (const [i, p] of [p1, p2].entries()) if (a.players[i]?.flag === 0) { await p.keyboard.up('KeyJ'); void p.keyboard.press('KeyD', { delay: 240 }).catch(() => undefined); void p.keyboard.press('Space', { delay: 60 }).catch(() => undefined); }
+        await sleep(260);
+        continue;
+      }
       const [ba, bb] = [a, b].map((d) => d.enemies.find((e: any) => e.kind === 'boss'));
       if (ba && a.players.every((p: any) => Math.abs(ba.x - p.x) < 24)) { framed++; if (a.bossScreen && Math.abs(a.bossScreen.x) < 0.95) inFrame++; }
       if (ba && bb) { compared++; if (Math.abs(ba.hp - bb.hp) < 150 && Math.abs(ba.x - bb.x) < 0.5) same++; }
@@ -212,7 +219,7 @@ try {
     check(framed > 10 && inFrame / framed > 0.9, `the boss stays in frame (${inFrame}/${framed} samples)`);
     check(compared > 10 && same / compared > 0.95, `boss health and position match in both browsers (${same}/${compared} samples)`);
     const [a, b] = await Promise.all([dbg(p1), dbg(p2)]);
-    check(a.phase === 'victory' && b.phase === 'victory', `both reach the end of the boss fight together (${a.phase}/${b.phase})`);
+    check(a.phase === 'victory' && b.phase === 'victory', `both beat the boss and take the flag together (${a.phase}/${b.phase}, zone ${a.zone}, boss ${a.enemies.find((e: any) => e.kind === 'boss')?.hp ?? '-'}, ${a.players.map((p: any) => `x ${p.x.toFixed(1)} y ${p.y.toFixed(1)} z ${p.z.toFixed(1)} ${p.status} flag ${p.flag}`).join(' / ')})`);
     await sleep(500);
     await shot(p1, '5-result');
     if (a.phase === 'victory' || a.phase === 'gameover') {

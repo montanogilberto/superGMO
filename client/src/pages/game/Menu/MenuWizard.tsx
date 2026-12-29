@@ -27,7 +27,7 @@ export function MenuWizard({ vm, wizard }: { vm: MenuVM; wizard: NonNullable<Men
       {WIZARD_STEPS[step] === 'weapon' && <WeaponPicker value={vm.loadout} disabled={busy} onChange={vm.setLoadout} />}
       {WIZARD_STEPS[step] === 'mission' && <>
         <ChoicePicker label={t('chooseMission')} testId="level" value={vm.level} disabled={busy} onChange={vm.setLevel}
-          options={[{ value: 'jungle', name: t('level_jungle'), detail: t('level_jungle_d') }, { value: 'bootcamp', name: t('level_bootcamp'), detail: t('level_bootcamp_d') }]} />
+          options={[{ value: 'map', name: t('worldMap'), detail: t('worldMap_d') }, { value: 'jungle', name: t('level_jungle'), detail: t('level_jungle_d') }, { value: 'bootcamp', name: t('level_bootcamp'), detail: t('level_bootcamp_d') }]} />
         <ChoicePicker label={t('chooseMode')} testId="mode" value={vm.mode} disabled={busy} onChange={vm.setMode}
           options={[{ value: 'side', name: t('mode_side'), detail: t('mode_side_d') }, { value: 'shoulder', name: t('mode_shoulder'), detail: t('mode_shoulder_d') }]} />
       </>}

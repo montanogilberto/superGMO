@@ -8,6 +8,7 @@ import type { Account } from '../identity.ts';
 import type { InviteService } from '../InviteService.ts';
 import type { RoomQuota } from '../RoomQuota.ts';
 import { GameSim } from '../sim/GameSim.ts';
+import { MapWalk } from '../sim/MapWalk.ts';
 import { StoryDirector } from '../StoryDirector.ts';
 import { voiceServers, voiceSignalOf, voiceStateOf } from '../voice.ts';
 
@@ -17,7 +18,7 @@ const MAX_CATCHUP_TICKS = 5;
 
 export interface RoomDeps { env: GameEnv; invites: InviteService; quota: RoomQuota }
 /** Seat options are always written by app.ts, never by the browser: the public join routes are closed. */
-interface CreateOptions { solo?: boolean; mode?: GameMode; level?: LevelId }
+interface CreateOptions { solo?: boolean; mode?: GameMode; level?: LevelId; /** Begin on the world map, beside `level`. */ map?: boolean }
 interface JoinOptions { grant?: string; name?: string; character?: unknown; loadout?: unknown; account?: Account | null }
 
 export function cleanName(raw: unknown, fallback: string): string {
@@ -38,7 +39,10 @@ export class CoopRoom extends Room<{ state: GameState }> {
 
   private readonly deps = CoopRoom.deps;
   private sim!: GameSim;
+  private walk!: MapWalk;
   private story!: StoryDirector;
+  /** Matches started from the lobby begin on the world map. */
+  private startsOnMap = false;
   private fx: Fx[] = [];
   /** Code of the invitation the host is showing. */
   private openInvite: string | null = null;
@@ -55,10 +59,12 @@ export class CoopRoom extends Room<{ state: GameState }> {
     if (options.mode) this.state.mode = options.mode;
     if (options.level) this.state.level = options.level;
     if (this.state.solo) this.maxClients = 1;
-    this.sim = new GameSim(this.state, LEVELS[this.state.level as LevelId], (fx) => this.fx.push(fx));
+    this.startsOnMap = this.state.map = options.map === true;
+    this.sim = this.newSim();
+    this.walk = new MapWalk(this.state);
     this.story = new StoryDirector(this.state, this.deps.env.story);
 
-    this.onMessage('in', (client, raw) => { if (this.state.phase === 'playing') this.sim.pushInput(client.sessionId, raw); });
+    this.onMessage('in', (client, raw) => { if (this.state.phase === 'playing') (this.state.map ? this.walk : this.sim).pushInput(client.sessionId, raw); });
     this.onMessage('ready', (client, value) => {
       const p = this.player(client);
       if (p && this.state.phase === 'lobby') p.ready = value === true;
@@ -73,6 +79,7 @@ export class CoopRoom extends Room<{ state: GameState }> {
     });
     this.onMessage('start', (client) => { if (this.isHost(client)) this.startMatch(); });
     this.onMessage('rematch', () => this.backToLobby());
+    this.onMessage('map', () => { if (this.matchOver()) this.openMap(); });
     this.onMessage('skip', (client) => {
       const p = this.player(client);
       if (p && this.state.phase === 'story') p.skip = true;
@@ -193,11 +200,15 @@ export class CoopRoom extends Room<{ state: GameState }> {
   private step(): void {
     const s = this.state;
     s.tick += 1;
-    if (s.phase === 'playing') {
+    if (s.phase === 'playing' && s.map) {
+      const level = this.walk.tick();
+      if (level) this.enterWorld(level);
+    } else if (s.phase === 'playing') {
       const fighting = s.zoneActive;
+      const { cleared } = this.sim;
       this.sim.tick();
       if (s.phase !== ('playing' as string)) this.sim.clearInputs();
-      if (this.sim.won) this.story.show(this.scenes.end);
+      if (!cleared && this.sim.cleared) this.story.show(this.scenes.end);
       else if (!fighting && s.zoneActive && s.phase === 'playing') this.story.show(this.scenes.zones[LEVELS[s.level as LevelId].zones[s.zone]!.id]);
       if (this.story.showing) this.proceed();
     } else if (s.phase === 'story') {
@@ -225,10 +236,12 @@ export class CoopRoom extends Room<{ state: GameState }> {
 
   private setPhase(phase: Phase): void {
     this.state.phase = phase;
-    if (phase !== 'playing') this.sim.clearInputs();
+    if (phase !== 'playing') { this.sim.clearInputs(); this.walk.clearInputs(); }
     if (phase === 'resuming') this.state.countdown = this.deps.env.resumeSeconds;
     if (phase === 'lobby') this.lobbySinceTick = this.state.tick;
   }
+
+  private matchOver(): boolean { return this.state.phase === 'gameover' || this.state.phase === 'victory'; }
 
   private inMatch(): boolean {
     return ['story', 'playing', 'suspended', 'resuming'].includes(this.state.phase);
@@ -245,7 +258,23 @@ export class CoopRoom extends Room<{ state: GameState }> {
     this.beginMatch();
   }
 
+  private newSim(): GameSim { return new GameSim(this.state, LEVELS[this.state.level as LevelId], (fx) => this.fx.push(fx)); }
+
+  private openMap(): void {
+    this.state.map = true;
+    this.walk.start();
+    this.proceed();
+  }
+
+  private enterWorld(level: LevelId): void {
+    this.state.map = false;
+    this.state.level = level;
+    this.sim = this.newSim();
+    this.beginMatch();
+  }
+
   private beginMatch(): void {
+    if (this.state.map) { this.openMap(); return; }
     this.sim.start(this.deps.env.startZone);
     if (this.state.zone === 0) this.story.show(this.scenes.start);
     this.proceed();
@@ -256,15 +285,16 @@ export class CoopRoom extends Room<{ state: GameState }> {
   /** After starting, a video or a pause: the video still to be seen, then the match or its result. */
   private proceed(): void {
     if (this.story.showing) this.story.enter();
-    this.setPhase(this.story.showing ? 'story' : this.sim.won ? 'victory' : 'playing');
+    this.setPhase(this.story.showing ? 'story' : !this.state.map && this.sim.won ? 'victory' : 'playing');
   }
 
   private backToLobby(): void {
-    if (this.state.phase !== 'gameover' && this.state.phase !== 'victory') return;
+    if (!this.matchOver()) return;
     if (this.state.solo) { this.beginMatch(); return; }
     this.state.players.forEach((p) => { p.ready = false; });
     this.state.enemies.clear();
     this.state.pickups.clear();
+    this.state.map = this.startsOnMap;
     this.setPhase('lobby');
     if (this.canInvite()) this.issueInvite();
   }
@@ -278,6 +308,7 @@ export class CoopRoom extends Room<{ state: GameState }> {
     this.state.players.delete(key);
     this.accounts.delete(key);
     this.sim.removePlayer(key);
+    this.walk.removePlayer(key);
   }
 
   private canInvite(): boolean {

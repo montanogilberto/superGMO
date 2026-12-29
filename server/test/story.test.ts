@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GameState, LEVEL_SCENES, PlayerState, SCENE_GRACE, SCENE_SECONDS, TICK_RATE } from '@sgmo/shared';
+import { GameState, JUNGLE, LEVEL_SCENES, PlayerState, SCENE_GRACE, SCENE_SECONDS, TICK_RATE } from '@sgmo/shared';
 import { StoryDirector } from '../src/StoryDirector.ts';
 import { connect, cut, env, pair, post, sleep, until } from './harness.ts';
 
@@ -105,6 +105,8 @@ describe('stage videos', () => {
       await until(() => p.room.state.scene === 'jungle-end');
       expect(p.room.state.phase).toBe('story');
       p.room.send('skip');
+      await until(() => p.room.state.phase === 'playing'); // the flag is still to be taken
+      for (const q of room.state.players.values()) Object.assign(q, { x: JUNGLE.flagX, z: 0 });
       await until(() => p.room.state.phase === 'victory');
       p.room.send('rematch');
       await until(() => p.room.state.phase === 'playing');

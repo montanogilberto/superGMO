@@ -44,7 +44,7 @@ export function useLobby() {
 
   return {
     t, players, me, mate: players.find((p) => !p.me), invite, qr, connection,
-    loading: !me, mode: view?.mode ?? 'side', level: view?.level ?? 'jungle',
+    loading: !me, mode: view?.mode ?? 'side', level: view?.level ?? 'jungle', map: view?.map ?? false,
     expires: `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`,
     localOnly: url !== null && ['localhost', '127.0.0.1'].includes(new URL(url).hostname),
     canStart: players.length === 2 && players.every((p) => p.ready && p.connection === 'CONNECTED'),

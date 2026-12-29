@@ -185,7 +185,7 @@ class GameSession {
   send(type: 'loadout', value: LoadoutId): void;
   send(type: 'voice', value: VoiceState): void;
   send(type: 'voice:signal', value: VoiceSignal): void;
-  send(type: 'start' | 'rematch' | 'skip' | 'invite:new' | 'invite:cancel' | 'cancel'): void;
+  send(type: 'start' | 'rematch' | 'map' | 'skip' | 'invite:new' | 'invite:cancel' | 'cancel'): void;
   send(type: string, value: unknown = null): void { this.room?.send(type, value); }
 
   sendInput(input: InputWire): void {

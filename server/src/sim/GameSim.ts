@@ -1,6 +1,6 @@
 import { bodyHeight, muzzleHeight,
-  BOSS_CANNON, CAMERA, DT, ENEMIES, EnemyState, GameState, GRENADE, HEADS, HEADSHOT, MAX_PLAYERS, MOUNT, MountState, MOVE, MUZZLE_FORWARD, NET, PickupState, PLAYER, PlayerState, RESPAWN, SCORE, SHELL, SOLO_HP_FACTOR,
-  decodeInput, groundHeight, heldWeapon, loadoutOf, moveHorizontal, stepGrenade, stepMovement, weaponFor, wrapAngle,
+  BOSS_CANNON, CAMERA, DT, ENEMIES, EnemyState, FLAG, GameState, GRENADE, HEADS, HEADSHOT, MAX_PLAYERS, MOUNT, MountState, MOVE, MUZZLE_FORWARD, NET, PickupState, PLAYER, PlayerState, RESPAWN, SCORE, SHELL, SOLO_HP_FACTOR,
+  decodeInput, flagPrize, groundHeight, heldWeapon, loadoutOf, moveHorizontal, stepGrenade, stepMovement, weaponFor, wrapAngle,
   type EnemyKind, type Flying, type Fx, type GameMode, type Level, type PickupKind, type PlayerInput, type WeaponId,
 } from '@sgmo/shared';
 
@@ -53,6 +53,10 @@ export class GameSim {
   private readonly corpses = new Map<string, number>();
   private nextId = 1;
   private waveIndex = 0;
+  private finished = false;
+  /** Seconds since the first grab of the flag, and since everyone is down with it. */
+  private flagWait = 0;
+  private celebrated = 0;
   /** Fixed when the room is created. */
   private get mode(): GameMode { return this.state.mode as GameMode; }
 
@@ -66,8 +70,8 @@ export class GameSim {
   /** Resets everything and puts the current players at the start of the level. */
   start(startZone = 0): void {
     const s = this.state;
-    const zone = Math.min(startZone, this.level.zones.length - 1);
-    const spawnX = zone > 0 ? this.level.zones[zone]!.triggerX - 8 : this.level.spawnX;
+    const zone = Math.min(startZone, this.level.zones.length);
+    const spawnX = zone === 0 ? this.level.spawnX : zone < this.level.zones.length ? this.level.zones[zone]!.triggerX - 8 : this.level.flagX - 12;
     s.enemies.clear();
     s.pickups.clear();
     s.mounts.clear();
@@ -78,6 +82,9 @@ export class GameSim {
     this.projectiles = [];
     this.grenades = [];
     this.waves = [];
+    this.finished = false;
+    this.flagWait = 0;
+    this.celebrated = 0;
     s.score = 0;
     s.played = 0;
     s.zone = zone;
@@ -89,7 +96,7 @@ export class GameSim {
       this.players.set(key, { queue: [], budget: 0, starved: 0, lastQueuedSeq: p.lastSeq, cooldown: 0, invulnerable: 0, jumpHeld: false, grenadeHeld: false, grenadeCooldown: 0, rideHeld: false, rideCooldown: 0 });
       Object.assign(p, {
         x: spawnX, y: groundHeight(spawnX, z, 99, PLAYER.radius, this.level), z, vy: 0, facing: 0, crouch: false, prone: false, grounded: true, climbing: false, moving: false, riding: false,
-        hp: PLAYER.maxHp, lives: PLAYER.lives, status: 'alive', timer: 0, revive: 0, kills: 0, invulnerable: false, meat: 0,
+        hp: PLAYER.maxHp, lives: PLAYER.lives, status: 'alive', timer: 0, revive: 0, kills: 0, flag: 0, invulnerable: false, meat: 0,
       });
       this.equip(p, loadoutOf(p.loadout));
       this.refillGrenades(p);
@@ -123,12 +130,14 @@ export class GameSim {
     return true;
   }
 
-  /** Every zone is cleared. */
-  get won(): boolean { return this.state.zone >= this.level.zones.length; }
+  /** Every zone is cleared: only the flag is left. */
+  get cleared(): boolean { return this.state.zone >= this.level.zones.length; }
+  /** The flag was taken. */
+  get won(): boolean { return this.finished; }
 
   /** Advances the game one fixed step. Only call while the phase is 'playing'. */
   tick(): void {
-    this.state.played += 1;
+    if (!this.allHolding()) this.state.played += 1; // the clock stops at the flag, not after the celebration
     this.updateBounds();
     this.state.players.forEach((p, key) => this.updatePlayer(p, key));
     this.updateMounts();
@@ -147,7 +156,7 @@ export class GameSim {
   private updateBounds(): void {
     const zone = this.level.zones[this.state.zone];
     let min = 0;
-    let max = zone ? zone.gateX : this.level.length;
+    let max = zone ? zone.gateX : this.level.flagX + FLAG.beyond;
     // Leash: nobody walks out of the frame the camera can show. With a camera each, there is no shared frame.
     if (this.mode === 'side') this.state.players.forEach((p) => {
       if (p.status !== 'alive' && p.status !== 'downed') return;
@@ -166,6 +175,7 @@ export class GameSim {
     meta.rideCooldown = Math.max(0, meta.rideCooldown - DT);
     if (meta.invulnerable > 0) meta.invulnerable = Math.max(0, meta.invulnerable - DT);
     p.invulnerable = meta.invulnerable > 0;
+    if (p.flag > 0) { this.slideDown(p, meta); return; }
 
     // One simulated step earned per tick, so sending inputs faster never moves anyone faster.
     meta.budget = Math.min(NET.maxQueuedInputs, meta.budget + 1);
@@ -381,7 +391,7 @@ export class GameSim {
   private hurtPlayer(key: string, damage: number, height = 0): void {
     const p = this.state.players.get(key);
     const meta = this.players.get(key);
-    if (!p || !meta || p.status !== 'alive' || meta.invulnerable > 0) return;
+    if (!p || !meta || p.status !== 'alive' || p.flag > 0 || meta.invulnerable > 0) return;
     if (p.riding && height < MOUNT.saddle) { this.hurtMount(p, meta, damage); return; }
     p.hp = Math.max(0, p.hp - damage);
     this.emit({ t: 'hurt', slot: p.slot });
@@ -453,7 +463,7 @@ export class GameSim {
     this.state.phase = 'gameover';
   }
 
-  private bonus(key: 'teamwork' | 'revive' | 'fullSquad' | 'zone' | 'stage', points: number): void {
+  private bonus(key: 'teamwork' | 'revive' | 'fullSquad' | 'zone' | 'stage' | 'flag', points: number): void {
     this.state.score += points;
     this.emit({ t: 'bonus', key, points });
   }
@@ -463,7 +473,7 @@ export class GameSim {
   private updateZone(): void {
     const s = this.state;
     const zone = this.level.zones[s.zone];
-    if (!zone) return;
+    if (!zone) { this.updateFlag(); return; }
     if (!s.zoneActive) {
       let reached = false;
       s.players.forEach((p) => { if (p.status === 'alive' && p.x >= zone.triggerX) reached = true; });
@@ -499,7 +509,49 @@ export class GameSim {
     if (s.zone < this.level.zones.length) return;
     s.enemies.clear();
     this.enemies.clear();
-    s.phase = 'victory';
+    this.waves = [];
+  }
+
+  // ---------------------------------------------------------------- flag
+
+  private updateFlag(): void {
+    const { flagX } = this.level;
+    this.state.players.forEach((p) => {
+      if (p.status === 'alive' && p.flag === 0 && Math.abs(p.x - flagX) <= FLAG.reach) this.grabFlag(p);
+    });
+    if (![...this.state.players.values()].some((p) => p.flag > 0)) return;
+    this.flagWait += DT;
+    if (this.allHolding()) this.celebrated += DT;
+    // A teammate who never comes can't hold the match for ever.
+    if (this.celebrated < FLAG.celebrate && this.flagWait < FLAG.wait) return;
+    this.finished = true;
+    this.state.phase = 'victory';
+  }
+
+  private grabFlag(p: PlayerState): void {
+    this.dismount(p); // the T-Rex stays where it was
+    p.flag = flagPrize(p.y);
+    // One on each side of the pole, facing it.
+    const side = p.slot === 0 ? -1 : 1;
+    Object.assign(p, { x: this.level.flagX + side * 0.4, y: Math.min(FLAG.top, p.y), vy: 0, facing: side < 0 ? 0 : Math.PI, crouch: false, prone: false, reload: 0, moving: false });
+    this.bonus('flag', p.flag);
+  }
+
+  private slideDown(p: PlayerState, meta: PlayerMeta): void {
+    const last = meta.queue.at(-1);
+    if (last) { p.lastSeq = last.seq; meta.queue = []; }
+    // To the pole first, then down.
+    if (p.z !== 0) p.z = Math.abs(p.z) <= FLAG.swing * DT ? 0 : p.z - Math.sign(p.z) * FLAG.swing * DT;
+    else p.y = Math.max(0, p.y - FLAG.slide * DT);
+    p.climbing = p.y > 0;
+    p.grounded = p.y === 0;
+    if (p.grounded && this.mode === 'side') p.facing = Math.PI / 2; // to the camera
+  }
+
+  /** Everyone still in the match has taken the flag and is back on the ground. */
+  private allHolding(): boolean {
+    const active = [...this.state.players.values()].filter((p) => p.status !== 'out');
+    return active.length > 0 && active.every((p) => p.flag > 0 && p.y === 0 && p.z === 0);
   }
 
   private spawnWave(): void {

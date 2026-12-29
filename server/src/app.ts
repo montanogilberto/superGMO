@@ -60,7 +60,7 @@ export function createApp({ env, clientDir, trustProxy = 0, latencyMs = 0 }: App
           if (rooms.length >= env.maxRooms) return fail(res, 'SERVER_BUSY');
           const body = (req.body ?? {}) as { name?: unknown; solo?: unknown; mode?: unknown; level?: unknown; character?: unknown; loadout?: unknown };
           const seat = await quota.open(visitorKey(req.ip), env.maxRoomsPerIp,
-            () => matchMaker.create('coop', { solo: body.solo === true, mode: body.mode === 'shoulder' ? 'shoulder' : 'side', level: levelIdOf(body.level), name: body.name, character: body.character, loadout: body.loadout, account: who.account }));
+            () => matchMaker.create('coop', { solo: body.solo === true, mode: body.mode === 'shoulder' ? 'shoulder' : 'side', ...(body.level === 'map' ? { map: true, level: 'bootcamp' } : { level: levelIdOf(body.level) }), name: body.name, character: body.character, loadout: body.loadout, account: who.account }));
           if (!seat) return fail(res, 'TOO_MANY_ROOMS');
           res.status(201).json(seat);
         } catch (e) {

@@ -1,8 +1,8 @@
 import {
-  BoxGeometry, BufferAttribute, Color, ConeGeometry, CylinderGeometry, DodecahedronGeometry, DoubleSide, Euler, Group,
-  IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, Quaternion, Scene, Vector3, type BufferGeometry, type Material,
+  BoxGeometry, BufferAttribute, CanvasTexture, Color, ConeGeometry, CylinderGeometry, DodecahedronGeometry, DoubleSide, Euler, Group,
+  IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, Quaternion, Scene, SphereGeometry, SRGBColorSpace, Vector3, type BufferGeometry, type Material,
 } from 'three';
-import type { Level } from '@sgmo/shared';
+import { FLAG, type Level } from '@sgmo/shared';
 import { ContactMap } from './contact';
 import { fallenLeaves, fern, grassTuft, leafBall } from './foliage';
 import type { Graphics } from './graphics';
@@ -27,7 +27,24 @@ function trunkGeometry(): CylinderGeometry {
   return g;
 }
 
-export interface World { gate: Group; apply(g: Graphics): void; setGate(x: number | null): void; update(time: number): void }
+export interface World { gate: Group; apply(g: Graphics): void; setGate(x: number | null): void;
+  /** `taken`: someone has the flag, so it comes down the pole. */
+  update(time: number, dt?: number, taken?: boolean): void }
+
+/** Where the cloth hangs before anyone takes it, and where it ends. */
+const CLOTH = { top: FLAG.pole - 0.85, low: 1.5, w: 2.2, h: 1.3 };
+function clothTexture(): CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 152;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#f2b01e'; g.fillRect(0, 0, 256, 152);
+  g.fillStyle = '#1f4d2c'; g.fillRect(0, 0, 256, 16); g.fillRect(0, 136, 256, 16);
+  g.font = '900 78px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('GMO', 128, 80);
+  const t = new CanvasTexture(c);
+  t.colorSpace = SRGBColorSpace;
+  return t;
+}
 
 /** `bothSides`: also plant the near side, which the classic camera looks over and must keep clear. */
 export function buildWorld(scene: Scene, level: Level, { shadowMap, sparse, antialias }: Graphics, surfaces: Surfaces, bothSides = false): World {
@@ -230,7 +247,7 @@ export function buildWorld(scene: Scene, level: Level, { shadowMap, sparse, anti
     } else {
       add(new BoxGeometry(b.w, b.h - 0.15, b.d), stone, 0, (b.h - 0.15) / 2, 0);
       add(new BoxGeometry(b.w + 0.2, 0.16, b.d + 0.2), moss, 0, b.h - 0.08, 0);
-      add(new BoxGeometry(b.w * 0.3, b.h * 0.4, 0.08), std(0x6d756d), 0, b.h * 0.5, b.d / 2 + 0.02);
+      if (b.look === 'ruin') add(new BoxGeometry(b.w * 0.3, b.h * 0.4, 0.08), std(0x6d756d), 0, b.h * 0.5, b.d / 2 + 0.02);
     }
     scene.add(g);
   }
@@ -260,6 +277,33 @@ export function buildWorld(scene: Scene, level: Level, { shadowMap, sparse, anti
     scene.add(c);
   }
 
+  // The end of the level: a flagpole, and behind it a small fort nobody can reach.
+  const flag = new Group();
+  flag.position.x = level.flagX;
+  const cloth = new Mesh(new PlaneGeometry(CLOTH.w, CLOTH.h, 14, 1).translate(CLOTH.w / 2 + 0.07, 0, 0), new MeshStandardMaterial({ map: clothTexture(), roughness: 0.8, side: DoubleSide }));
+  const rest = Float32Array.from(cloth.geometry.getAttribute('position').array);
+  {
+    const metal = std(0xd8dde0, { metalness: 0.5, roughness: 0.4, flatShading: false });
+    const gold = std(0xf2b01e, { metalness: 0.6, roughness: 0.35, flatShading: false });
+    const dark = std(0x2b2f2c);
+    const put = (geo: BufferGeometry, m: Material, x: number, y: number, z = 0) => { const o = new Mesh(geo, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; flag.add(o); };
+    put(new CylinderGeometry(0.07, 0.09, FLAG.pole, 12), metal, 0, FLAG.pole / 2);
+    put(new SphereGeometry(0.2, 16, 12), gold, 0, FLAG.pole + 0.12);
+    put(new CylinderGeometry(0.5, 0.6, 0.12, 16), stone, 0, 0.06);
+    const fort = 6.5;
+    put(new BoxGeometry(4, 3.4, 7), stone, fort, 1.7);
+    put(new BoxGeometry(0.1, 2.2, 1.6), dark, fort - 2.02, 1.1);
+    for (const z of [-3.6, 3.6]) { put(new BoxGeometry(1.8, 5, 1.8), stone, fort - 1.4, 2.5, z); put(new BoxGeometry(2.1, 0.25, 2.1), moss, fort - 1.4, 5.1, z); }
+    for (let z = -2.4; z <= 2.4; z += 1.2) put(new BoxGeometry(0.5, 0.6, 0.6), stone, fort - 1.75, 3.7, z);
+    contact.add(level.flagX, 0, 0.6, 0.6, true, 0.6, 0.8);
+    contact.add(level.flagX + fort, 0, 2, 3.5, false, 1.4, 0.85);
+  }
+  cloth.castShadow = true;
+  cloth.rotation.y = -0.6; // seen from the side and from behind the player
+  cloth.position.y = CLOTH.top;
+  flag.add(cloth);
+  scene.add(flag);
+
   surfaces.contactMap.value = contact.texture();
 
   const gate = new Group();
@@ -283,6 +327,13 @@ export function buildWorld(scene: Scene, level: Level, { shadowMap, sparse, anti
       for (const { mesh, max } of props) mesh.count = strewnProps.on ? Math.floor(max * Math.min(1, strewnProps.intensity)) : 0;
     },
     setGate(x) { gate.visible = x !== null; if (x !== null) gate.position.x = x + 0.6; },
-    update(time) { energy.opacity = 0.2 + Math.sin(time * 5) * 0.08; },
+    update(time, dt = 0, taken = false) {
+      energy.opacity = 0.2 + Math.sin(time * 5) * 0.08;
+      cloth.position.y = taken ? Math.max(CLOTH.low, cloth.position.y - FLAG.slide * dt) : CLOTH.top;
+      const p = cloth.geometry.getAttribute('position');
+      for (let i = 0; i < p.count; i++) { const x = rest[i * 3]!; p.setZ(i, Math.sin(x * 3.2 - time * 6) * 0.13 * (x / CLOTH.w)); }
+      p.needsUpdate = true;
+      cloth.geometry.computeVertexNormals();
+    },
   };
 }

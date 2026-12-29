@@ -23,7 +23,7 @@ export type Fx =
   /** A T-Rex died. */
   | { t: 'mountDown'; x: number; y: number; z: number }
   | { t: 'pickup'; slot: number; kind: string }
-  | { t: 'bonus'; key: 'teamwork' | 'revive' | 'fullSquad' | 'zone' | 'stage'; points: number };
+  | { t: 'bonus'; key: 'teamwork' | 'revive' | 'fullSquad' | 'zone' | 'stage' | 'flag'; points: number };
 
 export interface ClientMessages {
   in: InputWire;
@@ -32,6 +32,8 @@ export interface ClientMessages {
   loadout: LoadoutId;
   start: null;
   rematch: null;
+  /** From the result screen to the world map. */
+  map: null;
   /** I have finished the video on screen, or want to skip it. It ends when every player says so. */
   skip: null;
   latency: number;

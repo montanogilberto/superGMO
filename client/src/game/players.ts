@@ -3,11 +3,13 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { CHARACTERS, wrapAngle, type CharacterId } from '@sgmo/shared';
 import gilbertitoUrl from '../assets/gilbertito-boy.glb?url';
+import gromUrl from '../assets/grom.glb?url';
 import heavyUrl from '../assets/heavy-rifle.glb?url';
 import soldierUrl from '../assets/soldier.glb?url';
+import zulUrl from '../assets/zul.glb?url';
 import { SLOT_COLORS, disposeTree, flasher, humanoid, makeRifle, type Actor } from './models';
 
-/** What differs between the two characters. Their skeletons have the same bones, but not the same proportions. */
+/** What differs between the characters. Their skeletons have the same bones, but not the same proportions. */
 interface Build {
   url: string;
   /** Rifle and wrists, in torso space. */
@@ -18,10 +20,13 @@ interface Build {
   lying: number;
 }
 const BUILDS: Readonly<Record<CharacterId, Build>> = {
-  // Gael Soldier (art/rig_soldier.py, with the head of art/rig_gael_head.py).
+  // Gael Soldier (art/rig_soldier.py, with the head and the camouflage of art/rig_gael_head.py).
   gael: { url: soldierUrl, rifle: [0.43, 0.15, 0.12], wristR: [0.29, 0.06, 0.16], wristL: [0.36, 0.09, 0.02], lying: 0.13 },
   // Gilbertito Soldier (art/rig_gilbertito_boy.py).
   gilbertito: { url: gilbertitoUrl, rifle: [0.43, 0.15, 0.12], wristR: [0.29, 0.06, 0.16], wristL: [0.36, 0.09, 0.02], lying: 0.19 },
+  // The warriors (art/rig_warriors.py). Grom is broader and his waist is lower, so he holds the rifle further out and higher.
+  grom: { url: gromUrl, rifle: [0.5, 0.23, 0.12], wristR: [0.36, 0.14, 0.16], wristL: [0.43, 0.17, 0.02], lying: 0.3 },
+  zul: { url: zulUrl, rifle: [0.43, 0.13, 0.12], wristR: [0.29, 0.04, 0.16], wristL: [0.36, 0.07, 0.02], lying: 0.2 },
 };
 /** Lying face down: rifle in torso space, how far the chest is raised, distance from spine to belly, and how far back he lies (in hip heights). */
 const PRONE_RIFLE = new Vector3(0.16, 0.62, 0.1);
@@ -115,7 +120,7 @@ function makeSoldier(source: Group, build: Build, color: number): Actor {
   root.add(body);
   body.traverse((o) => {
     if (!(o instanceof SkinnedMesh)) return;
-    // Gael's body is painted by vertex and shaded flat; his head and all of Gilbertito have a texture and smooth shading.
+    // Whatever has a texture is shaded smoothly; anything painted by vertex, flat.
     const { name, map } = o.material as MeshStandardMaterial;
     o.material = new MeshStandardMaterial({ color: name === 'Team' ? color : 0xffffff, map, vertexColors: !map, roughness: 0.85, flatShading: !map, side: DoubleSide }); // the sleeves are open at the shoulder
     o.castShadow = true;

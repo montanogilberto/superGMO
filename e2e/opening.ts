@@ -37,8 +37,8 @@ try {
   await p.getByTestId('opening-start').click();
   await playing(p);
   check(true, 'one tap plays it with sound');
-  await p.evaluate(() => { document.querySelector('video')!.currentTime = 29; });
-  await p.waitForFunction(() => document.querySelector('video')!.currentTime > 29.3);
+  await p.evaluate(() => { document.querySelector('video')!.currentTime = 11; });
+  await p.waitForFunction(() => document.querySelector('video')!.currentTime > 11.3);
   await p.screenshot({ path: `${OUT}/opening-2-playing.png` });
   await p.evaluate(() => document.querySelector('video')!.pause());
   await p.getByTestId('opening-start').click();

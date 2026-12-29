@@ -32,7 +32,7 @@ export function useMenu() {
   const { character: chosen, loadout, equipped } = useStore(settings);
   const character = chosen ?? 'gael';
   const [mode, setMode] = useState<GameMode>('side');
-  const [level, setLevel] = useState<LevelId>('jungle');
+  const [level, setLevel] = useState<LevelId | 'map'>('map');
   const [restoring, setRestoring] = useState(session.canRestore);
 
   /** 'first' waits for a tap; 'replay' was asked for from the menu. A match to return to goes first. */

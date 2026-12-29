@@ -48,9 +48,32 @@
 .final { font-size: 30px; font-weight: 800; }
 .final small { font-size: 15px; color: var(--app-muted); font-weight: 500; }
 .result ul { list-style: none; padding: 0; margin: 14px 0; display: grid; gap: 6px; }
-.result li { display: flex; justify-content: space-between; }
+.result li { display: flex; flex-wrap: wrap; justify-content: space-between; }
+.prize { flex-basis: 100%; display: flex; align-items: center; gap: 6px; margin: 2px 0 6px; font-weight: 600; }
+.prize ion-icon { font-size: 26px; animation: prize-in 0.6s ease-out; }
+.prize b { margin-left: auto; }
+.prize-gold { color: #ffcf3f; }
+.prize-silver { color: #d5dde2; }
+.prize-bronze { color: #e0975a; }
+@keyframes prize-in { 0% { transform: scale(0) rotate(-90deg); } 70% { transform: scale(1.35); } 100% { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .prize ion-icon { animation: none; } }
 .name-0 span { color: var(--app-p1); font-weight: 700; }
 .name-1 span { color: var(--app-p2); font-weight: 700; }
+/* The world map. */
+.hud .map-head { display: block; text-align: center; text-shadow: 0 1px 3px #000, 0 0 12px #0009; font-weight: 600; }
+.map-head h1 { margin: 0; font-family: var(--app-font-display); font-weight: 400; font-size: 34px; line-height: 1.1; color: var(--ion-color-primary); }
+.map-head ul { list-style: none; display: flex; justify-content: center; flex-wrap: wrap; gap: 4px 18px; margin: 6px 0 0; padding: 0; }
+.map-head li { display: flex; align-items: center; gap: 6px; }
+.world-card { position: absolute; left: 50%; bottom: calc(18px + var(--ion-safe-area-bottom, 0px)); transform: translateX(-50%); box-sizing: border-box; width: min(300px, 88%); padding: 12px 18px; text-align: center; pointer-events: auto;
+  background: #0b1a12e6; border: 2px dashed #fff3d680; border-radius: var(--app-radius-lg); animation: world-in 0.22s ease-out; }
+.world-card h2 { margin: 0; font-family: var(--app-font-display); font-weight: 400; font-size: 28px; color: var(--ion-color-primary); }
+.world-card .prize { justify-content: center; margin: 4px 0; }
+.world-card .muted { font-size: 13px; }
+@keyframes world-in { from { opacity: 0; transform: translate(-50%, 14px); } }
+@media (pointer: coarse) { .keys { display: none; } }
+/* Beside the stick on phones. */
+@media (pointer: coarse) { .world-card { left: auto; right: calc(12px + var(--ion-safe-area-right, 0px)); transform: none; width: min(230px, 48%); animation: none; } }
+@media (prefers-reduced-motion: reduce) { .world-card { animation: none; } }
 .crosshair { position: absolute; top: 50%; left: 50%; width: 0; height: 0; }
 .crosshair::after { content: ''; position: absolute; width: 3px; height: 3px; margin: -1.5px; border-radius: 50%; background: #fff; box-shadow: 0 0 2px #000; }
 .crosshair i { position: absolute; width: 9px; height: 2px; margin: -1px 0 0 7px; background: #fff; box-shadow: 0 0 2px #000; transform-origin: -7px 50%; }

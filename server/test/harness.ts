@@ -45,15 +45,15 @@ export async function connect(reservation: unknown) {
   await until(() => room.state?.players?.size > 0);
   return p;
 }
-export async function host(headers = {}) {
-  const res = await post('/api/rooms', { name: 'Host' }, headers);
+export async function host(headers = {}, level?: string) {
+  const res = await post('/api/rooms', { name: 'Host', level }, headers);
   expect(res.status).toBe(201);
   const p = await connect(res.body);
   await until(() => p.invites.length > 0);
   return { ...p, invite: p.invites[0] as Open, p };
 }
-export async function pair() {
-  const h = await host();
+export async function pair(level?: string) {
+  const h = await host({}, level);
   const res = await post('/api/invites/redeem', { invite: h.invite.token, name: 'Guest' });
   expect(res.status).toBe(200);
   const g = await connect(res.body);
