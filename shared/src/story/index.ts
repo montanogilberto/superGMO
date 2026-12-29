@@ -3,8 +3,10 @@ import { LEVELS_PER_WORLD, WORLDS } from '../worlds/index.ts';
 import { en } from './en.ts';
 import { es } from './es.ts';
 import type { VideoId } from './videos.ts';
+import { VOICE_SECONDS } from './voices.ts';
 
 export * from './videos.ts';
+export { VOICE_SECONDS } from './voices.ts';
 
 /** Told with pictures and text. */
 export type TextSceneId = 'prologue' | 'team' | 'epilogue' | 'credits' | 'signal' | `${WorldId}-${'intro' | 'boss' | 'end'}`;
@@ -29,9 +31,11 @@ export function storyLine(raw: string): StoryLine {
 
 /** Time to read a line, in seconds. */
 export const readingTime = (raw: string): number => Math.max(2.6, 1.3 + (raw.length - 2) / 17);
-/** The server times each line for the slower language, because the two players may not read the same one. */
+/** Silence after a spoken line; it also covers the time its recording takes to arrive. */
+const VOICE_PAUSE = 0.7;
+/** The server times each line for its voice and for the slower language, because the two players may not read the same one. */
 export const lineSeconds = (scene: TextSceneId, line: number): number =>
-  Math.max(...Object.values(STORY).map((s) => readingTime(s.scenes[scene].lines[line] ?? '')));
+  Math.max((VOICE_SECONDS[`${scene}-${line + 1}`] ?? 0) + VOICE_PAUSE, ...Object.values(STORY).map((s) => readingTime(s.scenes[scene].lines[line] ?? '')));
 
 /** Shown before the level starts. */
 export function openingScenes({ world, level }: Mission): TextSceneId[] {

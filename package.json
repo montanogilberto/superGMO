@@ -39,6 +39,7 @@
     "bake:sky": "tsc -p tools && vite build client --outDir ../node_modules/bake-sky-build --emptyOutDir && tsx tools/bake-sky.ts",
     "make:videos": "tsc -p tools && vite build client --outDir ../node_modules/stage-videos-build --emptyOutDir && tsx tools/stage-videos/make.ts",
     "make:videos:sound": "tsc -p tools && tsx tools/stage-videos/remix.ts",
+    "make:voices:times": "tsc -p tools && tsx tools/story-voices/times.ts",
     "build:gael": "tsc -p tools && tsx tools/build-gael.ts",
     "e2e": "tsc -p e2e && tsx e2e/run.ts"
   }

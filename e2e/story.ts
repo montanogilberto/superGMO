@@ -29,6 +29,12 @@ const errors: string[] = [];
 async function open(size: { width: number; height: number }, token?: string, touch = false): Promise<Page> {
   const ctx = await browser.newContext({ viewport: size, hasTouch: touch, isMobile: touch });
   await ctx.addInitScript((t) => { localStorage.setItem('sgmo.debug', '1'); localStorage.setItem('sgmo.opening', 'seen'); if (t) localStorage.setItem('sgmo.progress', t); }, token);
+  // The story's audio player is not in the page, so its sounds are noted as they start.
+  await ctx.addInitScript(() => {
+    const said: string[] = []; Object.assign(window, { said });
+    const { play } = HTMLAudioElement.prototype;
+    HTMLAudioElement.prototype.play = function (this: HTMLAudioElement) { const file = this.src.split('/').at(-1)!; return play.call(this).then(() => { if (!this.muted && this.volume > 0) said.push(file); }); };
+  });
   const p = await ctx.newPage();
   p.on('pageerror', (e) => errors.push(e.message));
   return p;
@@ -48,6 +54,9 @@ async function together(): Promise<void> {
   for (const p of [a, b]) await visible(p, 'ready').click();
   await visible(a, 'start').click();
   await Promise.all([scene(a, 'prologue'), scene(b, 'prologue')]);
+  await Promise.all([a, b].map((p) => p.waitForFunction(() => (window as any).said.length > 0, null, { timeout: 5000 }).catch(() => undefined)));
+  const spoken = await Promise.all([a, b].map((p) => p.evaluate(() => (window as any).said as string[])));
+  check(spoken.every((s) => s.some((f) => f.startsWith('prologue-1'))), `both hear the narrator: ${spoken.join(' | ')}`);
   await shot(a, 'prologue'); await shot(b, 'prologue-phone');
   await visible(a, 'skip').click();
   await b.waitForFunction(() => document.querySelector('[data-testid="skip-votes"]')?.textContent?.includes('1/2'));
