@@ -2,7 +2,7 @@ import { settings } from '../utils/settings';
 import { renderBlast, type Blast } from './gunshots';
 import { Music, type Score } from './Music';
 
-type Name = 'roar' | 'growl' | 'dying' | 'cannon' | 'rifle' | 'heavy' | 'spread' | 'laser' | 'enemy' | 'boom' | 'bigBoom' | 'hurt' | 'pickup' | 'jump' | 'bonus' | 'wave' | 'falling' | 'vent' | 'reload' | 'throw' | 'hit' | 'headshot' | 'kill';
+type Name = 'roar' | 'growl' | 'dying' | 'cannon' | 'rifle' | 'heavy' | 'spread' | 'laser' | 'enemy' | 'boom' | 'bigBoom' | 'hurt' | 'pickup' | 'jump' | 'bonus' | 'wave' | 'falling' | 'vent' | 'reload' | 'throw' | 'hit' | 'headshot' | 'kill' | 'fanfare';
 
 /** How loud each recording plays, and how many different takes there are of it. */
 const BLASTS: Record<Blast, { vol: number; takes: number }> = {
@@ -157,6 +157,7 @@ export class Sound {
       case 'bonus': [523, 659, 784].forEach((f, i) => tone('triangle', f, f, 0.16, 0.2, i * 0.07)); break;
       case 'falling': tone('sine', 1300, 320, 0.7, 0.07); break;
       case 'vent': hiss(2600, 0.5, 0.3); tone('sine', 110, 60, 0.3, 0.25); break;
+      case 'fanfare': [392, 523, 659, 784, 1047, 784, 1047].forEach((f, i) => { tone('triangle', f, f, i === 6 ? 0.9 : 0.2, 0.26, i * 0.13); tone('square', f / 2, f / 2, i === 6 ? 0.7 : 0.15, 0.05, i * 0.13); }); break;
       case 'wave': tone('sine', 70, 180, 0.7, 0.6); hiss(500, 0.6, 0.4); break;
     }
   }

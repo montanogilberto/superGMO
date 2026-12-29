@@ -1,6 +1,6 @@
 import { Group, HalfFloatType, PCFShadowMap, PerspectiveCamera, Plane, Raycaster, Scene, SRGBColorSpace, Vector2, Vector3, UnsignedByteType, WebGLRenderer, ACESFilmicToneMapping } from 'three';
 import { muzzleHeight,
-  characterOf, DT, GRENADE, MOVE, MUZZLE_FORWARD, NET, TICK_RATE, decodeInput, encodeInput, enemyDef, heldWeapon, sprinting, stepGrenade, weaponFor,
+  CAMERA, characterOf, DT, GRENADE, MOVE, MUZZLE_FORWARD, NET, TICK_RATE, decodeInput, encodeInput, enemyDef, heldWeapon, sprinting, stepGrenade, weaponFor,
   type Flying, type Fx, type GameMode, type GameState, type InputWire, type Level, type MountState, type PickupKind, type PlayerState, type WeaponId, type WorldId,
 } from '@sgmo/shared';
 import type { settings as Settings } from '../utils/settings';
@@ -45,6 +45,8 @@ const CROUCH_RECOIL = 0.6;
 const PRONE_RECOIL = 0.35;
 
 interface GrenadeNode { root: Group; path: Flying; before: Flying; age: number; acc: number }
+
+const FIREWORKS = [0xf2b01e, 0xff5a3c, 0x5ac8ff, 0x7dff8a, 0xff8ae0];
 
 /** Draws the synchronized state and turns the player's input into messages. Decides nothing about the rules. */
 export class GameEngine {
@@ -95,6 +97,8 @@ export class GameEngine {
   private acc = 0;
   private cooldown = 0;
   private wasControlling = false;
+  /** Seconds until the next firework over the flag. */
+  private nextFirework = 0;
   private readonly ray = new Raycaster();
   private readonly resize: ResizeObserver;
   private readonly host: HTMLElement;
@@ -309,7 +313,7 @@ export class GameEngine {
       case 'mountHurt': if (e.slot === this.me()?.slot) { this.fx.shake = Math.min(1, this.fx.shake + 0.2); this.sound.play('growl'); } break;
       case 'mountDown': this.fx.burst(e.x, e.y + 0.4, e.z, 26, 4, 0x8a6b45, 0.8, 0.2); this.sound.play('dying'); break;
       case 'pickup': this.sound.play('pickup'); break;
-      case 'bonus': this.sound.play('bonus'); break;
+      case 'bonus': this.sound.play(e.key === 'flag' ? 'fanfare' : 'bonus'); break;
     }
   }
 
@@ -354,7 +358,7 @@ export class GameEngine {
   // ---------------------------------------------------------------- loop
 
   private me(): PlayerState | undefined { return this.link.state?.players?.get(this.link.sessionId); }
-  private controlling(s: GameState, p: PlayerState): boolean { return s.phase === 'playing' && p.status === 'alive' && this.link.online(); }
+  private controlling(s: GameState, p: PlayerState): boolean { return s.phase === 'playing' && p.status === 'alive' && p.flag === 0 && this.link.online(); }
 
   private readonly loop = (now: number): void => {
     this.frame = requestAnimationFrame(this.loop);
@@ -541,6 +545,8 @@ export class GameEngine {
 
     for (const g of this.pickups.values()) { g.children[0]!.rotation.y = time * 2; g.children[0]!.position.y = 0.75 + Math.sin(time * 3 + g.position.x) * 0.1; }
 
+    const flagTaken = [...s.players.values()].some((p) => p.flag > 0);
+    if (flagTaken && !paused) this.fireworks(dt);
     this.fx.update(dt, paused);
     let light: number;
     if (this.shoulder) {
@@ -550,11 +556,20 @@ export class GameEngine {
       }
       light = this.lit;
     } else {
-      this.rig.update(framed, boss, this.level.length, dt, this.fx.shake);
+      const atFlag = s.zone >= this.level.zones.length && framed.some((p) => p.x > this.level.flagX - 12);
+      this.rig.update(framed, boss, this.level.length, dt, this.fx.shake, atFlag ? CAMERA.flagDistance : undefined);
       light = this.rig.centerX;
     }
-    this.world.update(tick, time, paused ? 0 : dt, light);
+    this.world.update(tick, time, paused ? 0 : dt, light, flagTaken);
     if (this.canDraw) this.paint();
+  }
+
+  private fireworks(dt: number): void {
+    this.nextFirework -= dt;
+    if (this.nextFirework > 0) return;
+    this.nextFirework = 0.25 + Math.random() * 0.3;
+    const color = FIREWORKS[Math.floor(Math.random() * FIREWORKS.length)]!;
+    this.fx.burst(this.level.flagX + (Math.random() - 0.4) * 9, 5 + Math.random() * 3, -1 - Math.random() * 4, 26, 5, color, 1.1, 0.17);
   }
 
   /** Draws the T-Rex of the rider in `slot`, or `free`, one nobody rides. */
@@ -593,8 +608,8 @@ export class GameEngine {
     const screen = (x: number, y: number, z: number) => { const v = new Vector3(x, y, z).project(this.camera); return { x: v.x, y: v.y }; };
     const head = (key: string) => { const v = this.players.get(key)?.actor.root.getObjectByName('Head')?.getWorldPosition(new Vector3()); return v && { height: v.y, ...screen(v.x, v.y, v.z) }; };
     return {
-      tick: s.tick, phase: s.phase, mode: this.mode, level: this.level.id, look: { ...this.input.look }, sprint: this.sprint, mag: this.me()?.mag, reload: this.me()?.reload, grenades: this.me()?.grenades, flying: this.grenades.size, me: { x: this.predictor.now.x, z: this.predictor.now.z, y: this.predictor.now.y, pending: this.predictor.unacknowledged },
-      players: [...s.players.entries()].map(([key, p]) => ({ key, slot: p.slot, character: p.character, facing: p.facing, x: p.x, y: p.y, z: p.z, hp: p.hp, status: p.status, crouch: p.crouch, prone: p.prone, riding: p.riding, meat: p.meat, climbing: p.climbing, screen: screen(p.x, p.y + 1, p.z), head: head(key) })),
+      tick: s.tick, phase: s.phase, flagX: this.level.flagX, mode: this.mode, level: this.level.id, look: { ...this.input.look }, sprint: this.sprint, mag: this.me()?.mag, reload: this.me()?.reload, grenades: this.me()?.grenades, flying: this.grenades.size, me: { x: this.predictor.now.x, z: this.predictor.now.z, y: this.predictor.now.y, pending: this.predictor.unacknowledged },
+      players: [...s.players.entries()].map(([key, p]) => ({ key, slot: p.slot, character: p.character, facing: p.facing, x: p.x, y: p.y, z: p.z, hp: p.hp, status: p.status, crouch: p.crouch, prone: p.prone, riding: p.riding, meat: p.meat, flag: p.flag, climbing: p.climbing, screen: screen(p.x, p.y + 1, p.z), head: head(key) })),
       mounts: [...s.mounts.entries()].map(([key, m]) => ({ key, rider: m.rider, hp: m.hp, tame: m.tame, x: m.x, y: m.y, z: m.z, drawn: this.mounts.get(key)?.actor.root.position.toArray() })),
       enemies: [...s.enemies.entries()].map(([key, e]) => ({ key, kind: e.kind, x: e.x, y: e.y, z: e.z, hp: e.hp, screen: screen(e.x, e.y + enemyDef(e.kind).height * 0.55, e.z), anim: e.anim })), score: s.score, zone: s.zone,
       bossScreen: [...s.enemies.values()].filter((e) => enemyDef(e.kind).brain === 'boss').map((e) => screen(e.x, 2, e.z))[0],

@@ -63,14 +63,14 @@ export function createApp({ env, clientDir, trustProxy = 0, latencyMs = 0 }: App
         try {
           const rooms = await matchMaker.query({ name: 'coop' });
           if (rooms.length >= env.maxRooms) return fail(res, 'SERVER_BUSY');
-          const body = (req.body ?? {}) as { name?: unknown; solo?: unknown; mode?: unknown; training?: unknown; character?: unknown; loadout?: unknown; progress?: unknown; mission?: unknown };
+          const body = (req.body ?? {}) as { name?: unknown; solo?: unknown; mode?: unknown; training?: unknown; map?: unknown; character?: unknown; loadout?: unknown; progress?: unknown; mission?: unknown };
           const progress = readProgress(body.progress, who.account);
           if (!progress) return fail(res, 'PROGRESS_INVALID');
           const mission = body.mission === undefined ? null : parseMission(body.mission);
           if (body.mission !== undefined && !mission) return fail(res, 'BAD_REQUEST');
           if (mission && !levelUnlocked(progress, mission)) return fail(res, 'LEVEL_LOCKED');
           const seat = await quota.open(visitorKey(req.ip), env.maxRoomsPerIp,
-            () => matchMaker.create('coop', { solo: body.solo === true, mode: body.mode === 'shoulder' ? 'shoulder' : 'side', training: body.training === true, name: body.name, character: body.character, loadout: body.loadout, account: who.account, progress, mission }));
+            () => matchMaker.create('coop', { solo: body.solo === true, mode: body.mode === 'shoulder' ? 'shoulder' : 'side', training: body.training === true, map: body.map === true, name: body.name, character: body.character, loadout: body.loadout, account: who.account, progress, mission }));
           if (!seat) return fail(res, 'TOO_MANY_ROOMS');
           res.status(201).json(seat);
         } catch (e) {

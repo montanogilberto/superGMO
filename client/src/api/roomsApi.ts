@@ -32,7 +32,7 @@ async function post<T>(path: string, body: object): Promise<T> {
   return data;
 }
 
-/** Without a mission, the match starts where this player left off. `training`: the training camp, outside the campaign. */
-export const createRoom = (room: { name: string; solo: boolean; mode: GameMode; character: CharacterId; loadout: LoadoutId; mission?: Mission; training?: boolean }) => seat('/api/rooms', room);
+/** Without a mission, the match starts where this player left off. `training`: the training camp, outside the campaign. `map`: begin on the world map. */
+export const createRoom = (room: { name: string; solo: boolean; mode: GameMode; character: CharacterId; loadout: LoadoutId; mission?: Mission; training?: boolean; map?: boolean }) => seat('/api/rooms', room);
 /** `invite` is the token of a link/QR or the typed code. */
 export const redeemInvite = (invite: string, name: string, character: CharacterId, loadout: LoadoutId) => seat('/api/invites/redeem', { invite, name, character, loadout });

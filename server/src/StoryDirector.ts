@@ -19,7 +19,9 @@ export class StoryDirector {
 
   /** `mission`: null in training, which is not part of the campaign. `id`: the level (`Level.id`). */
   opening(mission: Mission | null, id: string): void { this.cue([...(mission ? openingScenes(mission) : []), LEVEL_SCENES[id]?.start]); }
-  closing(mission: Mission | null, id: string): void { this.cue([LEVEL_SCENES[id]?.end, ...(mission ? closingScenes(mission) : [])]); }
+  /** The last enemy fell; the flag is still to be taken. */
+  cleared(id: string): void { this.cue([LEVEL_SCENES[id]?.end]); }
+  closing(mission: Mission | null): void { this.cue(mission ? closingScenes(mission) : []); }
   /** The fight of a zone begins. */
   zone(mission: Mission | null, id: string, zone: Zone['id']): void { this.cue([LEVEL_SCENES[id]?.zones[zone], mission && zone === 'boss' ? `${mission.world}-boss` : null]); }
 

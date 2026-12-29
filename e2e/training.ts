@@ -50,19 +50,21 @@ async function train(mode: 'side' | 'shoulder', whole: boolean): Promise<void> {
   // Measured by the page on every frame: taking a picture pauses this script long enough to miss the top of a wall.
   await p.evaluate(`(() => { window.seen = { top: 0, pending: 0 }; const look = () => { const d = window.sgmo?.(); if (d) { seen.top = Math.max(seen.top, d.me.y); seen.pending = Math.max(seen.pending, d.me.pending); } requestAnimationFrame(look); }; look(); })()`);
   let d = await dbg(p);
-  const end = Date.now() + 75_000;
+  const end = Date.now() + 90_000;
   while (d.phase === 'playing' && Date.now() < end && (whole || d.zone < 2)) {
     const { x, z, y } = d.me;
     if (d.zone === 0 && x > 9) await once('1-run');
     if (d.players[0].climbing && y > 1.2) await once(x < 55 ? '2-climb-ropes' : x < 62 ? '3-climb-net' : '4-climb-last');
     const foes = d.enemies.length > 0;
+    if (d.zone === 3 && x > 112) await once('6-stairs');
+    if (d.players[0].flag > 0) { await once('7-flag'); if (y === 0) await once('8-fireworks'); }
     if (foes) { await once('5-fight'); await hold('KeyJ', Math.sin(d.tick / 14) > 0 ? near! : far!); }
     else {
       const want = x < 25.5 ? 4.5 : x < 31 ? -4.5 : 0;
       const turning = x > 21.5 && x < 31 && Math.abs(want - z) > 1;
       const keys = turning ? [] : [right!];
       if (want - z > 0.5) keys.push(near!); else if (want - z < -0.5) keys.push(far!);
-      if ([13, 18, 35, 94].some((b) => b > x && b - x < 2)) keys.push('Space');
+      if ([13, 18, 35, 94].some((b) => b > x && b - x < 2) || (d.zone === 3 && x > 113)) keys.push('Space');
       await hold(...keys);
     }
     await sleep(30);
@@ -76,13 +78,16 @@ async function train(mode: 'side' | 'shoulder', whole: boolean): Promise<void> {
     check(d.phase === 'victory', `${mode}: wins the fight (${d.phase})`);
     await p.getByTestId('training-time').waitFor({ timeout: 5000 });
     console.log(`info  ${(await p.getByTestId('training-time').innerText()).replace(/\s+/g, ' ')}`);
-    await shot('6-result');
+    check(d.players[0].flag >= 2000, `${mode}: takes the flag high up (${d.players[0].flag} points)`);
+    check(await p.getByTestId('prize-0').count() === 1, `${mode}: the result shows the medal`);
+    await sleep(700);
+    await shot('9-result');
     await p.evaluate(() => { (window as any).sgmo = undefined; }); // the page stops measuring: there is no match to read any more
     await p.getByText('Menú principal').click();
     await p.getByTestId('menu-solo').click();
     const step = () => p.getByTestId('wizard').getAttribute('data-step');
     check(await step() === 'mission', `${mode}: the next game starts at the mission step`);
-    await shot('7-next-game');
+    await shot('10-next-game');
     await p.getByTestId('wizard-back').click();
     await p.getByTestId('wizard-back').click();
     check(await step() === 'character', `${mode}: going back still lets the player change character`);

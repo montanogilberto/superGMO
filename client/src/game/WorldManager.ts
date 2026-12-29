@@ -2,6 +2,7 @@ import { BoxGeometry, DoubleSide, Group, Mesh, MeshBasicMaterial, PlaneGeometry,
 import { worldIndex, type Fx, type Hazard, type Level, type WorldId } from '@sgmo/shared';
 import { loadSky } from './bakedSky';
 import { ContactSpots } from './contact';
+import { buildFlagpole, type Flagpole } from './flagpole';
 import type { Graphics } from './graphics';
 import { HazardView } from './hazardView';
 import { buildLighting, type Lighting } from './lighting';
@@ -37,6 +38,7 @@ export class WorldManager {
   private readonly kit: SceneKit;
   private readonly hazards: HazardView;
   private readonly strikes: Strikes;
+  private readonly flag: Flagpole;
   private readonly weather: ((time: number, x: number) => void) | null;
   private readonly gate = new Group();
   private readonly energy = new MeshBasicMaterial({ color: 0xff5533, transparent: true, opacity: 0.28, side: DoubleSide, depthWrite: false });
@@ -56,7 +58,9 @@ export class WorldManager {
     this.surfaces = new Surfaces(g.textureSize, Math.min(8, renderer.capabilities.getMaxAnisotropy()));
     // Another seed per level: the same world, not the same trees.
     this.kit = new SceneKit(scene, level, g, this.surfaces, 20261 + worldIndex(world) * 100 + Number(level.id.split('-')[1] ?? 0), bothSides);
-    this.kit.boxes(module.build(this.kit));
+    const styles = module.build(this.kit);
+    this.kit.boxes(styles);
+    this.flag = buildFlagpole(this.kit, styles.ruin);
     this.surfaces.contactMap.value = this.kit.contact.texture();
     this.hazards = new HazardView(scene, level, module.hazards, events.pulse);
     this.strikes = new Strikes(scene, module.strike, events.land);
@@ -93,11 +97,12 @@ export class WorldManager {
     this.spots.strength = g.contact.on ? g.contact.intensity * (g.shadowMap > 0 && g.shadows.on ? 0.75 : 0.9) : 0;
   }
 
-  /** `tick` is the server's clock, so hazards look the same on both screens. `dt` is 0 while the match is paused. */
-  update(tick: number, time: number, dt: number, x: number): void {
+  /** `tick` is the server's clock, so hazards look the same on both screens. `dt` is 0 while the match is paused. `flagTaken`: someone has the flag. */
+  update(tick: number, time: number, dt: number, x: number, flagTaken = false): void {
     this.lighting.follow(x);
     this.hazards.update(tick, time);
     this.strikes.update(dt);
+    this.flag.update(time, dt, flagTaken);
     this.weather?.(time, x);
     for (const move of this.kit.moving) move(time);
     this.energy.opacity = 0.2 + Math.sin(time * 5) * 0.08;

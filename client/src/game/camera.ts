@@ -10,7 +10,7 @@ export class CameraRig {
   private readonly cam: PerspectiveCamera;
   constructor(cam: PerspectiveCamera) { this.cam = cam; }
 
-  update(targets: { x: number; z: number }[], boss: { x: number } | null, levelLength: number, dt: number, shake: number): void {
+  update(targets: { x: number; z: number }[], boss: { x: number } | null, levelLength: number, dt: number, shake: number, minDistance: number = CAMERA.minDistance): void {
     if (targets.length > 0) {
       const xs = targets.map((t) => t.x);
       let lo = Math.min(...xs);
@@ -27,7 +27,7 @@ export class CameraRig {
       const ahead = boss ? 0 : targets.length === 1 ? 2.5 : 1;
       const cx = Math.min(levelLength - CAMERA.edgePadding, Math.max(CAMERA.edgePadding, (lo + hi) / 2 + ahead));
       const half = Math.max(hi - cx, cx - lo) + CAMERA.margin;
-      const want = Math.min(max, Math.max(CAMERA.minDistance, half / tan));
+      const want = Math.min(max, Math.max(minDistance, half / tan));
       const cz = targets.reduce((a, t) => a + t.z, 0) / targets.length;
       const k = this.ready ? 1 - Math.exp(-CAMERA.smoothing * dt) : 1;
       this.ready = true;

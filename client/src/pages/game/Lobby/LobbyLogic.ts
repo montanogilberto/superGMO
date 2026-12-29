@@ -51,7 +51,7 @@ export function useLobby() {
 
   return {
     t, players, me, mate: players.find((p) => !p.me), invite, qr, connection,
-    loading: !me, mode: view?.mode ?? 'side', training: view?.training === true, mission, choosing, worldText,
+    loading: !me, mode: view?.mode ?? 'side', training: view?.training === true, map: view?.map === true, mission, choosing, worldText,
     /** The host may take a teammate further than that player has reached. */
     lockedForMe: mission !== null && !me?.host && !levelUnlocked(progress, mission),
     openWorlds: () => setChoosing(true), closeWorlds: () => setChoosing(false),

@@ -1,7 +1,7 @@
 import { CloseCode, Room, ServerError, type Client } from '@colyseus/core';
 import {
-  BOOTCAMP, CLOSE, GameState, LevelManager, MAX_PLAYERS, PlayerState, TICK_RATE, DT, applyVictory, characterOf, emptyProgress, loadoutOf, perksOf,
-  type Fx, type GameMode, type InviteMessage, type Level, type Mission, type Phase, type Progress, type ProgressMessage,
+  BOOTCAMP, CLOSE, GameState, LEVELS_PER_WORLD, LevelManager, MAX_PLAYERS, PlayerState, TICK_RATE, DT, applyVictory, characterOf, clearedIn, emptyProgress, loadoutOf, perksOf,
+  type Fx, type GameMode, type InviteMessage, type Level, type Mission, type Phase, type PlaceId, type Progress, type ProgressMessage,
 } from '@sgmo/shared';
 import type { GameEnv } from '../env.ts';
 import type { Account } from '../identity.ts';
@@ -9,6 +9,7 @@ import type { InviteService } from '../InviteService.ts';
 import type { ProgressVault } from '../ProgressVault.ts';
 import type { RoomQuota } from '../RoomQuota.ts';
 import { GameSim } from '../sim/GameSim.ts';
+import { MapWalk } from '../sim/MapWalk.ts';
 import { StoryDirector } from '../StoryDirector.ts';
 import { voiceServers, voiceSignalOf, voiceStateOf } from '../voice.ts';
 
@@ -18,7 +19,7 @@ const MAX_CATCHUP_TICKS = 5;
 
 export interface RoomDeps { env: GameEnv; invites: InviteService; quota: RoomQuota; vault: ProgressVault }
 /** Seat options are always written by app.ts, never by the browser: the public join routes are closed. */
-interface CreateOptions { solo?: boolean; mode?: GameMode; training?: boolean; mission?: Mission | null; progress?: Progress }
+interface CreateOptions { solo?: boolean; mode?: GameMode; training?: boolean; /** Begin on the world map, beside the training camp. */ map?: boolean; mission?: Mission | null; progress?: Progress }
 interface JoinOptions { grant?: string; name?: string; character?: unknown; loadout?: unknown; account?: Account | null; progress?: Progress }
 
 export function cleanName(raw: unknown, fallback: string): string {
@@ -39,8 +40,11 @@ export class CoopRoom extends Room<{ state: GameState }> {
 
   private readonly deps = CoopRoom.deps;
   private sim!: GameSim;
+  private walk!: MapWalk;
   private campaign!: LevelManager;
   private story!: StoryDirector;
+  /** Matches started from the lobby begin on the world map. */
+  private startsOnMap = false;
   private fx: Fx[] = [];
   /** Code of the invitation the host is showing. */
   private openInvite: string | null = null;
@@ -59,16 +63,18 @@ export class CoopRoom extends Room<{ state: GameState }> {
     void this.setPrivate(true);
     this.state.solo = options.solo === true;
     if (options.mode) this.state.mode = options.mode;
-    this.state.training = options.training === true;
+    this.startsOnMap = this.state.map = options.map === true;
+    this.state.training = options.training === true || this.startsOnMap;
     if (this.state.solo) this.maxClients = 1;
     const leader = options.progress ?? emptyProgress();
     this.campaign = new LevelManager(leader);
     if (options.mission) this.campaign.select(options.mission, leader);
     this.sim = new GameSim(this.state, this.level, (fx) => this.fx.push(fx));
+    this.walk = new MapWalk(this.state);
     this.story = new StoryDirector(this.state, this.deps.env.story);
     this.showMission();
 
-    this.onMessage('in', (client, raw) => { if (this.state.phase === 'playing') this.sim.pushInput(client.sessionId, raw); });
+    this.onMessage('in', (client, raw) => { if (this.state.phase === 'playing') (this.state.map ? this.walk : this.sim).pushInput(client.sessionId, raw); });
     this.onMessage('ready', (client, value) => {
       const p = this.player(client);
       if (p && this.state.phase === 'lobby') p.ready = value === true;
@@ -83,6 +89,7 @@ export class CoopRoom extends Room<{ state: GameState }> {
     });
     this.onMessage('start', (client) => { if (this.isHost(client)) this.startMatch(); });
     this.onMessage('rematch', () => this.playAgain());
+    this.onMessage('map', () => { if (this.matchOver()) this.openMap(); });
     this.onMessage('mission', (client, raw) => {
       if (!this.isHost(client) || this.state.training || this.state.phase !== 'lobby' || !this.campaign.select(raw, this.progressOf(client.sessionId))) return;
       this.showMission();
@@ -219,14 +226,21 @@ export class CoopRoom extends Room<{ state: GameState }> {
   private step(): void {
     const s = this.state;
     s.tick += 1;
-    if (s.phase === 'playing') {
+    if (s.phase === 'playing' && s.map) {
+      const place = this.walk.tick();
+      if (place) this.enter(place);
+    } else if (s.phase === 'playing') {
       const fighting = s.zoneActive;
+      const { cleared } = this.sim;
       this.sim.tick();
       if (s.phase !== ('playing' as string)) this.sim.clearInputs();
       if (s.phase === ('victory' as string)) {
         this.giveRewards();
-        this.story.closing(this.mission, this.level.id);
+        this.story.closing(this.mission);
         this.proceed();
+      } else if (!cleared && this.sim.cleared) {
+        this.story.cleared(this.level.id);
+        if (this.story.pending) this.proceed();
       } else if (!fighting && s.zoneActive && s.phase === 'playing') {
         this.story.zone(this.mission, this.level.id, this.level.zones[s.zone]!.id);
         if (this.story.pending) this.proceed();
@@ -258,7 +272,7 @@ export class CoopRoom extends Room<{ state: GameState }> {
 
   private setPhase(phase: Phase): void {
     this.state.phase = phase;
-    if (phase !== 'playing') this.sim.clearInputs();
+    if (phase !== 'playing') { this.sim.clearInputs(); this.walk.clearInputs(); }
     if (phase === 'loading') this.state.countdown = this.deps.env.loadSeconds;
     if (phase === 'resuming') this.state.countdown = this.deps.env.resumeSeconds;
     if (phase === 'lobby') this.lobbySinceTick = this.state.tick;
@@ -267,8 +281,10 @@ export class CoopRoom extends Room<{ state: GameState }> {
   /** After loading, a scene or a pause: tells what is left of the story, then plays or shows the result. */
   private proceed(): void {
     if (this.story.pending) { this.story.begin(); this.setPhase('story'); return; }
-    this.setPhase(this.sim.won ? 'victory' : 'playing');
+    this.setPhase(!this.state.map && this.sim.won ? 'victory' : 'playing');
   }
+
+  private matchOver(): boolean { return this.state.phase === 'gameover' || this.state.phase === 'victory'; }
 
   private inMatch(): boolean {
     return ['loading', 'story', 'playing', 'suspended', 'resuming'].includes(this.state.phase);
@@ -285,8 +301,29 @@ export class CoopRoom extends Room<{ state: GameState }> {
     this.beginMatch();
   }
 
+  private openMap(): void {
+    this.state.map = true;
+    this.story.reset();
+    this.walk.start();
+    this.proceed();
+  }
+
+  /** From the map into a place. In the jungle, the host's next level there, or its last one once all are won. */
+  private enter(place: PlaceId): void {
+    this.state.map = false;
+    this.state.training = place === 'bootcamp';
+    if (place === 'jungle') {
+      const host = [...this.state.players].find(([, p]) => p.host)?.[0];
+      const leader = host === undefined ? emptyProgress() : this.progressOf(host);
+      this.campaign.select({ world: 'jungle', level: Math.min(LEVELS_PER_WORLD, clearedIn(leader, 'jungle') + 1) }, leader);
+      this.showMission();
+    }
+    this.beginMatch();
+  }
+
   /** Same world, same level for everyone. Nothing moves until every screen shows it. */
   private beginMatch(): void {
+    if (this.state.map) { this.openMap(); return; }
     this.sim.level = this.level;
     // Training is a race against the clock: everyone runs it with the same equipment.
     this.sim.start(this.deps.env.startZone, this.state.training ? undefined : new Map([...this.progress].map(([key, p]) => [key, perksOf(p)])));
@@ -323,11 +360,12 @@ export class CoopRoom extends Room<{ state: GameState }> {
   }
 
   private playAgain(): void {
-    if (this.state.phase !== 'gameover' && this.state.phase !== 'victory') return;
+    if (!this.matchOver()) return;
     if (this.state.solo) { this.beginMatch(); return; }
     this.state.players.forEach((p) => { p.ready = false; });
     this.state.enemies.clear();
     this.state.pickups.clear();
+    if (this.startsOnMap) this.state.map = this.state.training = true;
     this.setPhase('lobby');
     if (this.canInvite()) this.issueInvite();
   }
@@ -343,6 +381,7 @@ export class CoopRoom extends Room<{ state: GameState }> {
     this.progress.delete(key);
     this.loading.delete(key);
     this.sim.removePlayer(key);
+    this.walk.removePlayer(key);
   }
 
   private canInvite(): boolean {

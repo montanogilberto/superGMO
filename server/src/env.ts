@@ -34,7 +34,7 @@ export interface GameEnv {
   ticketPublicKey: string | null;
   /** Signs campaign progress. null = a new one on every start, which discards everybody's progress. */
   progressSecret: string | null;
-  /** Testing aid: index of the zone where matches begin (past the last one = the last one). */
+  /** Testing aid: index of the zone where matches begin (past the last one = the last one). Infinity = the flag. */
   startZone: number;
   /** Show the videos between stages and the cutscenes. Off: straight to the action. */
   story: boolean;
@@ -83,7 +83,7 @@ export function loadEnv(): GameEnv {
     voiceTurnSecret,
     progressSecret,
     story: process.env.STORY !== 'off',
-    startZone: Math.floor(num('DEBUG_START_ZONE', 0)),
+    startZone: process.env.DEBUG_START_ZONE === 'flag' ? Infinity : Math.floor(num('DEBUG_START_ZONE', 0)),
     allowGuests,
   };
 }

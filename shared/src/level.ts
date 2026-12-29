@@ -8,7 +8,7 @@ export interface Mission { world: WorldId; level: number }
 export interface Area { x: number; z: number; w: number; d: number }
 
 /** Solid box standing on the ground, `h` high. `look` is a shape; each world dresses it in its own way. */
-export interface Box extends Area { h: number; look: 'crate' | 'ruin' | 'log' | 'ropes' | 'net';
+export interface Box extends Area { h: number; look: 'crate' | 'ruin' | 'log' | 'ropes' | 'net' | 'step';
   /** Players go up its sides by pushing against them. Too high to jump. */
   climb?: boolean }
 
@@ -43,6 +43,8 @@ export interface Level {
   length: number;
   halfWidth: number;
   spawnX: number;
+  /** The flagpole, in the middle of the path. */
+  flagX: number;
   /** Multiplies the pull downwards: below 1, jumps are higher and longer. */
   gravity: number;
   /** Multiplies enemy health; damage grows more slowly. */

@@ -29,6 +29,10 @@ TypeScript marca como error cualquier paso que falte, salvo la imagen.
 
 Cada zona es un texto: `'marine x2 crab | gull x3'` son dos oleadas. Si aparece el objetivo del mundo, la zona termina al destruirlo; si aparece el jefe, es la última.
 
+### Bandera
+
+Todos los niveles terminan igual, sin escribir nada en el mundo: al despejar la última zona se abre el camino a una escalera y un asta (`shared/src/finale.ts`, con la piedra de cada mundo: su estilo `ruin`). Entre más alto se toma, mejor premio: de 500 a 5,000 puntos, medalla y hasta 50 de experiencia (`FLAG` en `shared/src/config.ts`). En pareja, cada quien toma la suya; desde la primera, el otro tiene 20 s. El video de cierre se ve al caer el jefe; el final de cada mundo, después de la bandera. `DEBUG_START_ZONE=flag` empieza ahí.
+
 ## Progreso
 
 - Ganar un nivel abre el siguiente. Ganar el quinto completa el mundo, abre el que sigue y da un premio permanente.

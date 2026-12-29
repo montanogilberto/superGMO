@@ -52,16 +52,16 @@ export function perksOf(p: Progress): Perks {
   return sum;
 }
 
-export interface Performance { kills: number; livesLost: number }
+export interface Performance { kills: number; livesLost: number; /** Points won at the flagpole: a hundredth of them is experience. */ flag?: number }
 /** What one player takes home from a victory. */
 export interface Reward { xp: number; firstClear: boolean; /** Set when this victory completed the world. */ worldReward: Partial<Perks> | null }
 
 /** Each player is rewarded for their own play. A level that was still locked for them gives experience, not progress. */
-export function applyVictory(p: Progress, mission: Mission, { kills, livesLost }: Performance): { progress: Progress; reward: Reward } {
+export function applyVictory(p: Progress, mission: Mission, { kills, livesLost, flag = 0 }: Performance): { progress: Progress; reward: Reward } {
   const index = worldIndex(mission.world);
   const firstClear = levelUnlocked(p, mission) && mission.level === clearedIn(p, mission.world) + 1;
   const base = 60 + index * 25 + mission.level * 15 + (mission.level === LEVELS_PER_WORLD ? 100 : 0);
-  const xp = (firstClear ? 2 : 1) * base + kills * 5 + (livesLost === 0 ? 50 : 0);
+  const xp = (firstClear ? 2 : 1) * base + kills * 5 + (livesLost === 0 ? 50 : 0) + Math.round(flag / 100);
   const progress: Progress = { cleared: { ...p.cleared, ...(firstClear ? { [mission.world]: mission.level } : {}) }, xp: p.xp + xp };
   const completed = firstClear && mission.level === LEVELS_PER_WORLD;
   return { progress, reward: { xp, firstClear, worldReward: completed ? WORLDS[index]!.reward : null } };

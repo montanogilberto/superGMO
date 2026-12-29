@@ -52,6 +52,8 @@ export const SCORE = {
 export const CAMERA = {
   fov: 45,
   minDistance: 13,
+  /** Near the flagpole, so its top fits. */
+  flagDistance: 20,
   maxDistance: 27,
   /** World units kept free on each side of the outermost player. */
   margin: 5,
@@ -162,6 +164,24 @@ export function weaponFor(mode: GameMode, id: WeaponId) {
 
 /** What a player fires with: on a T-Rex, its cannons. */
 export const heldWeapon = (p: { riding: boolean; weapon: string }): WeaponId => p.riding ? 'cannon' : p.weapon as WeaponId;
+
+/** The flagpole at the end of every level. Reached once every zone is cleared; grabbing it ends the match. */
+export const FLAG = {
+  pole: 7,
+  /** How close along the path. Anywhere across it counts, so nobody can miss the pole: they swing to it at `swing`. */
+  reach: 0.7, swing: 14,
+  /** Nobody walks past the pole further than this. */
+  beyond: 0.5,
+  /** Highest point for the feet of whoever holds it, and how fast they slide down. */
+  top: 5.2, slide: 4,
+  /** Seconds of celebration once everyone is down, and the longest wait for a teammate after the first grab. */
+  celebrate: 2.5, wait: 20,
+  /** Prize by the height of the feet at the grab, best first. */
+  prizes: [{ from: 4.4, points: 5000 }, { from: 3, points: 3000 }, { from: 1.5, points: 2000 }, { from: 0.5, points: 1000 }, { from: 0, points: 500 }],
+} as const;
+export type Medal = 'gold' | 'silver' | 'bronze';
+export const flagPrize = (height: number): number => (FLAG.prizes.find((p) => height >= p.from) ?? FLAG.prizes.at(-1)!).points;
+export const medalOf = (points: number): Medal => points >= 5000 ? 'gold' : points >= 2000 ? 'silver' : 'bronze';
 
 /** Key of ENEMIES (see worlds/). */
 export type EnemyKind = string;

@@ -11,7 +11,7 @@ import { wornBox, type GroundSpec, type Surfaces } from './surfaces';
 export interface Item { p: Vector3; s: Vector3; ry?: number; q?: Quaternion; tint?: number | Color }
 type Add = (geo: BufferGeometry, m: Material, x: number, y: number, z: number) => Mesh;
 /** How a world dresses each solid shape. What is drawn must fill the same volume players collide with. */
-export type BoxStyles = Record<Exclude<Box['look'], 'ropes' | 'net'>, (b: Box, add: Add) => void>;
+export type BoxStyles = Record<Exclude<Box['look'], 'ropes' | 'net' | 'step'>, (b: Box, add: Add) => void>;
 
 const UP = new Vector3(0, 1, 0);
 
@@ -184,7 +184,7 @@ export class SceneKit {
       this.contact.add(b.x, b.z, b.w / 2 - 0.05, b.d / 2 - 0.05, false, 0.45 + b.h * 0.35, 0.85);
       const g = new Group();
       g.position.set(b.x, 0, b.z);
-      const style = b.look === 'ropes' || b.look === 'net' ? walls!.style : styles[b.look];
+      const style = b.look === 'ropes' || b.look === 'net' ? walls!.style : styles[b.look === 'step' ? 'ruin' : b.look];
       style(b, (geo, m, x, y, z) => { const o = new Mesh(geo, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; g.add(o); return o; });
       this.scene.add(g);
     }

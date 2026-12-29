@@ -21,7 +21,7 @@ let openingPending = openedOnMenu && !isScripted();
 /** What is decided before a match, one screen each. */
 export const WIZARD_STEPS = ['character', 'weapon', 'mission'] as const;
 type Players = 'solo' | 'online';
-export type Goal = 'campaign' | 'bootcamp';
+export type Goal = 'campaign' | 'map' | 'bootcamp';
 
 export function useMenu() {
   const t = useT();
@@ -55,7 +55,7 @@ export function useMenu() {
     if (busy || restoring || !wizard) return;
     if (picksLevel) { updateSettings({ character, equipped: true }); router.push('/worlds'); return; }
     setBusy(wizard.players);
-    try { await session.join(await createRoom({ name: settings.get().name, solo: wizard.players === 'solo', mode, character, loadout, training: goal === 'bootcamp' })); updateSettings({ character, equipped: true }); } catch (e) { notify.error(e); } finally { setBusy(null); }
+    try { await session.join(await createRoom({ name: settings.get().name, solo: wizard.players === 'solo', mode, character, loadout, training: goal === 'bootcamp', map: goal === 'map' })); updateSettings({ character, equipped: true }); } catch (e) { notify.error(e); } finally { setBusy(null); }
   };
   return {
     t, opening, closeOpening, openingFailed: () => { closeOpening(); notify.say('openingFailed', 'danger'); }, watchOpening: () => setOpening('replay'), busy, restoring, mode, setMode: (m: GameMode) => gameMode.set(m), goal, setGoal, picksLevel, character, setCharacter: (c: CharacterId) => updateSettings({ character: c }), loadout, setLoadout: (w: LoadoutId) => updateSettings({ loadout: w }),

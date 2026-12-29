@@ -1,4 +1,5 @@
 Voces de los videos de cada etapa, un archivo por frase: `<video>-<número>.wav`. El texto de cada frase está en `../scenes.ts`, en el mismo orden.
+Las de la cinemática inicial (`opening-1` a `opening-12` y `cinematic-1` a `cinematic-6`) están en `../cinematic.ts`; para cambiarlas se usa `art/cinematic_edit.py`, no `make:videos`.
 
 ## Usar una voz grabada
 

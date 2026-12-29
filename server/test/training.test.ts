@@ -27,7 +27,7 @@ function trainee(p: P, state: GameState): Partial<PlayerInput> {
   if (foe) return { fire: true, aim: Math.atan2(foe.z - p.z, foe.x - p.x), mz: Math.sin(state.tick / 14) };
   const want = p.x < 25.5 ? 4.5 : p.x < 31 ? -4.5 : p.slot * 2 - 1;
   const turning = p.x > 21.5 && p.x < 31 && Math.abs(want - p.z) > 1;
-  const log = BOOTCAMP.boxes.some((b) => b.look === 'log' && b.x > p.x && b.x - p.x < 1.8);
+  const log = BOOTCAMP.boxes.some((b) => (b.look === 'log' || b.look === 'step') && b.h > p.y && b.x > p.x && b.x - p.x < 1.8);
   return { mx: turning ? 0 : 1, mz: Math.max(-1, Math.min(1, want - p.z)), jump: log };
 }
 

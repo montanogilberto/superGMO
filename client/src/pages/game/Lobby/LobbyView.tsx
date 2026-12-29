@@ -84,7 +84,7 @@ export function LobbyView() {
               <BusyButton fill="clear" color="light" icon={arrowBack} busy={vm.leaving} onClick={vm.exit} testId="back">{t('back')}</BusyButton>
               <h1>{t('lobby')}</h1>
             </header>
-            {vm.training && <p className="muted hint" data-testid="lobby-level">{t('mission')}: {t('level_bootcamp')}</p>}
+            {vm.training && <p className="muted hint" data-testid="lobby-level">{t('mission')}: {t(vm.map ? 'worldMap' : 'level_bootcamp')}</p>}
             {vm.mode === 'shoulder' && <p className="muted hint" data-testid="lobby-mode">{t('mode')}: {t('mode_shoulder')}</p>}
             <div className="seats"><Seat vm={vm} slot={0} /><Seat vm={vm} slot={1} /><MissionCard vm={vm} /></div>
             {me.host && vm.players.length < 2 && <Invitation vm={vm} />}

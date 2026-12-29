@@ -1,9 +1,10 @@
+import { withFlag } from './finale.ts';
 import type { Level } from './level.ts';
 import { findLevel } from './worlds/index.ts';
 
 const ACROSS = 14;
 /** Army training: run over the hurdles, climb the walls, then fight. */
-export const BOOTCAMP: Level = {
+export const BOOTCAMP: Level = withFlag({
   id: 'bootcamp',
   gravity: 1,
   threat: 1,
@@ -38,7 +39,7 @@ export const BOOTCAMP: Level = {
       pickups: [{ kind: 'health', x: 78, z: 4 }],
     },
   ],
-};
+});
 
 /** What a room is playing: training, which is not part of the campaign, or a level of it. */
 export const playedLevel = (s: { training: boolean; world: string; level: number }): Level | null => (s.training ? BOOTCAMP : findLevel(s.world, s.level));

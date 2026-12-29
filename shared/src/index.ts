@@ -10,3 +10,5 @@ export * from './state.ts';
 export * from './worlds/index.ts';
 export * from './story/index.ts';
 export * from './training.ts';
+export * from './finale.ts';
+export * from './worldMap.ts';

@@ -1,6 +1,6 @@
 import { IonButton, IonContent, IonIcon, IonPage, IonSpinner } from '@ionic/react';
-import { exitOutline, heart } from 'ionicons/icons';
-import { LEVELS_PER_WORLD, PLAYER, WORLDS, isVideo, rankOf, worldIndex } from '@sgmo/shared';
+import { exitOutline, heart, mapOutline, medal } from 'ionicons/icons';
+import { LEVELS_PER_WORLD, PLAYER, WORLDS, isVideo, medalOf, rankOf, worldIndex } from '@sgmo/shared';
 import { BusyButton } from '../../../components/BusyButton';
 import { ConnectionBadge } from '../../../components/ConnectionBadge';
 import { FullscreenButton } from '../../../components/FullscreenButton';
@@ -13,6 +13,7 @@ import { PerkList } from '../../../components/PerkList';
 import type { StringKey } from '../../../i18n/strings';
 import type { PlayerView } from '../../../net/view';
 import { clockText } from '../../../utils/trainingRecord';
+import { MapHud } from './MapHud';
 import { usePlay, type PlayVM } from './PlayLogic';
 import { TouchControls } from './TouchControls';
 
@@ -57,6 +58,7 @@ function Notice({ vm }: { vm: PlayVM }) {
   if (view.phase === 'victory' || view.phase === 'gameover') return mate?.connection === 'DISCONNECTED' ? <p className="notice quiet">{t('peerLeft')}</p> : null;
   if (me?.status === 'downed') return <p className="notice">{t('downed')} <b>{me.timer} s</b></p>;
   if (me?.status === 'respawning') return <p className="notice">{t('respawning')} <b>{me.timer} s</b></p>;
+  if (me && me.flag > 0 && mate && mate.connection !== 'DISCONNECTED' && mate.status !== 'out' && mate.flag === 0) return <p className="notice quiet" data-testid="flag-wait">{t('flagWait')}</p>;
   if (me?.status === 'out') return <p className="notice">{t('out')}</p>;
   if (mate?.connection === 'DISCONNECTED') return <p className="notice quiet">{t('peerLeft')}</p>;
   if (mate?.status === 'downed') return <p className="notice">{t('rescue')} <b>{mate.timer} s</b></p>;
@@ -89,13 +91,14 @@ function Result({ vm }: { vm: PlayVM }) {
         {vm.text && <p className="muted">{vm.text.name} {view.level}: {vm.text.levels[view.level - 1]}</p>}
         {vm.best !== null && <p className="final num" data-testid="training-time">{clockText(view.seconds, true)} <small>{t('bestToday')}: {clockText(vm.best, true)}</small></p>}
         <p className="final num">{view.score.toLocaleString('es-MX')} <small>{t('score')}</small></p>
-        <ul>{view.players.map((p) => <li key={p.slot} className={`name-${p.slot}`}><span>{p.name}</span><b>{p.kills} {t('kills')}</b></li>)}</ul>
+        <ul>{view.players.map((p) => <li key={p.slot} className={`name-${p.slot}`}><span>{p.name}</span><b>{p.kills} {t('kills')}</b>{p.flag > 0 && <p className={`prize prize-${medalOf(p.flag)}`} data-testid={`prize-${p.slot}`}><IonIcon icon={medal} aria-hidden="true" />{t(`medal_${medalOf(p.flag)}`)} <b className="num">+{p.flag.toLocaleString('es-MX')}</b></p>}</li>)}</ul>
         {won && !vm.training && view.level === LEVELS_PER_WORLD && <p className="core" data-testid="core">{t('coreRecovered')}: <b>{worldIndex(view.world) + 1} {t('of')} {WORLDS.length}</b></p>}
         {won && !vm.training && <RewardCard vm={vm} />}
         {won && vm.lastLevel && <p className="hint">{t('campaignDone')}</p>}
         {won && following && <BusyButton expand="block" size="large" busy={vm.asked === 'next'} disabled={busy} onClick={vm.next} testId="next-level">{t('nextLevel')}: {vm.worldText(following.world).name} {following.level}</BusyButton>}
         {won && !view.solo && !me?.host && !vm.training && !vm.lastLevel && <p className="hint muted">{t('waitHostNext')}</p>}
         <BusyButton expand="block" size={won && following ? 'default' : 'large'} fill={won && following ? 'outline' : 'solid'} busy={vm.asked === 'again'} disabled={busy} onClick={vm.again} testId="again">{view.solo ? t('again') : t('toLobby')}</BusyButton>
+        <BusyButton expand="block" color="light" icon={mapOutline} busy={vm.asked === 'map'} disabled={busy} onClick={vm.toMap} testId="to-map">{t('worldMap')}</BusyButton>
         <BusyButton expand="block" fill="outline" busy={vm.leaving} disabled={busy} onClick={vm.leave}>{t('toMenu')}</BusyButton>
       </div>
     </div>
@@ -103,9 +106,10 @@ function Result({ vm }: { vm: PlayVM }) {
 }
 
 /** What to do now, in the words of this world. */
-function objective({ t, view, text, training }: PlayVM): string {
+function objective({ t, view, text, training, me }: PlayVM): string {
   if (!view) return '';
   if (view.phase === 'victory') return t('victory');
+  if (view.zone >= view.zones) return t(me && me.flag > 0 ? 'flagTaken' : 'takeFlag');
   if (!view.zoneActive || !view.zoneId) return t(training ? 'advance_bootcamp' : 'advance');
   if (text && view.zoneId === 'boss') return text.bossGoal;
   return text && view.zoneId === 'generator' ? text.objective : t(`zone_${view.zoneId}` as StringKey);
@@ -124,11 +128,11 @@ export function PlayView() {
     <IonPage>
       <IonContent scrollY={false} className="play">
         <div className="stage" ref={vm.stage} />
-        {!view ? <Loader text={t('reconnectingGame')} /> : !vm.loaded && !vm.failed && <div className="level-loader"><Loader text={vm.text ? `${vm.text.name} ${view.level}: ${vm.text.levels[view.level - 1]}` : t('level_bootcamp')} />{vm.text && <p>{vm.text.tip}</p>}</div>}
+        {!view ? <Loader text={t('reconnectingGame')} /> : !vm.loaded && !vm.failed && <div className="level-loader"><Loader text={vm.text ? `${vm.text.name} ${view.level}: ${vm.text.levels[view.level - 1]}` : t(view.map ? 'worldMap' : 'level_bootcamp')} />{vm.text && <p>{vm.text.tip}</p>}</div>}
         {vm.failed && <p className="notice big">{t('noWebgl')}</p>}
         {view && (
           <div className="hud">
-            <header>
+            {view.map ? <MapHud vm={vm} /> : <><header>
               {view.players.map((p) => <PlayerCard key={p.slot} p={p} vm={vm} />)}
               <div className="mission">
                 <p className="score num" data-testid="score">{view.score.toLocaleString('es-MX')}</p>
@@ -142,7 +146,7 @@ export function PlayView() {
             {/* Before the other buttons: its zones must not cover them. */}
             <TouchControls vm={vm} />
             <Aim vm={vm} />
-            <Radio view={view} />
+            <Radio view={view} /></>}
             <Notice vm={vm} />
             <IonButton className={vm.view?.players[0]?.mountHp != null ? 'exit exit-low' : 'exit'} fill="clear" color="light" aria-label={t('leave')} onClick={vm.askLeave}><IonIcon slot="icon-only" icon={exitOutline} /></IonButton>
             <FullscreenButton className={view.players[1]?.mountHp != null ? 'fullscreen-low' : ''} />

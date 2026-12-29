@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GameState, LEVEL_SCENES, PlayerState, SCENE_GRACE, SCENE_SECONDS, STORY, TICK_RATE, VOICE_SECONDS, WORLDS, closingScenes, isVideo, lineSeconds, openingScenes, storyLine, type TextSceneId } from '@sgmo/shared';
+import { GameState, LEVEL_SCENES, PlayerState, SCENE_GRACE, SCENE_SECONDS, STORY, TICK_RATE, VOICE_SECONDS, WORLDS, closingScenes, isVideo, levelOf, lineSeconds, openingScenes, storyLine, type TextSceneId } from '@sgmo/shared';
 import { StoryDirector } from '../src/StoryDirector.ts';
 import { connect, cut, env, pair, post, progressToken, sleep, until } from './harness.ts';
 
@@ -178,7 +178,7 @@ describe('stage videos', () => {
     await until(() => h.room.state.phase === 'playing');
   });
 
-  it('stops the match for the boss, and tells the ending before the result', async () => {
+  it('stops the match for the boss, and tells the ending before the flag', async () => {
     env.startZone = 3;
     try {
       const { CoopRoom } = await import('../src/rooms/CoopRoom.ts');
@@ -201,6 +201,8 @@ describe('stage videos', () => {
       await until(() => p.room.state.scene === 'jungle-end');
       expect(p.room.state.phase).toBe('story');
       p.room.send('skip');
+      await until(() => p.room.state.phase === 'playing'); // the flag is still to be taken
+      for (const q of room.state.players.values()) Object.assign(q, { x: levelOf({ world: 'jungle', level: 5 }).flagX, z: 0 });
       await until(() => p.room.state.phase === 'victory');
       p.room.send('rematch');
       await until(() => p.room.state.phase === 'playing');

@@ -1,4 +1,5 @@
 import type { PickupKind } from '../config.ts';
+import { withFlag } from '../finale.ts';
 import { inArea } from '../hazards.ts';
 import type { Area, Box, Hazard, Level, Strike, WorldId, Zone } from '../level.ts';
 import type { EnemyDef } from './enemies.ts';
@@ -147,8 +148,9 @@ export function defineWorld(w: WorldSpec): World {
     if (length > 150) fail(`level ${i + 1} is too long`);
     if ((zones.at(-1)!.id === 'boss') !== (i === LEVELS_PER_WORLD - 1)) fail('the boss belongs at the end of the last level, and only there');
     const { strike } = w.hazards;
+    // The flag goes after everything else is laid out: that stretch has no enemies and no hazards.
     return {
-      ...base, id: `${w.id}-${i + 1}`, spawnX: 3, gravity: w.gravity ?? 1, threat: w.threat + i * 0.03, mounts,
+      ...withFlag(base), id: `${w.id}-${i + 1}`, spawnX: 3, gravity: w.gravity ?? 1, threat: w.threat + i * 0.03, mounts,
       hazards: layHazards(rand, w, spec, base, stalls), strike: strike && spec.strikeEvery ? { ...strike, every: spec.strikeEvery } : null,
     };
   });

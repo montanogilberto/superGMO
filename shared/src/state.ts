@@ -58,6 +58,8 @@ export const PlayerState = schema({
   /** 0..1 */
   revive: t.float32().default(0),
   kills: t.uint16().default(0),
+  /** Points won at the flagpole; 0 = has not grabbed it. From then on the server moves this player. */
+  flag: t.uint16().default(0),
   /** Last input applied, for client reconciliation. */
   lastSeq: t.uint32().default(0),
 }, 'PlayerState');
@@ -107,7 +109,7 @@ export const GameState = schema({
   scene: t.string().default(''),
   line: t.uint8().default(0),
   score: t.uint32().default(0),
-  /** Index into level.zones; equals zones.length once the mission is complete. */
+  /** Index into level.zones; equals zones.length once all are cleared and only the flag is left. */
   zone: t.uint8().default(0),
   zoneActive: t.boolean().default(false),
   /** Enemies destroyed / total in the active zone. */
@@ -122,9 +124,11 @@ export const GameState = schema({
   enemies: t.map(EnemyState),
   pickups: t.map(PickupState),
   mounts: t.map(MountState),
-  /** Training instead of the campaign: `world` and `level` do not count. Fixed when the room is created. */
+  /** Training instead of the campaign: `world` and `level` do not count. Only the world map changes it. */
   training: t.boolean().default(false),
   /** Ticks played since the match started; pauses don't count. */
   played: t.uint32().default(0),
+  /** Players are on the world map (worldMap.ts) and not in a level. In the lobby: the match will begin there. */
+  map: t.boolean().default(false),
 }, 'GameState');
 export type GameState = SchemaType<typeof GameState>;
