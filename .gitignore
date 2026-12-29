@@ -6,3 +6,7 @@ dist/
 .DS_Store
 *.log
 e2e/artifacts/
+
+# Python cache and the finished cinematic (too big for git; art/cinematic_edit.py builds it)
+__pycache__/
+art/renders/

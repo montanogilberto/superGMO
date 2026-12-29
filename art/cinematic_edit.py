@@ -29,6 +29,7 @@ ORANGE, BLUE, RED, WHITE = (255, 138, 76), (120, 175, 255), (255, 110, 100), (25
 VIOLET, GREEN = (200, 140, 255), (120, 255, 160)
 NAMES = ['INVASIÓN DE LA SELVA', 'OPERACIÓN COSTA', 'CIUDAD EN LLAMAS', 'EL DESIERTO PERDIDO', 'CÓDIGO CONGELADO',
          'EL CORAZÓN DEL VOLCÁN', 'FÁBRICA DE PESADILLAS', 'ABISMO PROFUNDO', 'EL PLANETA ENEMIGO', 'LA ÚLTIMA BATALLA']
+ROOM = 540  # width for the names of the worlds: the characters stand to the right of it
 # shot, from, to (seconds of the shot), x, align, text, line below, its colour
 CARDS = [
     ('n0', 0.8, 4.6, 130, 'l', 'AÑO 2089', 'ÓRBITA TERRESTRE', BLUE),
@@ -52,13 +53,35 @@ def spaced(draw, x, y, text, font, color, gap, align):
         x += draw.textlength(c, font) + gap
 
 
-def card(x, y, align, text, sub, color, size=104, small=25):
+def wrapped(text, font, gap, room):
+    """The text in as few lines as fit in `room` pixels."""
+    rows = []
+    for word in text.split():
+        longer = f'{rows[-1]} {word}' if rows else word
+        if rows and sum(font.getlength(c) + gap for c in longer) - gap <= room:
+            rows[-1] = longer
+        else:
+            rows.append(word)
+    return rows
+
+
+def card(x, y, align, text, sub, color, size=104, small=30, room=W):
+    """`y` is the top of the last line of the title; the lines before go above it."""
     layer = Image.new('RGBA', (W, H))
     d = ImageDraw.Draw(layer)
-    spaced(d, x, y, text, ImageFont.truetype(BOLD, size), WHITE, size * 0.05, align)
-    spaced(d, x, y + size * 1.0, sub, ImageFont.truetype(SMALL, small), color, small * 0.28, align)
+    font = ImageFont.truetype(BOLD, size)
+    rows = wrapped(text, font, size * 0.05, room)
+    for i, row in enumerate(rows):
+        spaced(d, x, y - (len(rows) - 1 - i) * size * 0.95, row, font, WHITE, size * 0.05, align)
+    spaced(d, x, y + size * 1.0, sub, ImageFont.truetype(SMALL, small), color, small * 0.2, align)
+    # a wide soft darkness, so that it reads over sand, snow or the Earth, and a tight one around the letters
+    left, top, right, bottom = layer.getbbox()
+    dark = Image.new('L', (W, H))
+    ImageDraw.Draw(dark).rectangle((left - 40, top - 20, right + 40, bottom + 25), fill=185)
+    dark = dark.filter(ImageFilter.GaussianBlur(45))
+    tight = layer.getchannel('A').filter(ImageFilter.GaussianBlur(7)).point(lambda v: min(255, int(v * 1.8)))
     shadow = Image.new('RGBA', (W, H))
-    shadow.putalpha(layer.getchannel('A').filter(ImageFilter.GaussianBlur(9)).point(lambda v: min(255, int(v * 1.5))))
+    shadow.putalpha(ImageChops.screen(dark, tight))
     return Image.alpha_composite(shadow, layer)
 
 
@@ -77,7 +100,7 @@ def faded(layer, k):
     return out
 
 
-ready = [(c, card(c[3], 610, *c[4:])) for c in CARDS]
+ready = [(c, card(c[3], 610, *c[4:], room=ROOM if c[0] in WORLDS else W)) for c in CARDS]
 final = card(W / 2, 270, 'm', 'superGMO', 'LA ÚLTIMA RESISTENCIA', ORANGE, 190, 40)
 lines = json.loads(subprocess.run(['npx', 'tsx', 'tools/stage-videos/cinematic.ts', '--lines'], check=True, capture_output=True, text=True).stdout)
 lines = [(l['from'], l['to'], subtitle(l['who'], l['text'])) for l in lines]
