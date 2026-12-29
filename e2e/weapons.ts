@@ -44,7 +44,6 @@ async function solo(mode: 'side' | 'shoulder', character: 'gael' | 'gilbertito')
   await visible(p, 'wizard-back').click();
   check(await visible(p, 'weapon-heavy').locator('input').isChecked(), `${mode}: going back a step keeps the choice`);
   await visible(p, 'wizard-next').click();
-  await visible(p, 'level-jungle').click();
   await visible(p, `mode-${mode}`).click();
   await confirmMatch(p, 'solo');
   await playing(p); await sleep(700);

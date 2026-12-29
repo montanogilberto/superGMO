@@ -94,10 +94,10 @@ try {
     for (const p of [p1, p2]) { await wears(p, 0, 'Gael Soldier'); await wears(p, 1, 'Gilbertito Soldier'); }
     check(true, 'both screens show who plays Gael and who plays Gilbertito');
     await visible(p2, 'ready').click();
-    await visible(p2, 'character-change').click();
-    for (const p of [p1, p2]) await wears(p, 1, 'Gael Soldier');
-    await visible(p2, 'character-change').click();
-    for (const p of [p1, p2]) await wears(p, 1, 'Gilbertito Soldier');
+    for (const name of ['Grom', 'Zul', 'Gael Soldier', 'Gilbertito Soldier']) {
+      await visible(p2, 'character-change').click();
+      for (const p of [p1, p2]) await wears(p, 1, name);
+    }
     await visible(p2, 'ready').click();
     await p1.waitForFunction(() => document.querySelectorAll('[data-ready="true"]').length === 2);
     check(true, 'a character changed in the lobby shows on both screens');
