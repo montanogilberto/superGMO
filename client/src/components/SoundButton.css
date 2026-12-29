@@ -1,0 +1,1 @@
+ion-button.sound-button { position: absolute; z-index: 2; margin: 0; top: calc(14px + var(--ion-safe-area-top, 0px)); left: calc(16px + var(--ion-safe-area-left, 0px)); }

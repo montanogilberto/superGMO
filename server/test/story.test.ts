@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GameState, LEVEL_SCENES, PlayerState, SCENE_GRACE, SCENE_SECONDS, STORY, TICK_RATE, WORLDS, closingScenes, lineSeconds, openingScenes, storyLine, type TextSceneId } from '@sgmo/shared';
+import { GameState, LEVEL_SCENES, PlayerState, SCENE_GRACE, SCENE_SECONDS, STORY, TICK_RATE, VOICE_SECONDS, WORLDS, closingScenes, isVideo, lineSeconds, openingScenes, storyLine, type TextSceneId } from '@sgmo/shared';
 import { StoryDirector } from '../src/StoryDirector.ts';
 import { connect, cut, env, pair, post, progressToken, sleep, until } from './harness.ts';
 
@@ -22,6 +22,12 @@ it('tells every world and all 50 levels, in both languages, with a speaker on ev
     const total = es.lines.reduce((sum, _, i) => sum + lineSeconds(id, i), 0);
     expect(total, `${id} is brief`).toBeLessThan(35);
   }
+});
+
+it('every line of a scene without a video has a voice, and stays until it is said', () => {
+  const lines = Object.entries(STORY.es.scenes).filter(([id]) => !isVideo(id)).flatMap(([id, { lines: all }]) => all.map((_, i) => [id as TextSceneId, i] as const));
+  expect(Object.keys(VOICE_SECONDS).sort()).toEqual(lines.map(([id, i]) => `${id}-${i + 1}`).sort());
+  for (const [id, i] of lines) expect(lineSeconds(id, i), `${id}-${i + 1}`).toBeGreaterThan(VOICE_SECONDS[`${id}-${i + 1}`]!);
 });
 
 it('NÉBULA stays a mystery until the snow world', () => {

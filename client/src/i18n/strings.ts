@@ -44,7 +44,7 @@ const es = {
   worlds: 'Elige un mundo', world: 'Mundo', level: 'Nivel', difficulty: 'Dificultad', completed: 'completado', locked: 'Bloqueado', unlocked: 'Disponible', playLevel: 'Jugar nivel', chooseLevel: 'Elegir nivel', prevWorld: 'Mundo anterior', nextWorld: 'Mundo siguiente',
   boss_locked: 'Jefe sin descubrir', boss_waiting: 'Jefe por vencer', boss_beaten: 'Jefe vencido', unlockHint: 'Completa este mundo para abrirlo:', worldReward: 'Premio del mundo', rank: 'Rango', changeMission: 'Cambiar mundo', lockedForMe: 'Aún no llegas a este nivel: ganarás experiencia, pero no lo contará tu campaña.',
   nextLevel: 'Siguiente nivel', waitHostNext: 'El anfitrión decide si continúan', waitMate: 'Esperando a que cargue tu compañero', waitStart: 'Preparando el nivel', campaignDone: 'Completaste la campaña', firstClear: 'Nivel completado por primera vez', xp: 'experiencia', saveReward: 'Guardando tu recompensa…',
-  skip: 'Saltar escena', coreRecovered: 'Núcleo recuperado',
+  soundOn: 'Activar sonido', skip: 'Saltar escena', coreRecovered: 'Núcleo recuperado',
   who_commander: 'Comandante', who_gael: 'Gael', who_gilbertito: 'Gilbertito', who_nebula: 'NÉBULA', who_unknown: 'Señal desconocida',
   perk_lives: 'vida extra', perk_armor: 'menos daño enemigo', perk_shield: 'menos daño del terreno', perk_ammo: 'más munición', perk_weapon: 'Empiezas con',
 };
@@ -94,7 +94,7 @@ const en: Record<StringKey, string> = {
   worlds: 'Choose a world', world: 'World', level: 'Level', difficulty: 'Difficulty', completed: 'complete', locked: 'Locked', unlocked: 'Available', playLevel: 'Play level', chooseLevel: 'Choose level', prevWorld: 'Previous world', nextWorld: 'Next world',
   boss_locked: 'Boss undiscovered', boss_waiting: 'Boss undefeated', boss_beaten: 'Boss defeated', unlockHint: 'Complete this world to open it:', worldReward: 'World reward', rank: 'Rank', changeMission: 'Change world', lockedForMe: "You haven't reached this level yet: you'll earn experience, but it won't count in your campaign.",
   nextLevel: 'Next level', waitHostNext: 'The host decides whether to continue', waitMate: 'Waiting for your teammate to load', waitStart: 'Getting the level ready', campaignDone: 'You completed the campaign', firstClear: 'Level completed for the first time', xp: 'experience', saveReward: 'Saving your reward…',
-  skip: 'Skip scene', coreRecovered: 'Core recovered',
+  soundOn: 'Turn sound on', skip: 'Skip scene', coreRecovered: 'Core recovered',
   who_commander: 'Commander', who_gael: 'Gael', who_gilbertito: 'Gilbertito', who_nebula: 'NÉBULA', who_unknown: 'Unknown signal',
   perk_lives: 'extra life', perk_armor: 'less enemy damage', perk_shield: 'less terrain damage', perk_ammo: 'more ammo', perk_weapon: 'You start with',
 };
