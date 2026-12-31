@@ -6,6 +6,7 @@ import type { GameEngine, Link } from '../../../game/GameEngine';
 import type { MapEngine } from '../../../game/MapEngine';
 import { useT, useWorldText } from '../../../i18n/useT';
 import { session } from '../../../net/GameSession';
+import { goHome, goingHome } from '../../../utils/home';
 import { campaign } from '../../../utils/progress';
 import { settings } from '../../../utils/settings';
 import { useStore } from '../../../utils/store';
@@ -45,7 +46,8 @@ export function usePlay() {
   const worldText = useWorldText();
   const [failed, setFailed] = useState(false);
   const [bonuses, setBonuses] = useState<Bonus[]>([]);
-  const [leaving, setLeaving] = useState(false);
+  const [leavingToMenu, setLeaving] = useState(false);
+  const leavingHome = useStore(goingHome);
   const [hit, setHit] = useState<HitMark | null>(null);
   /** Third-person mode: the mouse is captured. */
   const [captured, setCaptured] = useState(false);
@@ -156,10 +158,10 @@ export function usePlay() {
     text: world && !training && !map ? worldText(world) : null,
     /** The level that comes next, when this player may start it. */
     following: following && me?.host && levelUnlocked(progress, following) ? following : null,
-    lastLevel: !training && following === null, leaving, press, toggleProne, steer, lookAround, drag, captured, hit, shoulder: view?.mode === 'shoulder',
+    lastLevel: !training && following === null, leavingToMenu, leaving: leavingToMenu || leavingHome, press, toggleProne, steer, lookAround, drag, captured, hit, shoulder: view?.mode === 'shoulder',
     me, mate: view?.players.find((p) => !p.me),
     skip, again: () => ask('again'), next: () => ask('next'), toMap: () => ask('map'), medals: worldMedals(),
-    enter: () => { setAsked('enter'); press('ride', true); press('ride', false); }, leave, askLeave: () => notify.confirm('confirmLeave', leave),
+    enter: () => { setAsked('enter'); press('ride', true); press('ride', false); }, leave, askLeave: () => notify.confirmLeave(leave, () => void goHome()),
   };
 }
 export type PlayVM = ReturnType<typeof usePlay>;

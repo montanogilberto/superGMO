@@ -1,0 +1,2 @@
+/* In the menu, the corner opposite the full screen button. */
+.home-corner { position: absolute; margin: 0; top: calc(8px + var(--ion-safe-area-top, 0px)); left: calc(8px + var(--ion-safe-area-left, 0px)); }

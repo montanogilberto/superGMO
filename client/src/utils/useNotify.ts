@@ -1,5 +1,5 @@
 import { useIonToast } from '@ionic/react';
-import { alertCircle, checkmarkCircle, helpCircle } from 'ionicons/icons';
+import { alertCircle, checkmarkCircle, helpCircle, home } from 'ionicons/icons';
 import { ApiError } from '../api/roomsApi';
 import type { StringKey } from '../i18n/strings';
 import { useT } from '../i18n/useT';
@@ -16,6 +16,10 @@ export function useNotify() {
     say: (key: StringKey, color: 'success' | 'danger' = 'success') => { void present({ message: t(key), color, icon: color === 'success' ? checkmarkCircle : alertCircle, duration: 3500, position: 'top' }); },
     confirm: (key: StringKey, yes: () => void) => {
       void present({ message: t(key), color: 'light', icon: helpCircle, position: 'top', buttons: [{ text: t('no'), role: 'cancel' }, { text: t('yes'), handler: () => { yes(); } }] });
+    },
+    /** Leaving a match: to this game's menu, or to the menu of games. */
+    confirmLeave: (yes: () => void, toHome: () => void) => {
+      void present({ message: t('confirmLeave'), color: 'light', icon: helpCircle, position: 'top', layout: 'stacked', buttons: [{ text: t('no'), role: 'cancel' }, { text: t('home'), icon: home, handler: () => { toHome(); } }, { text: t('yes'), handler: () => { yes(); } }] });
     },
     dismiss,
   };
