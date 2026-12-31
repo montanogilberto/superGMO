@@ -1,3 +1,4 @@
+import { BUFF } from './combat.ts';
 import { DT, GRENADE, MAX_PITCH, MOUNT, MOVE, PLAYER, type MoveRules } from './config.ts';
 import { groundEffect } from './hazards.ts';
 import type { Box, Level } from './level.ts';
@@ -14,7 +15,9 @@ export interface PlayerInput { seq: number; mx: number; mz: number; jump: boolea
 /** Fields the movement step reads and writes. The schema player and the client's prediction both fit. */
 export interface Mover { x: number; y: number; z: number; vy: number; facing: number; crouch: boolean; prone: boolean; grounded: boolean;
   /** On a T-Rex: x, y, z are its feet. Only the server changes it. */
-  riding: boolean; climbing: boolean }
+  riding: boolean; climbing: boolean;
+  /** Seconds left of extra speed. Only the server changes it. */
+  haste: number }
 
 type Stance = Pick<Mover, 'crouch' | 'prone' | 'riding'>;
 export const bodyHeight = (m: Stance): number => m.riding ? MOUNT.height : m.prone ? PLAYER.proneHeight : m.crouch ? PLAYER.crouchHeight : PLAYER.standHeight;
@@ -110,7 +113,8 @@ export function sprinting(i: PlayerInput): boolean {
 export function stepMovement(m: Mover, i: PlayerInput, bounds: Bounds, level: Level, rules: MoveRules = MOVE.side): void {
   m.prone = i.prone === true && m.grounded && !m.riding;
   m.crouch = i.crouch && m.grounded && !m.prone && !m.riding;
-  const speed = (m.prone ? rules.prone : m.crouch ? rules.crouch : sprinting(i) ? rules.sprint : rules.walk) * (m.riding ? MOUNT.speedFactor : 1);
+  const quick = m.haste > 0 && !m.riding;
+  const speed = (m.prone ? rules.prone : m.crouch ? rules.crouch : sprinting(i) ? rules.sprint : rules.walk) * (m.riding ? MOUNT.speedFactor : quick ? BUFF.haste : 1);
   const ground = groundEffect(level, m.x, m.y, m.z);
   moveHorizontal(m, (i.mx * speed * ground.slow + ground.vx) * DT, (i.mz * speed * ground.slow + ground.vz) * DT, PLAYER.radius, level);
   m.x = Math.min(bounds.maxX, Math.max(bounds.minX, m.x));
@@ -126,7 +130,7 @@ export function stepMovement(m: Mover, i: PlayerInput, bounds: Bounds, level: Le
     return;
   }
 
-  if (i.jump && m.grounded && !m.crouch && !m.prone) { m.vy = m.riding ? MOUNT.jumpVelocity : PLAYER.jumpVelocity; m.grounded = false; }
+  if (i.jump && m.grounded && !m.crouch && !m.prone) { m.vy = m.riding ? MOUNT.jumpVelocity : PLAYER.jumpVelocity * (quick ? BUFF.hasteJump : 1); m.grounded = false; }
   const floor = groundHeight(m.x, m.z, m.y, PLAYER.radius, level);
   m.vy -= PLAYER.gravity * level.gravity * DT;
   m.y += m.vy * DT;

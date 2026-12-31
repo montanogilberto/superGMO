@@ -10,6 +10,8 @@ export interface EnemyMeta {
   dash: number; ran: Set<string>;
   /** Boss: position in its attack order, shots left in a burst and their angle. */
   moveIndex: number; shots: number; spin: number;
+  /** Boss: seconds until its weak point moves. */
+  weakIn: number;
 }
 export interface Target { p: PlayerState; key: string; dist: number; dx: number; dz: number }
 export interface Turn { sim: GameSim; e: EnemyState; key: string; meta: EnemyMeta; def: EnemyDef; target: Target }

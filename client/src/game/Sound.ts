@@ -2,7 +2,7 @@ import { settings } from '../utils/settings';
 import { renderBlast, type Blast } from './gunshots';
 import { Music, type Score } from './Music';
 
-type Name = 'roar' | 'growl' | 'dying' | 'cannon' | 'rifle' | 'heavy' | 'spread' | 'laser' | 'enemy' | 'boom' | 'bigBoom' | 'hurt' | 'pickup' | 'jump' | 'bonus' | 'wave' | 'falling' | 'vent' | 'reload' | 'throw' | 'hit' | 'headshot' | 'kill' | 'fanfare';
+type Name = 'roar' | 'growl' | 'dying' | 'cannon' | 'rifle' | 'heavy' | 'spread' | 'laser' | 'plasma' | 'rail' | 'storm' | 'omega' | 'drop' | 'block' | 'enemy' | 'boom' | 'bigBoom' | 'hurt' | 'pickup' | 'jump' | 'bonus' | 'wave' | 'falling' | 'vent' | 'reload' | 'throw' | 'hit' | 'headshot' | 'kill' | 'fanfare';
 
 /** How loud each recording plays, and how many different takes there are of it. */
 const BLASTS: Record<Blast, { vol: number; takes: number }> = {
@@ -144,6 +144,12 @@ export class Sound {
     };
     switch (name) {
       case 'laser': tone('sawtooth', 1500, 220, 0.16, 0.16); break;
+      case 'plasma': tone('square', 900, 260, 0.12, 0.1); tone('sine', 420, 140, 0.14, 0.2); break;
+      case 'rail': tone('sawtooth', 2400, 120, 0.3, 0.2); hiss(5200, 0.22, 0.2); break;
+      case 'storm': [0, 0.03, 0.06].forEach((at, i) => tone('sawtooth', 1300 + i * 260, 240, 0.14, 0.1, at)); break;
+      case 'omega': tone('sawtooth', 520, 60, 0.4, 0.24); tone('square', 1800, 200, 0.2, 0.08); hiss(2400, 0.35, 0.28); break;
+      case 'drop': tone('sine', 880, 1320, 0.16, 0.2); tone('sine', 1320, 1760, 0.22, 0.16, 0.1); break;
+      case 'block': tone('triangle', 700, 340, 0.16, 0.22); break;
       case 'hurt': tone('sawtooth', 220, 90, 0.18, 0.25); break;
       case 'throw': hiss(1400, 0.16, 0.18); break;
       case 'hit': tone('triangle', 1500, 1100, 0.04, 0.16); break;

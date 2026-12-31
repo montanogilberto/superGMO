@@ -73,23 +73,34 @@ export const NET = {
   idleAfterTicks: 6,
 } as const;
 
-export type WeaponId = 'rifle' | 'heavy' | 'spread' | 'laser' | 'cannon';
+/** `plasma`, `rail` and `storm` are found further into the campaign; `omega`, only on the last bosses (see combat.ts). */
+export type WeaponId = 'rifle' | 'heavy' | 'spread' | 'laser' | 'plasma' | 'rail' | 'storm' | 'omega' | 'cannon';
 /** Weapons a player can start with. They never run out; those found in the level replace them for a while. */
 export const LOADOUTS = ['rifle', 'heavy'] as const satisfies readonly WeaponId[];
 export type LoadoutId = (typeof LOADOUTS)[number];
 /** Checks a choice coming from the network. */
 export function loadoutOf(raw: unknown): LoadoutId { return LOADOUTS.find((w) => w === raw) ?? 'rifle'; }
 
+/** Explosion where a shot hits: damage at its centre and at its edge, to everyone but whoever took the shot itself. */
+export interface Splash { blast: number; damage: number; edgeDamage: number }
+/** Of the T-Rex's cannon shells. */
+export const SHELL: Splash = { blast: 2.4, damage: 40, edgeDamage: 15 };
+
 export const WEAPONS: Record<WeaponId, {
-  damage: number; cooldown: number; speed: number; ttl: number; pellets: number; arc: number; pierce: boolean; ammo: number;
+  damage: number; cooldown: number; speed: number; ttl: number; pellets: number; arc: number; pierce: boolean; ammo: number; splash?: Splash;
 }> = {
   rifle: { damage: 10, cooldown: 0.14, speed: 28, ttl: 0.9, pellets: 1, arc: 0, pierce: false, ammo: -1 },
   // Same damage per second as the rifle, in fewer and harder shots.
   heavy: { damage: 20, cooldown: 0.28, speed: 32, ttl: 0.9, pellets: 1, arc: 0, pierce: false, ammo: -1 },
   spread: { damage: 9, cooldown: 0.38, speed: 25, ttl: 0.7, pellets: 5, arc: 0.5, pierce: false, ammo: 40 },
   laser: { damage: 24, cooldown: 0.24, speed: 42, ttl: 0.6, pellets: 1, arc: 0, pierce: true, ammo: 60 },
-  // Carried by the T-Rex, for whoever rides it. Its shells also explode (see SHELL).
-  cannon: { damage: 60, cooldown: 0.45, speed: 34, ttl: 0.9, pellets: 1, arc: 0, pierce: false, ammo: -1 },
+  // Upgrades: each one does more damage per second than the last, for some seconds of fire.
+  plasma: { damage: 24, cooldown: 0.18, speed: 32, ttl: 0.8, pellets: 1, arc: 0, pierce: false, ammo: 34, splash: { blast: 1.8, damage: 14, edgeDamage: 6 } },
+  rail: { damage: 56, cooldown: 0.38, speed: 50, ttl: 0.55, pellets: 1, arc: 0, pierce: true, ammo: 15 },
+  storm: { damage: 18, cooldown: 0.33, speed: 38, ttl: 0.65, pellets: 3, arc: 0.12, pierce: true, ammo: 18 },
+  omega: { damage: 58, cooldown: 0.31, speed: 36, ttl: 0.8, pellets: 1, arc: 0, pierce: false, ammo: 15, splash: { blast: 3, damage: 50, edgeDamage: 20 } },
+  // Carried by the T-Rex, for whoever rides it. Its shells also explode.
+  cannon: { damage: 60, cooldown: 0.45, speed: 34, ttl: 0.9, pellets: 1, arc: 0, pierce: false, ammo: -1, splash: SHELL },
 };
 
 /** `side`: the classic camera that frames both players. `shoulder`: a camera behind each player, with free aim, sprint and reload. */
@@ -108,9 +119,6 @@ export const MAX_PITCH = 1.3;
 
 /** `shoulder` mode: hits on the head count more. Machines have no head to aim for. */
 export const HEADSHOT = 2.5;
-
-/** Explosion of a cannon shell where it hits: damage at its centre and at its edge, to everyone but whoever took the shell itself. */
-export const SHELL = { blast: 2.4, damage: 40, edgeDamage: 15 } as const;
 
 /** The T-Rex players can ride, once it has been fed. It moves with its rider's own physics, only faster and jumping higher. */
 export const MOUNT = {
@@ -156,6 +164,10 @@ const SHOULDER_WEAPONS: Record<WeaponId, { speed: number; ttl: number; arc: numb
   heavy: { speed: 140, ttl: 0.4, arc: 0, mag: 16, reload: 2 },
   spread: { speed: 110, ttl: 0.22, arc: 0.16, mag: 8, reload: 2.1 },
   laser: { speed: 160, ttl: 0.4, arc: 0, mag: 15, reload: 1.8 },
+  plasma: { speed: 130, ttl: 0.4, arc: 0, mag: 25, reload: 1.6 },
+  rail: { speed: 190, ttl: 0.4, arc: 0, mag: 6, reload: 1.9 },
+  storm: { speed: 150, ttl: 0.35, arc: 0.05, mag: 14, reload: 1.8 },
+  omega: { speed: 120, ttl: 0.45, arc: 0, mag: 6, reload: 1.9 },
   cannon: { speed: 120, ttl: 0.45, arc: 0, mag: 0, reload: 0 },
 };
 export function weaponFor(mode: GameMode, id: WeaponId) {
@@ -190,5 +202,7 @@ export const BOSS_CANNON = { forward: 1.55, left: 0.7, height: 3.8 };
 /** Enemy health multiplier when only one player is in the fight. */
 export const SOLO_HP_FACTOR = 0.6;
 
-/** `meat` tames a T-Rex. Each player carries one piece at most. */
-export type PickupKind = 'health' | 'spread' | 'laser' | 'life' | 'meat';
+/** Temporary advantages: more damage, faster fire and full magazines, a shield, more speed, and much more damage for less time. */
+export type BuffKind = 'power' | 'energy' | 'guard' | 'haste' | 'crit';
+/** `meat` tames a T-Rex. Each player carries one piece at most. `heal`: the healing sphere bosses drop. */
+export type PickupKind = 'health' | 'heal' | 'spread' | 'laser' | 'plasma' | 'rail' | 'storm' | 'omega' | 'life' | 'meat' | BuffKind;

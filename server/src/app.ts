@@ -8,6 +8,7 @@ import { MAX_PLAYERS, emptyProgress, levelUnlocked, parseMission, type ApiErrorC
 import type { GameEnv } from './env.ts';
 import { TicketVerifier, type Account } from './identity.ts';
 import { InviteError, InviteService } from './InviteService.ts';
+import { Presence } from './Presence.ts';
 import { ProgressVault } from './ProgressVault.ts';
 import { rateLimit } from './rateLimit.ts';
 import { RoomQuota, visitorKey } from './RoomQuota.ts';
@@ -23,6 +24,7 @@ export interface AppOptions { env: GameEnv; /** Folder with the built client; sk
 export function createApp({ env, clientDir, trustProxy = 0, latencyMs = 0 }: AppOptions): Server {
   const invites = new InviteService();
   const quota = new RoomQuota();
+  const presence = new Presence();
   const vault = new ProgressVault(env.progressSecret);
   CoopRoom.deps = { env, invites, quota, vault };
   const tickets = env.ticketPublicKey ? new TicketVerifier(env.ticketPublicKey) : null;
@@ -56,6 +58,24 @@ export function createApp({ env, clientDir, trustProxy = 0, latencyMs = 0 }: App
         next();
       });
       app.get('/health', (_req, res) => { res.json({ status: 'ok' }); });
+
+      // Every open page of the game says it is still there, whatever the player is doing. The limit is for a whole network.
+      const beats = rateLimit(600);
+      app.post('/api/presence/:id', beats, (req, res) => { if (presence.beat(String(req.params.id))) res.status(204).end(); else fail(res, 'BAD_REQUEST'); });
+      app.post('/api/presence/:id/leave', beats, (req, res) => { presence.leave(String(req.params.id)); res.status(204).end(); });
+
+      // How many people are playing right now. Only the total, so any site (the manuGames menu) may read it.
+      app.get('/api/online', async (_req, res) => {
+        res.set({ 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' });
+        try {
+          const rooms = await matchMaker.query({ name: 'coop' });
+          // Pages opened before this version send no presence, but their rooms still count.
+          res.json({ players: Math.max(presence.count(), rooms.reduce((sum, r) => sum + r.clients, 0)) });
+        } catch (e) {
+          console.error('[online] count failed:', (e as Error).message);
+          fail(res, 'SERVER_ERROR');
+        }
+      });
 
       app.post('/api/rooms', rateLimit(env.createLimit), express.json({ limit: '2kb' }), async (req, res) => {
         const who = identify(req);

@@ -12,6 +12,8 @@ En la campaña, quien juega solo elige después el mundo y el nivel; con compañ
 
 Cada nivel termina en la **bandera**: al despejar la última zona se abre el camino a una escalera y un asta. Entre más alto se toma, mejor premio (de 500 a 5,000 puntos, con medalla de bronce, plata u oro). En partidas de dos, cada quien toma la suya; desde la primera, el otro tiene 20 s. Escalera y asta en `shared/src/finale.ts`; premios en `FLAG` de `shared/src/config.ts`. `DEBUG_START_ZONE=flag` empieza ahí.
 
+Los **jefes** tienen cuatro fases y sueltan ayudas en el suelo conforme pierden vida: sanación, armas, escudo, energía, velocidad y daño. Las armas mejoran a lo largo de la campaña, y a quien batalla le llega más sanación. Detalles: [docs/worlds.md](docs/worlds.md#jefes-recompensas-y-armas).
+
 El **mapa de mundos** (una opción al elegir misión) une por ahora el entrenamiento y la Selva: islas de fieltro y cartón con puentes, por las que se camina hasta un botón para entrar. La Selva abre el siguiente nivel que le falta al anfitrión. En partidas de dos ambos caminan juntos, y solo se entra cuando los dos están en el mismo botón. Desde el resultado de cualquier nivel se puede ir al mapa, que muestra la mejor medalla de cada lugar (guardada en ese dispositivo). Los demás mundos se eligen en la campaña. Islas, puentes y botones: `shared/src/worldMap.ts`.
 
 La historia se cuenta con escenas de diálogo; faltan sus 28 imágenes: [docs/story-prompts.md](docs/story-prompts.md). El nivel 5 de la Selva y el entrenamiento usan videos cortos en español (llegada, generador, emboscada, jefe y final).
@@ -48,6 +50,7 @@ Abre `http://localhost:5174`. Para probar con un teléfono en la misma red, abre
 | `npx tsx e2e/map.ts` | Mapa de mundos en Chrome: cruzar de un mundo a otro, entrar, volver con la medalla, y dos jugadores que se esperan. Requiere `npm run build` |
 | `npx tsx e2e/characters.ts` | Elige a cada guerrero en el menú y juega con él en ambas cámaras: correr, agacharse, acostarse y trepar. Requiere `npm run build` |
 | `blender -b --factory-startup --python art/cinematic_story.py -- <carpeta>`, lo mismo con `art/cinematic.py`, y luego `python3 art/cinematic_edit.py <carpeta> art/renders/cinematic.mp4` | Filma en Blender la cinemática inicial, *La última resistencia*, con los modelos del juego (~2 h) y la edita con títulos, voces, subtítulos y sonido. Las escenas editables son `art/cinematic_story.blend` y `art/cinematic.blend`; los diálogos, `tools/stage-videos/cinematic.ts`. Requiere Blender 4.5, ffmpeg y Pillow, en macOS |
+| `npx tsx e2e/loot.ts` | Chrome vence a tres jefes en ambas cámaras: recompensas en el suelo, ventajas, armas mejoradas y las cuatro fases. Requiere `npm run build` |
 | `npx tsx e2e/buttons.ts` | Pulsa los demás botones: opciones, cómo jugar, invitación, sala de dos, controles táctiles, salir y jugar de nuevo. Requiere `npm run build` |
 | `npx tsx e2e/voice.ts` | Dos ventanas de Chrome conectan el chat de voz con micrófonos simulados. Requiere `npm run build` |
 | `npm run e2e -- play` | Dos ventanas de Chrome juegan de verdad. Escenarios: `play`, `network`, `boss`, `invites`, `campaign`. Requiere `npm run build` y Google Chrome |

@@ -1,6 +1,7 @@
 import type { InputWire } from './movement.ts';
 import type { CharacterId } from './characters.ts';
-import type { LoadoutId, WeaponId } from './config.ts';
+import type { BossPhase } from './combat.ts';
+import type { LoadoutId, PickupKind, WeaponId } from './config.ts';
 import type { Mission } from './level.ts';
 import type { Reward } from './progress.ts';
 import type { VoiceState } from './state.ts';
@@ -26,7 +27,15 @@ export type Fx =
   | { t: 'mountHurt'; slot: number }
   /** A T-Rex died. */
   | { t: 'mountDown'; x: number; y: number; z: number }
-  | { t: 'pickup'; slot: number; kind: string }
+  | { t: 'pickup'; slot: number; kind: PickupKind }
+  /** A boss dropped something. */
+  | { t: 'drop'; x: number; y: number; z: number; kind: PickupKind }
+  /** The boss enters a new phase. */
+  | { t: 'phase'; phase: BossPhase; x: number; z: number }
+  /** A shot of `slot` hit the weak point of a boss. */
+  | { t: 'weak'; slot: number; x: number; y: number; z: number }
+  /** The shield of `slot` stopped a hit; `broken`, it was its last one. */
+  | { t: 'block'; slot: number; broken: boolean }
   | { t: 'bonus'; key: 'teamwork' | 'revive' | 'fullSquad' | 'zone' | 'stage' | 'flag'; points: number };
 
 export interface ClientMessages {
