@@ -219,7 +219,12 @@ export function colossus(): Actor {
 }
 
 
-const PICKUP_COLORS: Record<PickupKind, number> = { health: 0x4dff88, spread: 0xffb020, laser: 0x4de1ff, life: 0xff6fb5, meat: 0xff7a45 };
+export const PICKUP_COLORS: Record<PickupKind, number> = {
+  health: 0x4dff88, spread: 0xffb020, laser: 0x4de1ff, life: 0xff6fb5, meat: 0xff7a45, heal: 0x3dffa0, power: 0xff5a30, energy: 0xffe030, guard: 0x4a9bff, haste: 0x30f0d8, crit: 0xd060ff,
+  plasma: 0x7dff5a, rail: 0x5ab0ff, storm: 0xffc83a, omega: 0xff40d0,
+};
+/** Drawn as a gun: the better weapons. */
+const GUNS: Partial<Record<PickupKind, number>> = { plasma: 1, rail: 1.15, storm: 1.3, omega: 1.5 };
 export function makePickup(kind: PickupKind): Group {
   const g = new Group();
   const c = PICKUP_COLORS[kind];
@@ -236,10 +241,36 @@ export function makePickup(kind: PickupKind): Group {
     const bone = mat(0xfff0d8, { emissive: 0xfff0d8, glow: 0.3 });
     part(icon, new CapsuleGeometry(0.065, 0.95, 4, 8), bone).rotation.z = Math.PI / 2;
     for (const x of [-0.54, 0.54]) for (const y of [-0.07, 0.07]) part(icon, new SphereGeometry(0.1, 10, 8), bone, x, y, 0);
-  } else part(icon, new OctahedronGeometry(0.32), m);
+  } else if (kind === 'heal') { // a sphere with a cross inside
+    part(icon, new SphereGeometry(0.42, 18, 12), new MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.35, transparent: true, opacity: 0.35, depthWrite: false }), 0, 0, 0, false);
+    const white = mat(0xffffff, { emissive: 0xffffff, glow: 0.6 });
+    part(icon, new BoxGeometry(0.44, 0.13, 0.13), white);
+    part(icon, new BoxGeometry(0.13, 0.44, 0.13), white);
+  } else if (kind === 'power') { part(icon, new ConeGeometry(0.28, 0.34, 4), m, 0, 0.2, 0); part(icon, new BoxGeometry(0.2, 0.4, 0.2), m, 0, -0.16, 0); }
+  else if (kind === 'energy') for (const side of [-1, 1]) part(icon, new ConeGeometry(0.16, 0.52, 4), m, side * 0.09, side * 0.2, 0).rotation.z = side > 0 ? 0.25 : Math.PI + 0.25; // a bolt
+  else if (kind === 'guard') { part(icon, new CylinderGeometry(0.32, 0.32, 0.1, 6), m, 0, 0.06, 0).rotation.x = Math.PI / 2; part(icon, new ConeGeometry(0.28, 0.3, 6), m, 0, -0.28, 0).rotation.x = Math.PI; }
+  else if (kind === 'haste') for (const x of [-0.2, 0.16]) part(icon, new ConeGeometry(0.24, 0.32, 3), m, x, 0, 0).rotation.z = -Math.PI / 2;
+  else if (kind === 'crit') for (let i = 0; i < 3; i++) part(icon, new OctahedronGeometry(0.4), m).scale.set(i === 0 ? 1 : 0.25, i === 1 ? 1 : 0.25, i === 2 ? 1 : 0.25);
+  else if (GUNS[kind]) { const gun = makeRifle(c); gun.scale.setScalar(1.35 * GUNS[kind]!); gun.rotation.z = 0.35; icon.add(gun); part(icon, new TorusGeometry(0.62, 0.03, 6, 28), m, 0, 0, 0, false); }
+  else part(icon, new OctahedronGeometry(0.32), m);
   const ring = part(g, new TorusGeometry(0.5, 0.04, 6, 24), new MeshBasicMaterial({ color: c }), 0, 0.06, 0, false);
   ring.rotation.x = Math.PI / 2;
   return g;
+}
+
+/** The weak point of a boss: a bright core inside a ring that faces the camera. Drawn over the boss, because bodies are not as round as the rules say. */
+export function makeWeakPoint(): { root: Group; animate(time: number): void } {
+  const bright = (color: number) => new MeshBasicMaterial({ color, depthTest: false, transparent: true, toneMapped: false });
+  const root = new Group();
+  const core = part(root, new IcosahedronGeometry(0.32, 1), bright(0xffe860), 0, 0, 0, false);
+  const ring = part(root, new TorusGeometry(0.72, 0.08, 6, 28), bright(0xff3818), 0, 0, 0, false);
+  core.renderOrder = ring.renderOrder = 5;
+  return { root, animate: (time) => { core.scale.setScalar(1 + Math.sin(time * 9) * 0.2); ring.scale.setScalar(1 + Math.sin(time * 4.5) * 0.14); } };
+}
+
+/** Bubble around whoever carries a shield. */
+export function makeShield(): Mesh {
+  return new Mesh(new SphereGeometry(1.15, 20, 14), new MeshBasicMaterial({ color: PICKUP_COLORS.guard, transparent: true, opacity: 0.2, depthWrite: false }));
 }
 
 /** Coloured ring under each player, plus a floating marker. The gap between shapes keeps P1/P2 distinct without relying on colour. */

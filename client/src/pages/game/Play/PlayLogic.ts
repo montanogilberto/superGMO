@@ -1,6 +1,7 @@
 import { useIonRouter, useIonViewDidEnter, useIonViewWillLeave } from '@ionic/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { levelUnlocked, nextMission, placeOf, playedLevel, type Fx } from '@sgmo/shared';
+import { isBuff, levelUnlocked, nextMission, placeOf, playedLevel, type Fx } from '@sgmo/shared';
+import type { StringKey } from '../../../i18n/strings';
 import type { GameEngine, Link } from '../../../game/GameEngine';
 import type { MapEngine } from '../../../game/MapEngine';
 import { useT, useWorldText } from '../../../i18n/useT';
@@ -12,8 +13,17 @@ import { recordTraining } from '../../../utils/trainingRecord';
 import { useNotify } from '../../../utils/useNotify';
 import { recordFlag, worldMedals } from '../../../utils/worldRecord';
 
-export interface Bonus { id: number; key: Extract<Fx, { t: 'bonus' }>['key']; points: number }
+/** A line that floats up: points won, something picked up or a new phase of the boss. */
+export interface Bonus { id: number; text: StringKey; points: number | null }
 let bonusId = 0;
+/** What to tell this player about an event, if anything. Medkits, meat and the usual weapons speak for themselves. */
+function news(e: Fx, slot: number | undefined): Omit<Bonus, 'id'> | null {
+  if (e.t === 'bonus') return { text: `bonus_${e.key}`, points: e.points };
+  if (e.t === 'phase') return { text: `phase_${e.phase}`, points: null };
+  if (e.t !== 'pickup' || e.slot !== slot) return null;
+  if (isBuff(e.kind) || e.kind === 'heal') return { text: `got_${e.kind}`, points: null };
+  return e.kind === 'plasma' || e.kind === 'rail' || e.kind === 'storm' || e.kind === 'omega' ? { text: `got_${e.kind}`, points: null } : null;
+}
 /** The mark on the crosshair; a new `id` restarts its animation. */
 export interface HitMark { id: number; head: boolean; kill: boolean }
 let hitId = 0;
@@ -97,8 +107,9 @@ export function usePlay() {
       session.onFx = (events) => {
         game.onFx(events);
         for (const e of events) {
-          if (e.t !== 'bonus') continue;
-          const b: Bonus = { id: ++bonusId, key: e.key, points: e.points };
+          const line = news(e, session.view.get()?.players.find((p) => p.me)?.slot);
+          if (!line) continue;
+          const b: Bonus = { id: ++bonusId, ...line };
           setBonuses((l) => [...l.slice(-3), b]);
           setTimeout(() => setBonuses((l) => l.filter((x) => x.id !== b.id)), 2200);
         }

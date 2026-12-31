@@ -1,14 +1,19 @@
 import { bodyHeight, muzzleHeight,
-  CAMERA, DT, EnemyState, FLAG, GameState, GRENADE, HEADSHOT, MAX_PLAYERS, MOUNT, MountState, MOVE, MUZZLE_FORWARD, NET, PickupState, PLAYER, PlayerState, POOL_HEIGHT, RESPAWN, SCORE, SHELL, SOLO_HP_FACTOR,
-  decodeInput, enemyDef, flagPrize, groundHeight, heldWeapon, inArea, loadoutOf, moveHorizontal, overlapsBox, pulseAt, stepGrenade, stepMovement, weaponFor, wrapAngle,
-  type EnemyKind, type Flying, type Fx, type GameMode, type Level, type Performance, type Perks, type PickupKind, type PlayerInput, type WeaponId,
+  CAMERA, DT, EnemyState, FLAG, GameState, GRENADE, HEADSHOT, MAX_PLAYERS, MOUNT, MountState, MOVE, MUZZLE_FORWARD, NET, PickupState, PLAYER, PlayerState, POOL_HEIGHT, RESPAWN, REWARDS, SCORE, SOLO_HP_FACTOR, WEAK_POINT, WEAPONS,
+  decodeInput, enemyDef, flagPrize, groundHeight, heldWeapon, inArea, loadoutOf, moveHorizontal, overlapsBox, isBuff, isWeapon, phaseOf, pulseAt, shotCooldown, stepGrenade, stepMovement, weakPointAt, weaponFor, wrapAngle,
+  type EnemyKind, type Flying, type Fx, type GameMode, type Level, type Performance, type Perks, type PickupKind, type PlayerInput, type RewardKind, type Splash, type WeaponId,
 } from '@sgmo/shared';
 import { BRAINS, type EnemyMeta } from './brains.ts';
+import { AdaptiveDifficultySystem } from './combat/AdaptiveDifficultySystem.ts';
+import { BossRewardSystem } from './combat/BossRewardSystem.ts';
+import { CombatBuffSystem } from './combat/CombatBuffSystem.ts';
+import { HealthPickupSystem } from './combat/HealthPickupSystem.ts';
+import { WeaponUpgradeSystem } from './combat/WeaponUpgradeSystem.ts';
 
 interface Projectile {
   id: number; owner: number; ownerKey: string | null;
   x: number; y: number; z: number; vx: number; vy: number; vz: number;
-  ttl: number; damage: number; pierce: boolean; /** Explodes where it hits. */ shell: boolean; hit: Set<string>;
+  ttl: number; damage: number; pierce: boolean; /** Explodes where it hits. */ splash: Splash | null; hit: Set<string>;
 }
 
 interface Grenade extends Flying { id: number; ownerKey: string; fuse: number }
@@ -44,6 +49,11 @@ export class GameSim {
   private readonly players = new Map<string, PlayerMeta>();
   private readonly enemies = new Map<string, EnemyMeta>();
   private readonly pickupTtl = new Map<string, number>();
+  private readonly rewards: BossRewardSystem;
+  private readonly healing = new HealthPickupSystem();
+  private readonly weapons = new WeaponUpgradeSystem();
+  private readonly buffs = new CombatBuffSystem();
+  private readonly adaptive = new AdaptiveDifficultySystem();
   private projectiles: Projectile[] = [];
   private grenades: Grenade[] = [];
   private waves: Shockwave[] = [];
@@ -67,6 +77,7 @@ export class GameSim {
     this.level = level;
     this.emit = emit;
     this.rng = rng;
+    this.rewards = new BossRewardSystem(rng);
   }
 
   /** Resets everything and puts the current players at the start of the level. `zone`: past the last one is the last one; Infinity, the flag. `perks`: what each player has earned in the campaign. */
@@ -85,6 +96,8 @@ export class GameSim {
     this.grenades = [];
     this.waves = [];
     this.blasts = [];
+    this.adaptive.reset();
+    this.weapons.begin(this.level.id);
     this.finished = false;
     this.flagWait = 0;
     this.celebrated = 0;
@@ -105,11 +118,12 @@ export class GameSim {
         x: spawnX, y: groundHeight(spawnX, z, 99, PLAYER.radius, this.level), z, vy: 0, facing: 0, crouch: false, prone: false, grounded: true, climbing: false, moving: false, riding: false,
         hp: PLAYER.maxHp, lives: PLAYER.lives + own.lives, status: 'alive', timer: 0, revive: 0, kills: 0, flag: 0, invulnerable: false, meat: 0,
       });
+      this.buffs.clear(p, key);
       // The weapon earned in the campaign comes first; when it runs out, the chosen one is there.
       this.equip(p, own.weapon === 'rifle' ? loadoutOf(p.loadout) : own.weapon, own);
       this.refillGrenades(p);
     });
-    for (const zone of this.level.zones) for (const p of zone.pickups) this.addPickup(p.kind, p.x, p.z, Infinity);
+    for (const zone of this.level.zones) for (const p of zone.pickups) this.addPickup(this.weapons.found(p.kind), p.x, p.z, Infinity);
     this.level.mounts.forEach(({ x, z }, i) => {
       if (i % MAX_PLAYERS >= s.players.size) return;
       s.mounts.set(String(i), new MountState({ x, y: groundHeight(x, z, 99, PLAYER.radius, this.level), z, facing: 0, rider: -1 }));
@@ -129,6 +143,7 @@ export class GameSim {
 
   removePlayer(key: string): void {
     this.players.delete(key);
+    this.buffs.forget(key);
   }
 
   /** Drops queued inputs; called when play stops or a connection is lost. */
@@ -156,8 +171,9 @@ export class GameSim {
   /** Advances the game one fixed step. Only call while the phase is 'playing'. */
   tick(): void {
     if (!this.allHolding()) this.state.played += 1; // the clock stops at the flag, not after the celebration
+    this.adaptive.tick();
     this.updateBounds();
-    this.state.players.forEach((p, key) => this.updatePlayer(p, key));
+    this.state.players.forEach((p, key) => { this.buffs.tick(p, key); this.updatePlayer(p, key); });
     this.updateMounts();
     this.updateZone();
     this.state.enemies.forEach((e, key) => this.updateEnemy(e, key));
@@ -338,6 +354,13 @@ export class GameSim {
 
   private refillGrenades(p: PlayerState): void { p.grenades = this.mode === 'shoulder' ? GRENADE.max : 0; }
 
+  /** Energy fills the magazine without spending rounds, and the grenades. */
+  private recharge(p: PlayerState): void {
+    p.mag = weaponFor(this.mode, p.weapon as WeaponId).mag;
+    p.reload = 0;
+    this.refillGrenades(p);
+  }
+
   private equip(p: PlayerState, id: WeaponId, perks = NO_PERKS): void {
     const { mag } = weaponFor(this.mode, id);
     const ammo = this.ammoFor(id, perks);
@@ -368,7 +391,7 @@ export class GameSim {
     const weapon = weaponFor(this.mode, id);
     const free = this.mode === 'shoulder';
     if (free && !p.riding && (p.reload > 0 || p.mag === 0)) { this.startReload(p); return; }
-    meta.cooldown = weapon.cooldown;
+    meta.cooldown = shotCooldown(p, weapon.cooldown);
     const y = p.y + muzzleHeight(p);
     const target = free ? null : this.aimAssist(p, y);
     const yaw = target ? target.yaw : p.facing;
@@ -416,10 +439,15 @@ export class GameSim {
     const threat = by === 'hazard' ? 1 : 1 + (this.level.threat - 1) * 0.5;
     if (p.riding && height < MOUNT.saddle) { this.hurtMount(p, meta, Math.max(1, Math.round(damage * threat))); return; }
     damage = Math.max(1, Math.round(damage * threat * (1 - (by === 'hazard' ? meta.perks.shield : meta.perks.armor))));
-    p.hp = Math.max(0, p.hp - damage);
+    const through = this.buffs.absorb(p, key, damage);
+    if (through < damage) this.emit({ t: 'block', slot: p.slot, broken: p.shield === 0 });
+    if (through === 0) return;
+    this.adaptive.playerHurt(Math.min(p.hp, through));
+    p.hp = Math.max(0, p.hp - through);
     this.emit({ t: 'hurt', slot: p.slot });
     if (p.hp > 0) return;
     this.dismount(p);
+    this.buffs.clear(p, key);
     p.crouch = false;
     p.prone = false;
     p.climbing = false;
@@ -441,6 +469,7 @@ export class GameSim {
   private loseLife(p: PlayerState): void {
     p.revive = 0;
     p.lives = Math.max(0, p.lives - 1);
+    this.adaptive.lifeLost();
     this.state.players.forEach((q, key) => { const meta = this.players.get(key); if (q === p && meta) meta.livesLost += 1; });
     p.status = p.lives > 0 ? 'respawning' : 'out';
     p.timer = p.lives > 0 ? RESPAWN.respawnSeconds : 0;
@@ -484,6 +513,7 @@ export class GameSim {
 
   private checkGameOver(): void {
     for (const p of this.state.players.values()) if (p.status !== 'out') return;
+    this.adaptive.failed();
     this.state.phase = 'gameover';
   }
 
@@ -604,9 +634,10 @@ export class GameSim {
     const active = [...this.state.players.values()].filter((p) => p.status !== 'out').length;
     const hp = Math.round(def.hp * this.level.threat * (active > 1 ? 1 : SOLO_HP_FACTOR));
     const key = String(this.nextId++);
-    this.state.enemies.set(key, new EnemyState({ kind, x, y: def.altitude, z, facing: Math.PI, hp, maxHp: hp, anim: 'idle' }));
+    this.state.enemies.set(key, new EnemyState({ kind, x, y: def.altitude, z, facing: Math.PI, hp, maxHp: hp, anim: 'idle', phase: def.brain === 'boss' ? 1 : 0 }));
+    if (def.brain === 'boss') { this.rewards.begin(); this.adaptive.begin(this.level.id); }
     this.enemies.set(key, {
-      cooldown: 1 + this.rng(), windup: 0, damagedBy: new Set(), strafe: this.rng() < 0.5 ? -1 : 1, low: false, dash: 0, ran: new Set(), moveIndex: 0, shots: 0, spin: 0,
+      cooldown: 1 + this.rng(), windup: 0, damagedBy: new Set(), strafe: this.rng() < 0.5 ? -1 : 1, low: false, dash: 0, ran: new Set(), moveIndex: 0, shots: 0, spin: 0, weakIn: 0,
     });
     return key;
   }
@@ -752,7 +783,7 @@ export class GameSim {
   private shoot(owner: number, ownerKey: string | null, w: WeaponId | 'enemy', x: number, y: number, z: number,
     vx: number, vy: number, vz: number, ttl: number, damage: number, pierce: boolean, cannon = false): void {
     const id = this.nextId++;
-    this.projectiles.push({ id, owner, ownerKey, x, y, z, vx, vy, vz, ttl, damage, pierce, shell: w === 'cannon', hit: new Set() });
+    this.projectiles.push({ id, owner, ownerKey, x, y, z, vx, vy, vz, ttl, damage, pierce, splash: w === 'enemy' ? null : WEAPONS[w].splash ?? null, hit: new Set() });
     const r = round;
     this.emit({ t: 'shot', id, owner, w, x: r(x), y: r(y), z: r(z), vx: r(vx), vy: r(vy), vz: r(vz), ttl, ...(cannon && { cannon }) });
   }
@@ -777,9 +808,9 @@ export class GameSim {
     b.ttl -= dt;
     const end = (hit: 'enemy' | 'player' | 'wall') => {
       this.emit({ t: 'end', id: b.id, x: b.x, y: b.y, z: b.z, hit });
-      if (b.shell) {
-        this.emit({ t: 'boom', x: b.x, y: b.y, z: b.z, size: 1.8 });
-        this.explode(b, SHELL, b.ownerKey!, b.hit);
+      if (b.splash) {
+        this.emit({ t: 'boom', x: b.x, y: b.y, z: b.z, size: b.splash.blast * 0.75 });
+        this.explode(b, b.splash, b.ownerKey!, b.hit);
       }
       return false;
     };
@@ -792,8 +823,10 @@ export class GameSim {
         if (b.hit.has(key) || !sweepHits(x0, y0, z0, b, e, def.radius, def.height)) continue;
         b.hit.add(key);
         const head = this.mode === 'shoulder' && hitsHead(b, e);
-        this.hurtEnemy(key, e, head ? Math.round(b.damage * HEADSHOT) : b.damage, b.ownerKey!);
-        if (this.mode === 'shoulder') this.emit({ t: 'hit', slot: b.owner, head, kill: e.hp === 0 });
+        const weak = e.exposed && this.hitsWeakPoint(x0, z0, b, e);
+        if (weak) this.emit({ t: 'weak', slot: b.owner, ...weakPointAt(e, def) });
+        this.hurtEnemy(key, e, Math.round(b.damage * Math.max(head ? HEADSHOT : 1, weak ? WEAK_POINT.damage : 1)), b.ownerKey!);
+        if (this.mode === 'shoulder') this.emit({ t: 'hit', slot: b.owner, head: head || weak, kill: e.hp === 0 });
         if (!b.pierce) return end('enemy');
       }
     } else {
@@ -804,6 +837,17 @@ export class GameSim {
       }
     }
     return b.ttl > 0;
+  }
+
+  /** `x0`, `z0`: where the shot was just before touching the boss. */
+  private hitsWeakPoint(x0: number, z0: number, b: Projectile, e: EnemyState): boolean {
+    if (this.mode === 'side') return Math.abs(wrapAngle(Math.atan2(z0 - e.z, x0 - e.x) - e.weakAt)) < WEAK_POINT.angle;
+    // It does not show from behind.
+    if (Math.cos(e.weakAt) * b.vx + Math.sin(e.weakAt) * b.vz >= 0) return false;
+    const at = weakPointAt(e, enemyDef(e.kind));
+    const [dx, dy, dz] = [at.x - b.x, at.y - b.y, at.z - b.z];
+    const t = (dx * b.vx + dy * b.vy + dz * b.vz) / (b.vx * b.vx + b.vy * b.vy + b.vz * b.vz);
+    return Math.hypot(dx - b.vx * t, dy - b.vy * t, dz - b.vz * t) < WEAK_POINT.radius;
   }
 
   private throwGrenade(p: PlayerState, key: string, meta: PlayerMeta, pitch: number): void {
@@ -834,7 +878,7 @@ export class GameSim {
   }
 
   /** Hurts the enemies around an explosion, except those in `spared`. */
-  private explode(at: { x: number; y: number; z: number }, { blast, damage, edgeDamage }: { blast: number; damage: number; edgeDamage: number }, by: string, spared?: Set<string>): void {
+  private explode(at: { x: number; y: number; z: number }, { blast, damage, edgeDamage }: Splash, by: string, spared?: Set<string>): void {
     let hits = 0;
     let kill = false;
     for (const [key, e] of [...this.state.enemies.entries()]) {
@@ -854,26 +898,69 @@ export class GameSim {
   private hurtEnemy(key: string, e: EnemyState, damage: number, by: string): void {
     const meta = this.enemies.get(key);
     if (!meta) return;
+    const striker = this.state.players.get(by);
+    if (striker) damage = Math.round(damage * CombatBuffSystem.damage(striker));
     meta.damagedBy.add(by);
     e.hp = Math.max(0, e.hp - damage);
-    if (e.hp > 0) return;
-
     const def = enemyDef(e.kind);
     const { brain } = def;
+    if (brain === 'boss') this.bossHurt(e, meta, striker);
+    if (e.hp > 0) return;
+
     this.state.enemies.delete(key);
     this.enemies.delete(key);
     this.state.score += def.score;
     if (meta.damagedBy.size > 1) this.bonus('teamwork', Math.round(def.score * (SCORE.teamworkMultiplier - 1)));
-    const killer = this.state.players.get(by);
-    if (killer) killer.kills += 1;
+    if (striker) striker.kills += 1;
     // Boss reinforcements don't count towards the objective.
     if (this.level.zones[this.state.zone]?.id !== 'boss' || brain === 'boss') this.state.zoneKills += 1;
     this.emit({ t: 'boom', x: e.x, y: e.y + def.height / 2, z: e.z, size: brain === 'boss' ? 6 : brain === 'objective' ? 3.5 : 1.2 });
     if (brain !== 'boss' && brain !== 'objective' && this.rng() < 0.22) {
       const roll = this.rng();
       const z = Math.max(-this.level.halfWidth + 1, Math.min(this.level.halfWidth - 1, e.z));
-      this.addPickup(roll < 0.5 ? 'health' : roll < 0.78 ? 'spread' : 'laser', e.x, z, 18);
+      this.addPickup(roll < 0.5 ? 'health' : this.weapons.found(roll < 0.78 ? 'spread' : 'laser'), e.x, z, 18);
     }
+  }
+
+  // ---------------------------------------------------------------- boss fight
+
+  /** The boss has lost health: maybe a new phase, and maybe it drops something. */
+  private bossHurt(e: EnemyState, meta: EnemyMeta, striker: PlayerState | undefined): void {
+    if (e.hp === 0) { this.adaptive.beaten(); return; }
+    const health = e.hp / e.maxHp;
+    const phase = phaseOf(health);
+    if (phase !== e.phase) {
+      e.phase = phase;
+      e.exposed = false; // its brain shows the weak point, if this phase has one
+      meta.weakIn = 0;
+      this.emit({ t: 'phase', phase, x: round(e.x), z: round(e.z) });
+    }
+    const team = [...this.state.players.values()].filter((p) => p.status !== 'out');
+    const critical = phase === 4;
+    const drops = this.rewards.damaged(health, { players: team.length, struggle: this.adaptive.struggle(team), skill: this.adaptive.skill, critical, exclusive: this.weapons.exclusive });
+    if (!drops.includes('heal') && this.adaptive.aid(team, health)) drops.push('heal');
+    drops.forEach((kind, i) => this.dropReward(e, kind, critical, striker, i));
+  }
+
+  private dropReward(e: EnemyState, reward: RewardKind, critical: boolean, striker: PlayerState | undefined, i: number): void {
+    const zone = this.level.zones[this.state.zone];
+    if (!zone || [...this.pickupTtl.values()].filter((ttl) => ttl !== Infinity).length >= REWARDS.limit) return;
+    const kind = reward === 'weapon' ? this.weapons.fromBoss(critical) : reward;
+    const reach = enemyDef(e.kind).radius + REWARDS.distance;
+    const towards = striker ? Math.atan2(striker.z - e.z, striker.x - e.x) : Math.PI;
+    const edge = this.level.halfWidth - 1;
+    let [x, z] = [e.x, e.z];
+    // On the side of whoever fights, on open ground: not on a crate, not in the lava, not on top of another one.
+    for (let n = 0; n < 16; n++) {
+      const a = towards + (i % 2 ? -1 : 1) * (0.35 + this.rng() * 0.6) * (1 + n / 8);
+      const far = reach + this.rng() * 2.5;
+      x = Math.min(zone.gateX - 1, Math.max(zone.triggerX, e.x + Math.cos(a) * far));
+      z = Math.min(edge, Math.max(-edge, e.z + Math.sin(a) * far));
+      const taken = [...this.state.pickups.values()].some((p) => Math.hypot(p.x - x, p.z - z) < 1.4);
+      if (!taken && !this.level.boxes.some((b) => overlapsBox(b, x, z, 0.6)) && !this.level.hazards.some((h) => h.type !== 'push' && inArea(h, x, z, 0.5))) break;
+    }
+    const y = this.addPickup(kind, x, z, REWARDS.ttl);
+    this.emit({ t: 'drop', x: round(x), y: round(y), z: round(z), kind });
   }
 
   private updateShockwaves(): void {
@@ -893,35 +980,42 @@ export class GameSim {
 
   // ---------------------------------------------------------------- pickups
 
-  private addPickup(kind: PickupKind, x: number, z: number, ttl: number): void {
+  private addPickup(kind: PickupKind, x: number, z: number, ttl: number): number {
     const key = String(this.nextId++);
-    this.state.pickups.set(key, new PickupState({ kind, x, y: groundHeight(x, z, 99, 0.3, this.level), z }));
+    const y = groundHeight(x, z, 99, 0.3, this.level);
+    this.state.pickups.set(key, new PickupState({ kind, x, y, z }));
     this.pickupTtl.set(key, ttl);
+    return y;
   }
 
   private updatePickups(): void {
     for (const [itemKey, item] of [...this.state.pickups.entries()]) {
       const ttl = this.pickupTtl.get(itemKey)! - DT;
       this.pickupTtl.set(itemKey, ttl);
+      item.ending = ttl < REWARDS.ending;
+      const kind = item.kind as PickupKind;
       let taken = ttl <= 0;
       for (const [key, p] of this.state.players.entries()) {
         if (taken || p.status !== 'alive' || Math.hypot(p.x - item.x, p.z - item.z) > (item.kind === 'meat' ? MOUNT.meatReach : 1.1) || Math.abs(p.y - item.y) > 1.2) continue;
-        if (item.kind === 'health') {
-          if (p.hp >= PLAYER.maxHp) continue;
-          p.hp = Math.min(PLAYER.maxHp, p.hp + 40);
-        } else if (item.kind === 'life') {
+        if (HealthPickupSystem.handles(kind)) {
+          if (!this.healing.take(p, kind)) continue;
+        } else if (isBuff(kind)) {
+          this.buffs.grant(p, key, kind);
+          if (kind === 'energy') this.recharge(p);
+        } else if (kind === 'life') {
           p.lives = Math.min(9, p.lives + 1);
-        } else if (item.kind === 'meat') {
+        } else if (kind === 'meat') {
           if (p.meat > 0) continue; // the other piece is for the teammate
           p.meat = 1;
-        } else {
-          const id = item.kind as WeaponId;
+        } else if (isWeapon(kind)) {
+          const id: WeaponId = kind;
+          if (!this.weapons.accepts(p.weapon, id)) continue;
           const perks = this.players.get(key)?.perks ?? NO_PERKS;
           const ammo = this.ammoFor(id, perks);
           if (p.weapon === id) p.ammo = Math.min(ammo * 2, p.ammo + ammo); else this.equip(p, id, perks);
         }
         taken = true;
-        this.emit({ t: 'pickup', slot: p.slot, kind: item.kind });
+        this.emit({ t: 'pickup', slot: p.slot, kind });
       }
       if (taken) { this.state.pickups.delete(itemKey); this.pickupTtl.delete(itemKey); }
     }

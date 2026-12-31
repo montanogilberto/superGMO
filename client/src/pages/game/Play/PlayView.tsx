@@ -29,6 +29,7 @@ function PlayerCard({ p, vm }: { p: PlayerView; vm: PlayVM }) {
       <Bar value={p.hp / PLAYER.maxHp} className={p.hp < 30 ? 'hp low' : 'hp'} />
       {p.mountHp !== null && <div className="mount-life" data-testid={`mount-hp-${p.slot}`} data-hp={p.mountHp}><span>T-Rex</span><Bar value={p.mountHp} className={p.mountHp < 0.3 ? 'mount low' : 'mount'} /></div>}
       <div className="card-bottom"><span>{t(`weapon_${p.weapon}`)} <b data-testid={`ammo-${p.slot}`}>{vm.shoulder && !p.riding && `${p.mag} / `}{p.ammo < 0 ? '∞' : p.ammo}</b>{vm.shoulder && <> · {t('grenades')} <b data-testid={`grenades-${p.slot}`}>{p.grenades}</b></>}{p.meat > 0 && <b data-testid={`meat-${p.slot}`}> · {t('meat')}</b>}</span>{!vm.view!.solo && <ConnectionBadge value={p.connection} latency={p.latency} />}</div>
+      {p.buffs.length > 0 && <ul className="buffs" data-testid={`buffs-${p.slot}`}>{p.buffs.map((b) => <li key={b.kind} className={`buff-${b.kind}`} data-testid={`buff-${b.kind}-${p.slot}`}>{t(`buff_${b.kind}`)} <b className="num">{b.left}</b></li>)}</ul>}
     </section>
   );
 }
@@ -141,8 +142,8 @@ export function PlayView() {
                 <div className="zones" aria-hidden="true">{Array.from({ length: view.zones }, (_, i) => <i key={i} className={i < view.zone ? 'done' : i === view.zone ? 'now' : ''} />)}</div>
               </div>
             </header>
-            {view.bossHp !== null && <div className="boss-bar" data-testid="boss"><span>{vm.text?.boss}</span><Bar value={view.bossHp} className="boss" /></div>}
-            <div className="bonuses" aria-live="polite">{vm.bonuses.map((b) => <p key={b.id}>{t(`bonus_${b.key}`)} <b>+{b.points}</b></p>)}</div>
+            {view.bossHp !== null && <div className="boss-bar" data-testid="boss"><span>{vm.text?.boss}</span><Bar value={view.bossHp} className="boss" /><p className={`phase phase-${view.bossPhase}`} data-testid="boss-phase" data-phase={view.bossPhase}>{t(`phase_${view.bossPhase}`)}{view.exposed && <> · {t('weakPoint')}</>}</p></div>}
+            <div className="bonuses" aria-live="polite">{vm.bonuses.map((b) => <p key={b.id}>{t(b.text)}{b.points !== null && <> <b>+{b.points}</b></>}</p>)}</div>
             {/* Before the other buttons: its zones must not cover them. */}
             <TouchControls vm={vm} />
             <Aim vm={vm} />

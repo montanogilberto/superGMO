@@ -33,6 +33,23 @@ Cada zona es un texto: `'marine x2 crab | gull x3'` son dos oleadas. Si aparece 
 
 Todos los niveles terminan igual, sin escribir nada en el mundo: al despejar la última zona se abre el camino a una escalera y un asta (`shared/src/finale.ts`, con la piedra de cada mundo: su estilo `ruin`). Entre más alto se toma, mejor premio: de 500 a 5,000 puntos, medalla y hasta 50 de experiencia (`FLAG` en `shared/src/config.ts`). En pareja, cada quien toma la suya; desde la primera, el otro tiene 20 s. El video de cierre se ve al caer el jefe; el final de cada mundo, después de la bandera. `DEBUG_START_ZONE=flag` empieza ahí.
 
+### Jefes, recompensas y armas
+
+Todos los números están en `shared/src/combat.ts`. El servidor tiene un sistema por responsabilidad, en `server/src/sim/combat/`:
+
+| Sistema | Qué decide |
+|---|---|
+| `BossRewardSystem` | Qué suelta el jefe. Cuenta la vida que pierde, no los golpes: cada umbral paga una sola vez |
+| `HealthPickupSystem` | Esfera de sanación (25 % de la salud) y botiquines de los niveles (40 puntos) |
+| `WeaponUpgradeSystem` | Qué arma toca en cada tramo. Un arma peor nunca reemplaza a una mejor |
+| `CombatBuffSystem` | Daño, energía, escudo, velocidad y ataque crítico, con su tiempo |
+| `AdaptiveDifficultySystem` | Nota a quien batalla (salud, tiempo, daño recibido, intentos perdidos) y le acerca más sanación. Nunca cambia al jefe |
+
+- **Umbrales** (vida que le queda al jefe): 85 % sanación, 70 % arma, 55 % escudo, 40 % sorpresa, 30 % crítico, 20 % arma exclusiva o sorpresa especial, 10 % sorpresa especial. En pareja, sanación, arma y escudo salen para cada quien. Además, cada 5 % puede traer algo más; en la fase crítica es más probable.
+- **Fases**: defensiva (hasta 70 %), agresiva (hasta 45 %), vulnerable (hasta 20 %, con un punto débil que recibe 1.5 veces el daño y cambia de lugar cada 4 s) y crítica.
+- **Armas** por nivel de la campaña, del 1 al 50: láser (1 a 5), plasma (6 a 10), cañón de riel (11 a 15) y tormenta (16 en adelante). Omega solo la sueltan los jefes desde el nivel 20, en su fase crítica. Se acaban con su munición.
+- Los intentos perdidos se recuerdan mientras dure la sala; al salir al menú se olvidan.
+
 ## Progreso
 
 - Ganar un nivel abre el siguiente. Ganar el quinto completa el mundo, abre el que sigue y da un premio permanente.

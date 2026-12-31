@@ -51,6 +51,14 @@ export const PlayerState = schema({
   mag: t.uint8().default(0),
   reload: t.float32().default(0),
   grenades: t.uint8().default(0),
+  /** Temporary advantages: seconds left of each, rounded up; 0 = without it. */
+  power: t.uint8().default(0),
+  energy: t.uint8().default(0),
+  guard: t.uint8().default(0),
+  haste: t.uint8().default(0),
+  crit: t.uint8().default(0),
+  /** Damage the shield (`guard`) can still take. */
+  shield: t.uint8().default(0),
   /** Pieces of meat carried, to tame a T-Rex. */
   meat: t.uint8().default(0),
   /** Seconds left for the current downed / respawning status. */
@@ -74,10 +82,15 @@ export const EnemyState = schema({
   hp: t.uint16().default(1),
   maxHp: t.uint16().default(1),
   anim: t.string().default('idle'),
+  /** Bosses only: BossPhase, or 0. */
+  phase: t.uint8().default(0),
+  /** Bosses only: shows a weak point, on this side of its body (radians, in the world). */
+  exposed: t.boolean().default(false),
+  weakAt: t.float32().default(0),
 }, 'EnemyState');
 export type EnemyState = SchemaType<typeof EnemyState>;
 
-export const PickupState = schema({ kind: t.string(), x: t.float32(), y: t.float32(), z: t.float32() }, 'PickupState');
+export const PickupState = schema({ kind: t.string(), x: t.float32(), y: t.float32(), z: t.float32(), /** About to disappear. */ ending: t.boolean().default(false) }, 'PickupState');
 export type PickupState = SchemaType<typeof PickupState>;
 
 /** A T-Rex. While someone rides it, it is wherever its rider is. */

@@ -22,6 +22,9 @@ const hot = (hex: number, k: number) => new Color(hex).multiplyScalar(k);
 const SHOT = SLOT_COLORS.map((c) => hot(c, 1.3));
 /** Seconds a shot takes to go from where it is seen to come out to its real path. */
 const JOIN = 0.35;
+/** Of each shot as it is drawn, if not the usual ones. */
+const LENGTH: Partial<Record<Shot['w'], number>> = { laser: 2.2, cannon: 1.3, enemy: 0.32, plasma: 1, rail: 4, storm: 1.6, omega: 1.8 };
+const WIDTH: Partial<Record<Shot['w'], number>> = { cannon: 0.62, plasma: 0.42, rail: 0.36, storm: 0.38, omega: 0.75 };
 const ENEMY_SHOT = hot(0xff7010, 1.1);
 const MUZZLE = hot(0xffc060, 0.8);
 const BLAST = hot(0xff9a40, 0.9);
@@ -73,7 +76,7 @@ export class Effects {
     if (this.tracers.length >= MAX_TRACERS) this.tracers.shift();
     this.tracers.push({
       id, x: s.x, y: s.y, z: s.z, vx: s.vx, vy: s.vy, vz: s.vz, ttl: s.ttl, born: performance.now(),
-      owner: s.owner, wide: s.w === 'cannon' ? 0.62 : 0.3, size: s.w === 'laser' ? 2.2 : s.w === 'cannon' ? 1.3 : s.w === 'enemy' ? 0.32 : 0.8,
+      owner: s.owner, wide: WIDTH[s.w] ?? 0.3, size: LENGTH[s.w] ?? 0.8,
       age: 0, offX: from.x - s.x, offY: from.y - s.y, offZ: from.z - s.z,
     });
     this.burst(from.x, from.y, from.z, 3, 2.5, 0xfff0b0, 0.1);
