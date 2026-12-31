@@ -5,6 +5,7 @@ import { createRoom } from '../../../api/roomsApi';
 import { useT } from '../../../i18n/useT';
 import { session } from '../../../net/GameSession';
 import { gameMode } from '../../../utils/gameMode';
+import { goingHome } from '../../../utils/home';
 import { settings, updateSettings } from '../../../utils/settings';
 import { useStore } from '../../../utils/store';
 import { useNotify } from '../../../utils/useNotify';
@@ -34,6 +35,7 @@ export function useMenu() {
   const { character: chosen, loadout, equipped } = useStore(settings);
   const character = chosen ?? 'gael';
   const mode = useStore(gameMode);
+  const leavingHome = useStore(goingHome);
   const [goal, setGoal] = useState<Goal>('campaign');
   const [restoring, setRestoring] = useState(session.canRestore);
 
@@ -58,7 +60,7 @@ export function useMenu() {
     try { await session.join(await createRoom({ name: settings.get().name, solo: wizard.players === 'solo', mode, character, loadout, training: goal === 'bootcamp', map: goal === 'map' })); updateSettings({ character, equipped: true }); } catch (e) { notify.error(e); } finally { setBusy(null); }
   };
   return {
-    t, opening, closeOpening, openingFailed: () => { closeOpening(); notify.say('openingFailed', 'danger'); }, watchOpening: () => setOpening('replay'), busy, restoring, mode, setMode: (m: GameMode) => gameMode.set(m), goal, setGoal, picksLevel, character, setCharacter: (c: CharacterId) => updateSettings({ character: c }), loadout, setLoadout: (w: LoadoutId) => updateSettings({ loadout: w }),
+    t, opening, closeOpening, openingFailed: () => { closeOpening(); notify.say('openingFailed', 'danger'); }, watchOpening: () => setOpening('replay'), busy, restoring, leavingHome, mode, setMode: (m: GameMode) => gameMode.set(m), goal, setGoal, picksLevel, character, setCharacter: (c: CharacterId) => updateSettings({ character: c }), loadout, setLoadout: (w: LoadoutId) => updateSettings({ loadout: w }),
     wizard, prepare: (players: Players) => setWizard({ players, step: equipped ? WIZARD_STEPS.indexOf('mission') : 0 }), play,
     nextStep: () => setWizard((w) => w && { ...w, step: Math.min(w.step + 1, WIZARD_STEPS.length - 1) }),
     previousStep: () => setWizard((w) => (w && w.step > 0 ? { ...w, step: w.step - 1 } : null)),

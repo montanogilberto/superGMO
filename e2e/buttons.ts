@@ -10,6 +10,8 @@ import { startMatch, type MatchChoices } from './menu.ts';
 const PORT = Number(process.env.E2E_PORT ?? 28050);
 const URL_ = `http://localhost:${PORT}`;
 const OUT = 'e2e/artifacts';
+/** Where "Inicio" leads in a build without VITE_HOME_URL. Answered here, never by the real site. */
+const HOME = 'https://manugames.azurewebsites.net';
 mkdirSync(OUT, { recursive: true });
 const check = (ok: boolean, what: string) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}`); if (!ok) process.exitCode = 1; };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -22,6 +24,7 @@ const phone: BrowserContextOptions = { viewport: { width: 844, height: 390 }, de
 
 async function open(name: string, o: BrowserContextOptions = {}): Promise<Page> {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, permissions: ['clipboard-read', 'clipboard-write'], ...o });
+  await ctx.route(`${HOME}/**`, (r) => r.fulfill({ contentType: 'text/html', body: '<h1>manuGames</h1>' }));
   await ctx.addInitScript(() => { localStorage.setItem('sgmo.debug', '1'); localStorage.setItem('sgmo.opening', 'seen'); });
   const p = await ctx.newPage();
   p.setDefaultTimeout(12_000);
@@ -93,6 +96,37 @@ async function menus(): Promise<void> {
   for (const path of ['/play', '/lobby', '/nothing-here']) { await p.goto(URL_ + path); await see(p, 'menu-solo').waitFor(); }
   check(true, 'addresses without a match lead to the menu');
   await p.context().close();
+}
+
+const atHome = (p: Page) => p.waitForURL(`${HOME}/`).then(() => true, () => false);
+/** "Inicio": from the menu, in the middle of a match and at the end of one. */
+async function home(): Promise<void> {
+  const p = await open('home', phone);
+  await see(p, 'home').waitFor();
+  const box = (await see(p, 'home').boundingBox())!; const logo = (await page(p).locator('.logo').boundingBox())!;
+  check(box.x >= 0 && box.y >= 0 && box.y + box.height <= 390 && box.x + box.width <= logo.x, 'home: fits in the menu of a phone held sideways');
+  await p.screenshot({ path: `${OUT}/buttons-home-menu.png` });
+  await see(p, 'home').click();
+  check(await atHome(p), 'home: the menu leads to the menu of games, with nothing added to the address');
+  await p.goBack();
+  await see(p, 'menu-solo').waitFor();
+  check(!await disabled(p, 'home'), 'home: the browser\'s Back button returns to a menu that works');
+  await p.context().close();
+
+  const { host, guest } = await pair('home');
+  await begin(host, guest);
+  await page(guest).locator('.exit').click();
+  await guest.locator('ion-toast').getByRole('button', { name: 'Inicio' }).waitFor(); await sleep(500);
+  await guest.screenshot({ path: `${OUT}/buttons-home-leave.png` });
+  check((await dbg(guest)).phase === 'playing', 'home: a match asks before leaving');
+  await answer(guest, 'Inicio');
+  check(await atHome(guest), 'home: from a match, on a phone');
+  await page(host).getByText('Tu compañero salió de la partida').waitFor();
+  check(true, 'home: the teammate is told');
+  await guest.goto(URL_);
+  await see(guest, 'menu-solo').waitFor();
+  check(await guest.evaluate(() => sessionStorage.getItem('sgmo.reconnect')) === null, 'home: the match is closed for whoever left');
+  await host.context().close(); await guest.context().close();
 }
 
 async function pair(name: string, choices: MatchChoices = {}): Promise<{ host: Page; guest: Page }> {
@@ -240,14 +274,23 @@ async function pads(mode: 'side' | 'shoulder'): Promise<void> {
 }
 
 /** Stands among the enemies until every life is gone. */
-async function defeat(): Promise<void> {
-  const p = await open('defeat');
+async function defeat(then: 'again' | 'home' = 'again'): Promise<void> {
+  const p = await open(`defeat ${then}`);
   await startMatch(p, 'solo');
   await playing(p);
   await p.keyboard.down('KeyD');
   for (const end = Date.now() + 25_000; Date.now() < end && (await dbg(p)).enemies.length === 0;) { await p.keyboard.press('Space', { delay: 80 }); await sleep(300); }
   await p.keyboard.up('KeyD');
   await see(p, 'result-gameover').waitFor({ timeout: 150_000 });
+  if (then === 'home') {
+    await p.setViewportSize({ width: 844, height: 390 });
+    await see(p, 'home').scrollIntoViewIfNeeded();
+    await p.screenshot({ path: `${OUT}/buttons-gameover-phone.png` });
+    await see(p, 'home').click();
+    check(await atHome(p), 'defeat: "Inicio" leads to the menu of games');
+    await p.context().close();
+    return;
+  }
   check(true, 'defeat: losing every life ends the match');
   check(await page(p).locator('.notice').count() === 0, 'defeat: nothing else is announced over the result, such as a teammate who does not exist');
   await p.screenshot({ path: `${OUT}/buttons-gameover.png` });
@@ -258,10 +301,10 @@ async function defeat(): Promise<void> {
   await p.context().close();
 }
 
-const runs = { menus, invitation, lobby, hostLeaves, thirdPerson, side: () => pads('side'), shoulder: () => pads('shoulder'), defeat };
+const runs = { menus, home, invitation, lobby, hostLeaves, thirdPerson, side: () => pads('side'), shoulder: () => pads('shoulder'), defeat: () => defeat(), defeatHome: () => defeat('home') };
 const only = process.argv[2];
 // A few at a time: every match draws in 3D.
-for (const group of [['menus', 'invitation', 'hostLeaves'], ['lobby', 'defeat'], ['side', 'shoulder'], ['thirdPerson']] as (keyof typeof runs)[][]) {
+for (const group of [['menus', 'invitation', 'hostLeaves'], ['lobby', 'defeat'], ['side', 'shoulder'], ['thirdPerson', 'home'], ['defeatHome']] as (keyof typeof runs)[][]) {
   await Promise.all(group.filter((n) => !only || n === only).map((n) => runs[n]().catch(async (e: Error) => {
     check(false, `${n} crashed: ${e.message.split('\n').slice(0, 4).join(' ')}`);
     for (const [i, p] of browser.contexts().flatMap((c) => c.pages()).entries()) await p.screenshot({ path: `${OUT}/buttons-crash-${n}-${i}.png` }).catch(() => undefined);

@@ -51,7 +51,7 @@ Abre `http://localhost:5174`. Para probar con un teléfono en la misma red, abre
 | `npx tsx e2e/characters.ts` | Elige a cada guerrero en el menú y juega con él en ambas cámaras: correr, agacharse, acostarse y trepar. Requiere `npm run build` |
 | `blender -b --factory-startup --python art/cinematic_story.py -- <carpeta>`, lo mismo con `art/cinematic.py`, y luego `python3 art/cinematic_edit.py <carpeta> art/renders/cinematic.mp4` | Filma en Blender la cinemática inicial, *La última resistencia*, con los modelos del juego (~2 h) y la edita con títulos, voces, subtítulos y sonido. Las escenas editables son `art/cinematic_story.blend` y `art/cinematic.blend`; los diálogos, `tools/stage-videos/cinematic.ts`. Requiere Blender 4.5, ffmpeg y Pillow, en macOS |
 | `npx tsx e2e/loot.ts` | Chrome vence a tres jefes en ambas cámaras: recompensas en el suelo, ventajas, armas mejoradas y las cuatro fases. Requiere `npm run build` |
-| `npx tsx e2e/buttons.ts` | Pulsa los demás botones: opciones, cómo jugar, invitación, sala de dos, controles táctiles, salir y jugar de nuevo. Requiere `npm run build` |
+| `npx tsx e2e/buttons.ts` | Pulsa los demás botones: opciones, cómo jugar, invitación, sala de dos, controles táctiles, salir, Inicio y jugar de nuevo. Requiere `npm run build` |
 | `npx tsx e2e/voice.ts` | Dos ventanas de Chrome conectan el chat de voz con micrófonos simulados. Requiere `npm run build` |
 | `npm run e2e -- play` | Dos ventanas de Chrome juegan de verdad. Escenarios: `play`, `network`, `boss`, `invites`, `campaign`. Requiere `npm run build` y Google Chrome |
 
@@ -104,5 +104,19 @@ Un solo contenedor sirve página y juego. Condiciones:
 - **Una sola instancia.** Salas e invitaciones viven en memoria; con dos réplicas, el invitado podría caer en la que no tiene la sala. Escalar requiere Redis (`@colyseus/redis-presence` y driver) y mover ahí las invitaciones.
 - **Reiniciar o desplegar termina las partidas en curso.**
 - `TRUST_PROXY` debe ser el número real de proxies: con 0 detrás de un proxy, todos comparten el mismo límite de intentos.
+
+### Botón "Inicio"
+
+El menú principal, el fin de partida y la confirmación para salir de una partida tienen un botón **Inicio** que regresa, en la
+misma pestaña, al menú de juegos manuGames. Durante una partida la cierra igual que **Sí, salir**. La dirección es `VITE_HOME_URL` y se fija **al compilar el
+cliente**, no al arrancar el servidor:
+
+| `VITE_HOME_URL` | Destino |
+|---|---|
+| Sin definir, `npm run dev` | `http://localhost:5194` |
+| Sin definir, `npm run build` | `https://manugames.azurewebsites.net` |
+| Definida | Esa dirección |
+
+En desarrollo también puede ir en `client/.env.local`. Con Docker: `docker build --build-arg VITE_HOME_URL=https://otra-direccion -t supergmo .`
 
 Variables disponibles: [.env.example](.env.example).

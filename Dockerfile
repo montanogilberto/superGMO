@@ -7,6 +7,8 @@ COPY server/package.json server/
 COPY client/package.json client/
 RUN npm ci
 COPY . .
+# Dirección del botón "Inicio"; vacía = la predeterminada de client/src/utils/appEnv.ts.
+ARG VITE_HOME_URL=
 RUN npm run typecheck && npm run build
 
 FROM node:22-slim

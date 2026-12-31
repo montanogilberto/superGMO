@@ -4,6 +4,7 @@ import { LEVELS_PER_WORLD, PLAYER, WORLDS, isVideo, medalOf, rankOf, worldIndex 
 import { BusyButton } from '../../../components/BusyButton';
 import { ConnectionBadge } from '../../../components/ConnectionBadge';
 import { FullscreenButton } from '../../../components/FullscreenButton';
+import { HomeButton } from '../../../components/HomeButton';
 import { Cutscene } from '../../../components/Story/Cutscene';
 import { Radio } from '../../../components/Story/Radio';
 import { Loader } from '../../../components/Loader';
@@ -100,7 +101,10 @@ function Result({ vm }: { vm: PlayVM }) {
         {won && !view.solo && !me?.host && !vm.training && !vm.lastLevel && <p className="hint muted">{t('waitHostNext')}</p>}
         <BusyButton expand="block" size={won && following ? 'default' : 'large'} fill={won && following ? 'outline' : 'solid'} busy={vm.asked === 'again'} disabled={busy} onClick={vm.again} testId="again">{view.solo ? t('again') : t('toLobby')}</BusyButton>
         <BusyButton expand="block" color="light" icon={mapOutline} busy={vm.asked === 'map'} disabled={busy} onClick={vm.toMap} testId="to-map">{t('worldMap')}</BusyButton>
-        <BusyButton expand="block" fill="outline" busy={vm.leaving} disabled={busy} onClick={vm.leave}>{t('toMenu')}</BusyButton>
+        <div className="ways-out">
+          <BusyButton fill="outline" busy={vm.leavingToMenu} disabled={busy} onClick={vm.leave}>{t('toMenu')}</BusyButton>
+          <HomeButton fill="outline" disabled={busy} />
+        </div>
       </div>
     </div>
   );
@@ -149,7 +153,7 @@ export function PlayView() {
             <Aim vm={vm} />
             <Radio view={view} /></>}
             <Notice vm={vm} />
-            <IonButton className={vm.view?.players[0]?.mountHp != null ? 'exit exit-low' : 'exit'} fill="clear" color="light" aria-label={t('leave')} onClick={vm.askLeave}><IonIcon slot="icon-only" icon={exitOutline} /></IonButton>
+            <IonButton className={vm.view?.players[0]?.mountHp != null ? 'exit exit-low' : 'exit'} fill="clear" color="light" aria-label={t('leave')} aria-busy={vm.leaving} disabled={vm.leaving} onClick={vm.askLeave}>{vm.leaving ? <IonSpinner name="crescent" /> : <IonIcon slot="icon-only" icon={exitOutline} />}</IonButton>
             <FullscreenButton className={view.players[1]?.mountHp != null ? 'fullscreen-low' : ''} />
             <p className="rotate">{t('rotate')}</p>
             <Result vm={vm} />
